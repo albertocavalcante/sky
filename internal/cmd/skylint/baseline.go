@@ -55,7 +55,12 @@ func openBaseline(path string, writing bool) (*baseline, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &baseline{dir: dir, dirs: map[string]string{}, names: map[string]string{}, seen: map[baselineKey][]string{}}
+	b := &baseline{
+		dir:   dir,
+		dirs:  map[string]string{},
+		names: map[string]string{},
+		seen:  map[baselineKey][]string{},
+	}
 	data, err := filekind.ReadRegularFile(path)
 	if writing && errors.Is(err, fs.ErrNotExist) {
 		return b, nil
@@ -226,9 +231,12 @@ func (r run) looked(key baselineKey) bool {
 // command included a link to its directory as well as the directory itself.
 func (b *baseline) read(result *linter.Result, rules []*linter.Rule) (run, error) {
 	r := run{
-		found: map[baselineKey][]string{}, paths: map[string][]string{},
-		incomplete: map[string]bool{}, failed: map[string]bool{},
-		rules: map[string]*linter.Rule{}, class: result.Dialects,
+		found:      map[baselineKey][]string{},
+		paths:      map[string][]string{},
+		incomplete: map[string]bool{},
+		failed:     map[string]bool{},
+		rules:      map[string]*linter.Rule{},
+		class:      result.Dialects,
 	}
 	for _, rule := range rules {
 		r.rules[rule.Name] = rule
@@ -320,12 +328,14 @@ func (b *baseline) apply(stderr io.Writer, result *linter.Result, rules []*linte
 	if err != nil {
 		return err
 	}
+
 	show := map[baselineKey][]bool{}
 	for key, hashes := range r.found {
 		if len(hashes) > len(b.seen[key]) {
 			show[key] = unseen(hashes, b.seen[key])
 		}
 	}
+
 	hidden, shrunk := 0, 0
 	next := map[baselineKey]int{}
 	grown := map[baselineKey]string{} // to the path as linted
@@ -348,11 +358,13 @@ func (b *baseline) apply(stderr io.Writer, result *linter.Result, rules []*linte
 		kept = append(kept, f)
 	}
 	result.Findings = kept
+
 	for key, seen := range b.seen {
 		if r.looked(key) && len(r.found[key]) < len(seen) {
 			shrunk += len(seen) - len(r.found[key])
 		}
 	}
+
 	for _, key := range sortedKeys(grown) {
 		cli.Writef(stderr, "skylint: note: %s: %s: %d finding(s), %d in the baseline; those shown are new or changed\n", grown[key], key.rule, len(r.found[key]), len(b.seen[key]))
 	}

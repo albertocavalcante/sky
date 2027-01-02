@@ -25,8 +25,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	f.StringVar(&o.binary, "binary", "", "absolute path to host executable (default: host name on PATH)")
 	f.StringVar(&o.isolation, "isolation-dir", "", "Buck2 isolation directory name")
 	f.StringVar(&o.provider, "provider", "", "Bazel provider key, e.g. //:greeting.bzl%GreetingInfo")
-	f.Func("left", "first setting, repeatable", func(s string) error { o.left = append(o.left, s); return nil })
-	f.Func("right", "second setting, repeatable", func(s string) error { o.right = append(o.right, s); return nil })
+	f.Func("left", "first setting, repeatable", func(s string) error {
+		o.left = append(o.left, s)
+		return nil
+	})
+	f.Func("right", "second setting, repeatable", func(s string) error {
+		o.right = append(o.right, s)
+		return nil
+	})
 	f.Usage = func() {
 		_, _ = io.WriteString(stderr, `Usage: skyquery compare --host HOST [flags] //pkg:target
 
@@ -41,6 +47,7 @@ Flags:
 `)
 		f.PrintDefaults()
 	}
+
 	if err := f.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -54,6 +61,7 @@ Flags:
 	if err := o.validate(); err != nil {
 		return err
 	}
+
 	dir, err := filepath.Abs(o.workspace)
 	if err != nil {
 		return err
@@ -71,12 +79,14 @@ Flags:
 	if !filepath.IsAbs(o.binary) {
 		return errors.New("host executable path must be absolute")
 	}
+
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	result, err := compare(ctx, o, o.execute)
 	if err != nil {
 		return err
 	}
+
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(result)

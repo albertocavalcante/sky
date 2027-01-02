@@ -124,7 +124,12 @@ func extractCalls(f *build.File, path string) []Call {
 		}
 		start, _ := call.Span()
 		nodes = append(nodes, call)
-		calls = append(calls, Call{Function: name, File: path, Line: start.Line, Offset: call.ListStart.Byte})
+		calls = append(calls, Call{
+			Function: name,
+			File:     path,
+			Line:     start.Line,
+			Offset:   call.ListStart.Byte,
+		})
 	})
 	values.sort()
 	for i, call := range nodes {

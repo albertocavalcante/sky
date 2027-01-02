@@ -226,7 +226,11 @@ func (p *loadPaths) repository(label resolver.Label, importer string) (string, e
 		return "", fmt.Errorf("repository %q has no local directory; map it with -repo %s=DIR or test.repos", label.Repo, label.Repo)
 	}
 	if root == "" {
-		return "", fmt.Errorf("no repository root above %s (looked for %s)", filepath.Dir(importer), strings.Join(p.opts.Markers, ", "))
+		return "", fmt.Errorf(
+			"no repository root above %s (looked for %s)",
+			filepath.Dir(importer),
+			strings.Join(p.opts.Markers, ", "),
+		)
 	}
 	return root, nil
 }
@@ -349,7 +353,10 @@ type moduleCache struct {
 }
 
 func newModuleCache() *moduleCache {
-	return &moduleCache{byPath: make(map[string]*loadedModule), bySize: make(map[int64][]*loadedModule)}
+	return &moduleCache{
+		byPath: make(map[string]*loadedModule),
+		bySize: make(map[int64][]*loadedModule),
+	}
 }
 
 // find returns the module of a real path, or adds one. found is false when the
@@ -440,7 +447,8 @@ func newModuleLoader(paths *loadPaths, importerOf func(*starlark.Thread) string,
 		}
 		if !m.done {
 			start := slices.Index(running, m.path)
-			return nil, fmt.Errorf("load cycle: %s", strings.Join(append(slices.Clone(running[start:]), m.path), " -> "))
+			cycle := append(slices.Clone(running[start:]), m.path)
+			return nil, fmt.Errorf("load cycle: %s", strings.Join(cycle, " -> "))
 		}
 		return m.globals, m.err
 	}

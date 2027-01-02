@@ -43,7 +43,13 @@ func (p *Programs) compile(name string, src []byte, marked bool, predeclared sta
 	prog.once.Do(func() {
 		// The language options are those of starlark.ExecFile.
 		options := starlark.CompileOptions{StatementCoverage: marked}
-		_, prog.code, prog.err = starlark.SourceProgramWithCompileOptions(syntax.LegacyFileOptions(), options, name, src, predeclared.Has)
+		_, prog.code, prog.err = starlark.SourceProgramWithCompileOptions(
+			syntax.LegacyFileOptions(),
+			options,
+			name,
+			src,
+			predeclared.Has,
+		)
 		if prog.err == nil && marked {
 			prog.positions = prog.code.StatementPositions()
 		}

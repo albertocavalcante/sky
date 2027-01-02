@@ -260,7 +260,11 @@ func (r *Runner) inStubFile(fn *starlark.Function) bool {
 
 // coreTypes are the names that type() returns for the values of the language.
 // Records may not reuse them, because some comparisons trust the name.
-var coreTypes = []string{"NoneType", "bool", "builtin_function_or_method", "bytes", "dict", "float", "function", "int", "list", "module", "range", "set", "string", "struct", "tuple"}
+var coreTypes = []string{
+	"NoneType", "bool", "builtin_function_or_method", "bytes", "dict",
+	"float", "function", "int", "list", "module",
+	"range", "set", "string", "struct", "tuple",
+}
 
 var errEmptyType = errors.New("the type must not be empty")
 
@@ -282,73 +286,76 @@ func checkPlaceholderType(typ string) error {
 
 // newStubModule returns the module "stub", predeclared only in stub files.
 func newStubModule(log *StubLog) starlark.Value {
-	return &starlarkstruct.Module{Name: "stub", Members: starlark.StringDict{
-		"value": starlark.NewBuiltin("stub.value", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-			v := &hostValue{log: log}
-			if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &v.name, "type", &v.typ); err != nil {
-				return nil, err
-			}
-			if err := checkPlaceholderType(v.typ); err != nil {
-				return nil, fmt.Errorf("%s: %w", b.Name(), err)
-			}
-			return v, nil
-		}),
-		"module": starlark.NewBuiltin("stub.module", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-			v := &hostValue{members: make(starlark.StringDict, len(kwargs)), log: log}
-			if err := starlark.UnpackPositionalArgs(b.Name(), args, nil, 1, &v.name); err != nil {
-				return nil, err
-			}
-			for _, kwarg := range kwargs {
-				v.members[string(kwarg[0].(starlark.String))] = kwarg[1]
-			}
-			// A host names the type of a module after the module.
-			v.typ = v.name
-			if err := checkPlaceholderType(v.typ); err != nil {
-				return nil, fmt.Errorf("%s: %w", b.Name(), err)
-			}
-			return v, nil
-		}),
-		"record": starlark.NewBuiltin("stub.record", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-			t := &recordType{log: log}
-			var fields, init starlark.Value = starlark.None, starlark.None
-			if err := starlark.UnpackArgs(b.Name(), args, kwargs, "type", &t.typ, "fields?", &fields, "init?", &init); err != nil {
-				return nil, err
-			}
-			if t.typ == "" {
-				return nil, fmt.Errorf("%s: %w", b.Name(), errEmptyType)
-			}
-			if slices.Contains(coreTypes, t.typ) {
-				return nil, fmt.Errorf("%s: type %q belongs to the language", b.Name(), t.typ)
-			}
-			if fields != starlark.None {
-				names, ok := fields.(starlark.Iterable)
-				if !ok {
-					return nil, fmt.Errorf("%s: fields must be a list or a dict of names, got %s", b.Name(), fields.Type())
+	return &starlarkstruct.Module{
+		Name: "stub",
+		Members: starlark.StringDict{
+			"value": starlark.NewBuiltin("stub.value", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+				v := &hostValue{log: log}
+				if err := starlark.UnpackArgs(b.Name(), args, kwargs, "name", &v.name, "type", &v.typ); err != nil {
+					return nil, err
 				}
-				t.fields = []string{}
-				for name := range starlark.Elements(names) {
-					s, ok := starlark.AsString(name)
+				if err := checkPlaceholderType(v.typ); err != nil {
+					return nil, fmt.Errorf("%s: %w", b.Name(), err)
+				}
+				return v, nil
+			}),
+			"module": starlark.NewBuiltin("stub.module", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+				v := &hostValue{members: make(starlark.StringDict, len(kwargs)), log: log}
+				if err := starlark.UnpackPositionalArgs(b.Name(), args, nil, 1, &v.name); err != nil {
+					return nil, err
+				}
+				for _, kwarg := range kwargs {
+					v.members[string(kwarg[0].(starlark.String))] = kwarg[1]
+				}
+				// A host names the type of a module after the module.
+				v.typ = v.name
+				if err := checkPlaceholderType(v.typ); err != nil {
+					return nil, fmt.Errorf("%s: %w", b.Name(), err)
+				}
+				return v, nil
+			}),
+			"record": starlark.NewBuiltin("stub.record", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+				t := &recordType{log: log}
+				var fields, init starlark.Value = starlark.None, starlark.None
+				if err := starlark.UnpackArgs(b.Name(), args, kwargs, "type", &t.typ, "fields?", &fields, "init?", &init); err != nil {
+					return nil, err
+				}
+				if t.typ == "" {
+					return nil, fmt.Errorf("%s: %w", b.Name(), errEmptyType)
+				}
+				if slices.Contains(coreTypes, t.typ) {
+					return nil, fmt.Errorf("%s: type %q belongs to the language", b.Name(), t.typ)
+				}
+				if fields != starlark.None {
+					names, ok := fields.(starlark.Iterable)
 					if !ok {
-						return nil, fmt.Errorf("%s: field names must be strings, got %s", b.Name(), name.Type())
+						return nil, fmt.Errorf("%s: fields must be a list or a dict of names, got %s", b.Name(), fields.Type())
 					}
-					t.fields = append(t.fields, s)
+					t.fields = []string{}
+					for name := range starlark.Elements(names) {
+						s, ok := starlark.AsString(name)
+						if !ok {
+							return nil, fmt.Errorf("%s: field names must be strings, got %s", b.Name(), name.Type())
+						}
+						t.fields = append(t.fields, s)
+					}
+					slices.Sort(t.fields)
 				}
-				slices.Sort(t.fields)
-			}
-			t.tag = &recordTag{t}
-			if init == starlark.None {
-				return t, nil
-			}
-			fn, ok := init.(starlark.Callable)
-			if !ok {
-				return nil, fmt.Errorf("%s: init must be a function, got %s", b.Name(), init.Type())
-			}
-			raw := *t
-			raw.typ = "RawConstructor"
-			t.init = fn
-			return starlark.Tuple{t, &raw}, nil
-		}),
-	}}
+				t.tag = &recordTag{t}
+				if init == starlark.None {
+					return t, nil
+				}
+				fn, ok := init.(starlark.Callable)
+				if !ok {
+					return nil, fmt.Errorf("%s: init must be a function, got %s", b.Name(), init.Type())
+				}
+				raw := *t
+				raw.typ = "RawConstructor"
+				t.init = fn
+				return starlark.Tuple{t, &raw}, nil
+			}),
+		},
+	}
 }
 
 // loadStubs runs the stub files in order and adds their public names to
@@ -367,9 +374,13 @@ func (r *Runner) loadStubs(predeclared starlark.StringDict) error {
 		env := make(starlark.StringDict, len(predeclared)+1)
 		maps.Copy(env, predeclared)
 		env["stub"] = newStubModule(&r.stubs)
-		thread := &starlark.Thread{Name: path, Print: r.capturePrint, Load: func(*starlark.Thread, string) (starlark.StringDict, error) {
-			return nil, errors.New("a stub file cannot load other files; pass each one to skytest")
-		}}
+		thread := &starlark.Thread{
+			Name:  path,
+			Print: r.capturePrint,
+			Load: func(*starlark.Thread, string) (starlark.StringDict, error) {
+				return nil, errors.New("a stub file cannot load other files; pass each one to skytest")
+			},
+		}
 		globals, err := r.execFile(thread, path, src, env)
 		if err != nil {
 			return fmt.Errorf("executing stubs %s: %w", r.names.Name(path), err)

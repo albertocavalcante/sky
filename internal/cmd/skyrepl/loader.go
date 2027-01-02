@@ -29,7 +29,13 @@ type loaded struct {
 }
 
 func newLoader(ctx context.Context, opts *syntax.FileOptions, modules starlark.StringDict, running *interrupts) *loader {
-	return &loader{ctx: ctx, opts: opts, modules: modules, running: running, cache: make(map[string]*loaded)}
+	return &loader{
+		ctx:     ctx,
+		opts:    opts,
+		modules: modules,
+		running: running,
+		cache:   make(map[string]*loaded),
+	}
 }
 
 // load implements starlark.Thread.Load. A file stopped by an interrupt runs
@@ -42,6 +48,7 @@ func (l *loader) load(parent *starlark.Thread, name string) (starlark.StringDict
 		return cached.globals, cached.err
 	}
 	l.cache[name] = nil
+
 	file := &loaded{}
 	var src any // nil lets the interpreter read the file and report errors
 	if content, err := filekind.ReadRegularFile(name); err == nil {
@@ -51,13 +58,19 @@ func (l *loader) load(parent *starlark.Thread, name string) (starlark.StringDict
 		file.loads = append(file.loads, dep)
 		return l.load(thread, dep)
 	}
-	child := &starlark.Thread{Name: "exec " + name, Load: load, Print: parent.Print}
+	child := &starlark.Thread{
+		Name:  "exec " + name,
+		Load:  load,
+		Print: parent.Print,
+	}
 	child.SetLocal("context", l.ctx)
+
 	stop := context.AfterFunc(l.ctx, func() { child.Cancel(l.ctx.Err().Error()) })
 	l.running.add(child)
 	file.globals, file.err = starlark.ExecFileOptions(l.opts, child, name, src, l.modules)
 	interrupted := l.running.remove(child)
 	stop()
+
 	if file.err != nil && interrupted {
 		delete(l.cache, name)
 		return nil, file.err

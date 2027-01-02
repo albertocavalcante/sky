@@ -345,6 +345,7 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 
 	a.bpMu.Lock()
 	defer a.bpMu.Unlock()
+
 	a.mu.Lock()
 	if a.terminated.Load() {
 		a.mu.Unlock()
@@ -354,6 +355,7 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		a.mu.Unlock()
 		return nil, server.UserError(server.ErrInvalidState, "launch has already been configured for this session")
 	}
+
 	a.sess = sess
 	for _, r := range args.SubstitutePath {
 		a.pathMapper.Add(r.Client, r.Server)
@@ -369,9 +371,11 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		a.stopReason = "entry"
 		a.stepping.Store(true)
 	}
+
 	clear(a.stmtLines)
 	clear(a.compScopes)
 	a.mu.Unlock()
+
 	_, _ = a.ensureStatementLines(program)
 	if changed := a.refreshBreakpoints(""); len(changed) > 0 {
 		sess.Defer(func() { sendBreakpointChanges(sess, changed) })
@@ -791,7 +795,8 @@ func (a *Adapter) Scopes(_ context.Context, _ *server.Session, req *dap.ScopesRe
 			})
 		}
 
-		addScope("Locals", len(a.localsInScope(fr, p.position(actualIdx))), false)
+		locals := a.localsInScope(fr, p.position(actualIdx))
+		addScope("Locals", len(locals), false)
 		if starFn.NumFreeVars() > 0 {
 			addScope("Free Vars", starFn.NumFreeVars(), false)
 		}

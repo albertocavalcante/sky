@@ -85,7 +85,12 @@ func (idx *Index) Read(path string) (*Source, error) {
 		return nil, fmt.Errorf("parsing file: %w", err)
 	}
 
-	return &Source{Path: relPath, Kind: classification.FileKind, Content: content, Tree: file}, nil
+	return &Source{
+		Path:    relPath,
+		Kind:    classification.FileKind,
+		Content: content,
+		Tree:    file,
+	}, nil
 }
 
 // Add parses and adds a file to the index.

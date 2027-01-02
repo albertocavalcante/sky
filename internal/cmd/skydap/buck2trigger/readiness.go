@@ -46,6 +46,7 @@ type message struct {
 func (r *Readiness) Client(raw json.RawMessage) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	var msg message
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		if r.failure != nil {
@@ -56,6 +57,7 @@ func (r *Readiness) Client(raw json.RawMessage) error {
 		}
 		return r.fail(fmt.Errorf("invalid client DAP message: %w", err))
 	}
+
 	if msg.Type == "request" && (msg.Command == "disconnect" || msg.Command == "terminate") {
 		return r.fail(fmt.Errorf("%w: client requested %s", ErrDisconnected, msg.Command))
 	}
@@ -68,6 +70,7 @@ func (r *Readiness) Client(raw json.RawMessage) error {
 	if r.started {
 		return nil
 	}
+
 	switch msg.Command {
 	case "initialize", "attach", "setBreakpoints", "configurationDone":
 	default:
@@ -76,6 +79,7 @@ func (r *Readiness) Client(raw json.RawMessage) error {
 	if msg.Seq <= 0 {
 		return r.fail(fmt.Errorf("%s request has invalid sequence", msg.Command))
 	}
+
 	if r.seen == nil {
 		r.seen = make(map[int64]struct{})
 		r.requests = make(map[int64]string)
@@ -91,6 +95,7 @@ func (r *Readiness) Client(raw json.RawMessage) error {
 	if msg.Command != "setBreakpoints" && r.issued[msg.Command] {
 		return r.fail(fmt.Errorf("repeated %s request", msg.Command))
 	}
+
 	r.seen[msg.Seq] = struct{}{}
 	r.issued[msg.Command] = true
 	r.requests[msg.Seq] = msg.Command
@@ -102,6 +107,7 @@ func (r *Readiness) Client(raw json.RawMessage) error {
 func (r *Readiness) Backend(raw json.RawMessage) (start bool, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	var msg message
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		if r.failure != nil {
@@ -112,6 +118,7 @@ func (r *Readiness) Backend(raw json.RawMessage) (start bool, err error) {
 		}
 		return false, r.fail(fmt.Errorf("invalid backend DAP message: %w", err))
 	}
+
 	if r.started && msg.Type == "event" && msg.Event == "stopped" {
 		r.sawStop = true
 	}
@@ -124,6 +131,7 @@ func (r *Readiness) Backend(raw json.RawMessage) (start bool, err error) {
 	if msg.Type != "response" || r.started {
 		return false, nil
 	}
+
 	command, ok := r.requests[msg.RequestSeq]
 	if !ok {
 		// Unknown and already-consumed responses cannot authorize a trigger.
@@ -146,9 +154,14 @@ func (r *Readiness) Backend(raw json.RawMessage) (start bool, err error) {
 			return false, r.fail(errors.New("backend did not advertise supportsConfigurationDoneRequest"))
 		}
 	}
+
 	delete(r.requests, msg.RequestSeq)
 	r.accepted[command] = true
-	if len(r.requests) == 0 && r.accepted["initialize"] && r.accepted["attach"] && r.accepted["configurationDone"] {
+	readyToTrigger := len(r.requests) == 0 &&
+		r.accepted["initialize"] &&
+		r.accepted["attach"] &&
+		r.accepted["configurationDone"]
+	if readyToTrigger {
 		r.started = true
 		return true, nil
 	}

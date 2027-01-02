@@ -121,7 +121,12 @@ type LintRule struct {
 func (c LintConfig) ValidateRules() error {
 	for _, name := range slices.Sorted(maps.Keys(c.Rules)) {
 		if severity := c.Rules[name].Severity; !slices.Contains(severities, severity) {
-			return fmt.Errorf("lint.rules.%q: severity %q must be one of %s", name, severity, strings.Join(severities, ", "))
+			return fmt.Errorf(
+				"lint.rules.%q: severity %q must be one of %s",
+				name,
+				severity,
+				strings.Join(severities, ", "),
+			)
 		}
 	}
 	return nil
@@ -206,7 +211,12 @@ func (c LintConfig) ValidatePolicies() error {
 	for i, custom := range c.Checks {
 		problem := check("check", i, custom.ID, "", custom.Severity)
 		cleaned := path.Clean(custom.File)
-		if custom.File == "" || cleaned == "." || !fs.ValidPath(cleaned) || strings.Contains(custom.File, `\`) || hasDriveLetter(custom.File) {
+		unsafeCheckPath := custom.File == "" ||
+			cleaned == "." ||
+			!fs.ValidPath(cleaned) ||
+			strings.Contains(custom.File, `\`) ||
+			hasDriveLetter(custom.File)
+		if unsafeCheckPath {
 			problem("file must be a path below the directory of the configuration, with slashes")
 		}
 		if notIdentifier(custom.Function) {

@@ -166,7 +166,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// An explicit JSON config cannot declare project rules. Only discover them
 	// for listings and explanations when the project supplies the configuration.
-	if configFlag == "" && (listRulesFlag || listCategoriesFlag || explainFlag != "") {
+	discoverProjectRules := configFlag == "" &&
+		(listRulesFlag || listCategoriesFlag || explainFlag != "")
+	if discoverProjectRules {
 		if err := registerStaticPolicies(registry); err != nil {
 			if errors.Is(err, errChecksUnavailable) {
 				cli.Writef(stderr, "skylint: %v\n", err)
@@ -355,7 +357,12 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	case "github":
 		reporter = linter.NewGitHubReporter()
 	case "sarif":
-		reporter = &sarifreport.Reporter{Root: sarifRoot, Version: version.String(), Rules: registry.AllRules(), Note: conflictNote}
+		reporter = &sarifreport.Reporter{
+			Root:    sarifRoot,
+			Version: version.String(),
+			Rules:   registry.AllRules(),
+			Note:    conflictNote,
+		}
 	default:
 		cli.Writef(stderr, "skylint: unknown format: %s\n", formatFlag)
 		return exitError
@@ -612,8 +619,18 @@ func (r *richReporter) Report(w io.Writer, result *linter.Result) error {
 		}
 		group := make([]diagnostic.Finding, 0, j-i)
 		for _, f := range findings[i:j] {
-			d := diagnostic.Finding{Path: f.FilePath, Severity: f.Severity.String(), Code: f.Rule, Message: f.Message,
-				Primary: diagnostic.Span{Line: f.Line, Column: f.Column, EndLine: f.EndLine, EndColumn: f.EndColumn}}
+			d := diagnostic.Finding{
+				Path:     f.FilePath,
+				Severity: f.Severity.String(),
+				Code:     f.Rule,
+				Message:  f.Message,
+				Primary: diagnostic.Span{
+					Line:      f.Line,
+					Column:    f.Column,
+					EndLine:   f.EndLine,
+					EndColumn: f.EndColumn,
+				},
+			}
 			if f.Replacement != nil && !f.FixWithheld {
 				d.Help = "Preview fixes with sky lint --fix --diff on the same files."
 			}
@@ -628,7 +645,11 @@ func (r *richReporter) Report(w io.Writer, result *linter.Result) error {
 		i = j
 	}
 	for _, failure := range result.Errors {
-		f := diagnostic.Finding{Path: failure.Path, Severity: "error", Message: fmt.Sprint(failure.Err)}
+		f := diagnostic.Finding{
+			Path:     failure.Path,
+			Severity: "error",
+			Message:  fmt.Sprint(failure.Err),
+		}
 		if err := write(view.Render(f, nil)); err != nil {
 			return err
 		}

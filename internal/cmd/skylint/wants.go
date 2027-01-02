@@ -154,7 +154,11 @@ func unmatched(findings []linter.Finding, wants []want) ([]linter.Finding, []wan
 	assign = func(finding int, seen []bool) bool {
 		f := findings[finding]
 		for i, w := range wants {
-			if seen[i] || w.line != f.Line || w.rule != f.Rule || w.pattern != nil && !w.pattern.MatchString(f.Message) {
+			cannotMatch := seen[i] ||
+				w.line != f.Line ||
+				w.rule != f.Rule ||
+				w.pattern != nil && !w.pattern.MatchString(f.Message)
+			if cannotMatch {
 				continue
 			}
 			seen[i] = true

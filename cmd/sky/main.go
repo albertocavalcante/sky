@@ -56,7 +56,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	if len(args) == 2 && ((args[0] == "version" && isHelp(args[1])) || (args[0] == "help" && args[1] == "version")) {
+	versionHelp := len(args) == 2 &&
+		((args[0] == "version" && isHelp(args[1])) ||
+			(args[0] == "help" && args[1] == "version"))
+	if versionHelp {
 		writeln(stdout, "Usage: sky version")
 		writeln(stdout, "Show the installed version of Sky.")
 		return 0
@@ -200,7 +203,13 @@ func runCoreCommand(name string, args []string, stdout, stderr io.Writer) int {
 	path, err := findCoreBinary(binary)
 	if err != nil {
 		// Fall back to plugin system
-		return runInstalledPluginWithCapabilities(append([]string{name}, args...), plugins.WASICapabilities{}, binary, stdout, stderr)
+		return runInstalledPluginWithCapabilities(
+			append([]string{name}, args...),
+			plugins.WASICapabilities{},
+			binary,
+			stdout,
+			stderr,
+		)
 	}
 
 	cmd := exec.Command(path, args...)
@@ -238,7 +247,10 @@ func findCoreBinaryInDir(dir, name, goos string) string {
 	}
 	path := filepath.Join(dir, name)
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || (goos != "windows" && info.Mode().Perm()&0111 == 0) {
+	notExecutable := err != nil ||
+		!info.Mode().IsRegular() ||
+		(goos != "windows" && info.Mode().Perm()&0111 == 0)
+	if notExecutable {
 		return ""
 	}
 	return path
@@ -395,7 +407,15 @@ func runPluginList(args []string, stdout, stderr io.Writer) int {
 	writer := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	writeln(writer, "NAME\tTYPE\tVERSION\tSOURCE\tDESCRIPTION")
 	for _, plugin := range list {
-		writef(writer, "%s\t%s\t%s\t%s\t%s\n", terminalCell(plugin.Name), plugin.EffectiveType(), terminalCell(plugin.Version), terminalCell(plugin.Source), terminalCell(plugin.Description))
+		writef(
+			writer,
+			"%s\t%s\t%s\t%s\t%s\n",
+			terminalCell(plugin.Name),
+			plugin.EffectiveType(),
+			terminalCell(plugin.Version),
+			terminalCell(plugin.Source),
+			terminalCell(plugin.Description),
+		)
 	}
 	_ = writer.Flush()
 	return 0
@@ -628,7 +648,15 @@ func runPluginSearch(args []string, stdout, stderr io.Writer) int {
 	writer := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	writeln(writer, "NAME\tVERSION\tMARKETPLACE\tDESCRIPTION\tURL")
 	for _, result := range results {
-		writef(writer, "%s\t%s\t%s\t%s\t%s\n", terminalCell(result.Plugin.Name), terminalCell(result.Plugin.Version), terminalCell(result.Marketplace.Name), terminalCell(result.Plugin.Description), terminalCell(result.Plugin.URL))
+		writef(
+			writer,
+			"%s\t%s\t%s\t%s\t%s\n",
+			terminalCell(result.Plugin.Name),
+			terminalCell(result.Plugin.Version),
+			terminalCell(result.Marketplace.Name),
+			terminalCell(result.Plugin.Description),
+			terminalCell(result.Plugin.URL),
+		)
 	}
 	_ = writer.Flush()
 	return 0
@@ -793,7 +821,9 @@ func runInstalledPluginWithCapabilities(args []string, caps plugins.WASICapabili
 		printUnknownCommandHelp(stderr, args[0])
 		return 2
 	}
-	if plugin.EffectiveType() != plugins.TypeWasm && (caps.Workspace != "" || caps.Config != "" || caps.Clock || caps.Random) {
+	unsupportedWASI := plugin.EffectiveType() != plugins.TypeWasm &&
+		(caps.Workspace != "" || caps.Config != "" || caps.Clock || caps.Random)
+	if unsupportedWASI {
 		writeln(stderr, "sky: WASI capabilities require a WASM plugin")
 		return 2
 	}

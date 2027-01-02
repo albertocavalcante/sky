@@ -158,6 +158,7 @@ func run(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writ
 		cli.Writef(stdout, "skycheck %s\n", version.String())
 		return exitOK
 	}
+
 	if formatFlag == "rich" {
 		stderr = diagnostic.Messages{Out: stderr}
 	}
@@ -165,7 +166,12 @@ func run(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writ
 		cli.Writef(stderr, "skycheck: %v\n", err)
 		return exitError
 	}
-	if formatFlag != "" && formatFlag != "rich" && formatFlag != "text" && formatFlag != "json" && formatFlag != "sarif" {
+	unknownFormat := formatFlag != "" &&
+		formatFlag != "rich" &&
+		formatFlag != "text" &&
+		formatFlag != "json" &&
+		formatFlag != "sarif"
+	if unknownFormat {
 		cli.Writef(stderr, "skycheck: unknown format: %s\n", formatFlag)
 		return exitError
 	}
@@ -180,6 +186,7 @@ func run(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writ
 	if formatFlag == "json" {
 		jsonFlag = true
 	}
+
 	cfg, cfgPath, err := loader.DiscoverConfig("")
 	if err != nil {
 		cli.Writef(stderr, "skycheck: config: %v\n", err)
@@ -190,6 +197,7 @@ func run(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writ
 		cli.Writef(stderr, "skycheck: %v\n", err)
 		return exitError
 	}
+
 	globalWarningErrors := cfg.Check.WarningsAsErrors
 	warningFlagSet := false
 	fs.Visit(func(f *flag.Flag) {
@@ -198,7 +206,12 @@ func run(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writ
 			globalWarningErrors = warningErrors
 		}
 	})
-	levels := map[string]string{"unknown-name": cfg.Check.Severity.UnknownName, "unused": cfg.Check.Severity.Unused, "rejected-syntax": cfg.Check.Severity.RejectedSyntax}
+
+	levels := map[string]string{
+		"unknown-name":    cfg.Check.Severity.UnknownName,
+		"unused":          cfg.Check.Severity.Unused,
+		"rejected-syntax": cfg.Check.Severity.RejectedSyntax,
+	}
 	for _, code := range severityCodes {
 		level := levels[code]
 		if level != "" && level != "error" && level != "warning" {
@@ -206,6 +219,7 @@ func run(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writ
 			return exitError
 		}
 	}
+
 	sources := map[string][]byte{}
 	var richView diagnostic.View
 	if formatFlag == "rich" {
@@ -602,12 +616,27 @@ func outputJSON(w io.Writer, result checker.Result, dialects []classifier.FileDi
 		}
 		if checker.ValidRange(d.Pos, d.End) {
 			item.EndLine, item.EndColumn = int(d.End.Line), int(d.End.Col)
-			if d.Suggestion != nil && d.Suggestion.Expected != "" && d.Suggestion.Replacement != "" && d.Suggestion.Applicability == "review" {
-				item.Suggestions = []jsonSuggestion{{Expected: d.Suggestion.Expected, Replacement: d.Suggestion.Replacement, Applicability: d.Suggestion.Applicability}}
+			hasReviewSuggestion := d.Suggestion != nil &&
+				d.Suggestion.Expected != "" &&
+				d.Suggestion.Replacement != "" &&
+				d.Suggestion.Applicability == "review"
+			if hasReviewSuggestion {
+				item.Suggestions = []jsonSuggestion{{
+					Expected:      d.Suggestion.Expected,
+					Replacement:   d.Suggestion.Replacement,
+					Applicability: d.Suggestion.Applicability,
+				}}
 			}
 		}
 		if r := d.Related; r != nil && checker.ValidRange(r.Pos, r.End) {
-			item.Related = []jsonRelated{{File: r.Pos.Filename(), Line: int(r.Pos.Line), Column: int(r.Pos.Col), EndLine: int(r.End.Line), EndColumn: int(r.End.Col), Label: r.Label}}
+			item.Related = []jsonRelated{{
+				File:      r.Pos.Filename(),
+				Line:      int(r.Pos.Line),
+				Column:    int(r.Pos.Col),
+				EndLine:   int(r.End.Line),
+				EndColumn: int(r.End.Col),
+				Label:     r.Label,
+			}}
 		}
 		out.Diagnostics = append(out.Diagnostics, item)
 	}
@@ -732,8 +761,11 @@ func ignoredFile(cl classifier.Classifier, path string, extensions []string) boo
 		return false
 	}
 	class, err := cl.Classify(path)
-	if err != nil || class.FileKind != filekind.KindUnknown && class.FileKind != filekind.KindStarlark ||
-		class.Reason.By == "flag" || class.Reason.By == "rule" {
+	keepFile := err != nil ||
+		class.FileKind != filekind.KindUnknown && class.FileKind != filekind.KindStarlark ||
+		class.Reason.By == "flag" ||
+		class.Reason.By == "rule"
+	if keepFile {
 		return false
 	}
 	info, err := os.Stat(path)
