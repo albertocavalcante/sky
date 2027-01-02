@@ -9,6 +9,12 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+### Added
+
+- **`sky edit remove deps`** in the full bundle previews removal of one
+  local dependency from a Java library. Use `sky plugin run edit` to run
+  an installed plugin named `edit`.
+
 ### Fixed
 
 - VS Code’s **Run Test** and **Debug Test** commands reject non-test

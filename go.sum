@@ -1,7 +1,9 @@
 github.com/BurntSushi/toml v1.3.2 h1:o7IhLm0Msx3BaB+n3Ag7L8EVlByGnpq14C4YWiu/gL8=
 github.com/BurntSushi/toml v1.3.2/go.mod h1:CxXYINrC8qIiEnFrOxCa7Jy5BFHlXnUU2pbicEuybxQ=
-github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225171102-95ba8d61bb19 h1:sczNijnd2kjjhTtaJi/PgW2mDn17fmNb93zp61FXl7k=
-github.com/albertocavalcante/bazel-cst-go v0.0.0-20261225171102-95ba8d61bb19/go.mod h1:Pakx5tb38IKPKxzbxt0WyKJhtJhsQ8aXY40wXYBmpG8=
+github.com/albertocavalcante/bazel-cst-go v0.0.0-20270102082459-2fc2c54a74d7 h1:z/rbgc2qrU5lu4K0gTa88BbOHrnkqaNDMZ6M7c2Jaas=
+github.com/albertocavalcante/bazel-cst-go v0.0.0-20270102082459-2fc2c54a74d7/go.mod h1:2wCvuuha86xqhtqlXh8hKH/QyaLK4abvPks0OVic+d8=
+github.com/albertocavalcante/bazel-workspace-go v0.1.1-0.20261231034642-2c90603508a7 h1:w20fMNKXCQodBPg/Zn/WNPKfRNqHWNbxSV7IqlyPx0g=
+github.com/albertocavalcante/bazel-workspace-go v0.1.1-0.20261231034642-2c90603508a7/go.mod h1:pP9PhF9iwQa6R0Xm5WaHQGP4DfBSnOP/W3IWoIIaosM=
 github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225164804-16a4d0a6f12b h1:0bcCkQUPJK1RO/AAbgURU2WPkFEgG2xViQxkatZXf8Y=
 github.com/albertocavalcante/buck2-cst-go v0.0.0-20261225164804-16a4d0a6f12b/go.mod h1:bEFROL3cYohcQXtVbOh+ownrUbx/9dQUFjNoJqtOhzQ=
 github.com/albertocavalcante/buck2-debug-go v0.0.0-20270101111819-61cb0d88287b h1:xicT1PrxN+hO9dyLTyANCCWZes5TWo0s8lSO4Tn41fM=
@@ -22,8 +24,8 @@ github.com/albertocavalcante/starlark-go-x v0.0.0-20261228092018-efacc2fe1f17 h1
 github.com/albertocavalcante/starlark-go-x v0.0.0-20261228092018-efacc2fe1f17/go.mod h1:Iue6g6iirlfLoVi/DYCi5/x0h/bAOuWF3dULTKpt2Vo=
 github.com/albertocavalcante/starlark-hir-go v0.0.0-20261228212937-d126dab662c5 h1:06pAtBzxoxs2jDzzL1oFjQDvYs03IBo4yqstfCKGHos=
 github.com/albertocavalcante/starlark-hir-go v0.0.0-20261228212937-d126dab662c5/go.mod h1:X4sbIeZc0y4agFtlhLVhQjHhfEaD6p3WnP0KuVNq3ls=
-github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225203813-b024ae91ca57 h1:zs1/6p4n8+lrRX+zMKcynn57qB+ePO42RoApqKtowSM=
-github.com/albertocavalcante/starlark-refactor-go v0.0.0-20261225203813-b024ae91ca57/go.mod h1:2bmxA6MvXOv5aM8XY/8x0B4eA25Ns7Hivd5KREaaeJE=
+github.com/albertocavalcante/starlark-refactor-go v0.0.0-20270102074942-431fdbba783f h1:pkULa07hyIFyfmf6SM66B5qyEwXB71TLZk4X69rIUA0=
+github.com/albertocavalcante/starlark-refactor-go v0.0.0-20270102074942-431fdbba783f/go.mod h1:EYa6nTbfjvlL0Fp2zjREbuWgjNm11BO0eEMmLLHmD5A=
 github.com/chzyer/logex v1.2.1 h1:XHDu3E6q+gdHgsdTPH6ImJMIp436vR6MPtH8gP05QzM=
 github.com/chzyer/logex v1.2.1/go.mod h1:JLbx6lG2kDbNRFnfkgvh4eRJRPX1QCoOIWomwysCBrQ=
 github.com/chzyer/readline v1.5.1 h1:upd/6fQk4src78LMRzh5vItIt361/o4uq553V8B5sGI=

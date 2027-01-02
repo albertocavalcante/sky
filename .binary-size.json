@@ -34,6 +34,7 @@
     "sky_full": [
       "github.com/BurntSushi/toml",
       "github.com/albertocavalcante/bazel-cst-go",
+      "github.com/albertocavalcante/bazel-workspace-go",
       "github.com/albertocavalcante/buck2-cst-go",
       "github.com/albertocavalcante/buck2-debug-go",
       "github.com/albertocavalcante/cst-go",
@@ -95,6 +96,7 @@
       "github.com/albertocavalcante/cst-go",
       "github.com/albertocavalcante/starlark-cst-go",
       "github.com/albertocavalcante/starlark-format-go",
+      "github.com/albertocavalcante/starlark-hir-go",
       "github.com/albertocavalcante/starlark-refactor-go",
       "github.com/bazel-contrib/buildtools/v10 => github.com/albertocavalcante/buildtools/v10",
       "github.com/pmezard/go-difflib",

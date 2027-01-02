@@ -1,0 +1,18 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "depfile",
+    srcs = ["resolve.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/depfile",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/starlark/filekind",
+        "@com_github_albertocavalcante_bazel_workspace_go//:bazel-workspace-go",
+    ],
+)
+
+go_test(
+    name = "depfile_test",
+    srcs = ["resolve_test.go"],
+    embed = [":depfile"],
+)

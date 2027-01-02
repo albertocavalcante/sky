@@ -12,6 +12,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/cmd/skycov"
 	"github.com/albertocavalcante/sky/internal/cmd/skydap"
 	"github.com/albertocavalcante/sky/internal/cmd/skydoc"
+	"github.com/albertocavalcante/sky/internal/cmd/skyedit"
 	"github.com/albertocavalcante/sky/internal/cmd/skyfmt"
 	"github.com/albertocavalcante/sky/internal/cmd/skylint"
 	"github.com/albertocavalcante/sky/internal/cmd/skyls"
@@ -33,6 +34,9 @@ func init() {
 		return ci.Run(args, stdin, stdout, stderr)
 	}
 	embeddedTools = map[string]EmbeddedTool{
+		"edit": func(_ context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+			return skyedit.Run(args, stdin, stdout, stderr)
+		},
 		// Core tools - accessed via aliases (sky fmt, sky lint, etc.)
 		"fmt":   batch(skyfmt.RunWithIO),
 		"lint":  batch(skylint.RunWithIO),

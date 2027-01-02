@@ -355,6 +355,21 @@ tools. On Windows, keep `.exe`.
 
 ## Working alongside Bazel tools
 
+The full bundle can preview removal of a dependency from a `java_library`.
+From the repository root, pick one unconditional list or one `select` arm.
+
+```sh
+sky edit remove deps --target //app:lib --label :util --direct
+sky edit remove deps --target //app:lib --label :util --branch :linux --output=json
+```
+
+The preview leaves files untouched. You decide whether a dependency is unused.
+An absent member succeeds unless you pass `--require-match`. Ambiguous or
+protected edits exit 3. Use `--check` to exit 2 when a change is available.
+`--stdin` uses the supplied BUILD contents while still checking package
+ownership in `--workspace`. JSON edits use zero-based byte offsets with an
+exclusive end. Check the input digest before using those offsets.
+
 You can keep using Buildifier to format a `.bzl` file and use Sky to test
 what a function in it returns. Sky’s [host stubs](examples/skytest-bazel/)
 can stand in for names like `rule` in a test. To check which actions a rule

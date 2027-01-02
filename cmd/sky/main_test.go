@@ -649,3 +649,23 @@ func TestNewProjectDestinationAppears(t *testing.T) {
 		t.Fatalf("competing directory changed: %v, %v", entries, err)
 	}
 }
+
+func TestEditHelpRoutes(t *testing.T) {
+	want := "sky edit remove deps"
+	if getEmbeddedTool("edit") == nil {
+		if os.Getenv("SKY_TEST_FULL") == "1" {
+			t.Fatal("the full bundle must register sky edit")
+		}
+		want = "Install sky_full"
+		var out, diag bytes.Buffer
+		if code := run([]string{"edit", "remove", "deps", "--stdin"}, &out, &diag); code != 1 || out.Len() != 0 || !strings.Contains(diag.String(), want) {
+			t.Fatalf("unexpected launcher fallback: %d %q %q", code, out.String(), diag.String())
+		}
+	}
+	for _, args := range [][]string{{"help", "edit"}, {"edit", "--help"}, {"edit", "remove", "deps", "-h"}} {
+		var out, diag bytes.Buffer
+		if code := run(args, &out, &diag); code != 0 || diag.Len() != 0 || !strings.Contains(out.String(), want) {
+			t.Errorf("%q: %d %q %q", args, code, out.String(), diag.String())
+		}
+	}
+}
