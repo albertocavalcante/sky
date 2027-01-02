@@ -7,9 +7,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
@@ -38,505 +41,6 @@ func (s *Server) buildWorkspaceIndexSync() {
 	wsIndex.build(wsIndex.startScan())
 }
 
-// TestWorkspaceSymbol_FindFunction tests searching for a function by exact name.
-func TestWorkspaceSymbol_FindFunction(t *testing.T) {
-	// Create temp workspace with test files
-	tmpDir := t.TempDir()
-	createTestFile(t, tmpDir, "utils.bzl", `
-def helper_function(arg1, arg2):
-    """A helper function."""
-    return arg1 + arg2
-
-def another_func():
-    pass
-`)
-	createTestFile(t, tmpDir, "lib/rules.bzl", `
-def my_rule(name, srcs):
-    """Custom rule definition."""
-    pass
-`)
-
-	server := NewServer(nil)
-
-	// Initialize with workspace root
-	initParams, _ := json.Marshal(protocol.InitializeParams{
-		XInitializeParams: protocol.XInitializeParams{RootUri: ptrString("file://" + tmpDir)},
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialize",
-		ID:     rawID(1),
-		Params: initParams,
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialized",
-		Params: json.RawMessage("{}"),
-	})
-
-	// Wait for workspace index to be built (in tests we build synchronously)
-	server.buildWorkspaceIndexSync()
-
-	// Search for "helper_function"
-	symbolParams, _ := json.Marshal(protocol.WorkspaceSymbolParams{
-		Query: "helper_function",
-	})
-	result, err := server.Handle(context.Background(), &Request{
-		Method: "workspace/symbol",
-		ID:     rawID(2),
-		Params: symbolParams,
-	})
-
-	if err != nil {
-		t.Fatalf("workspace/symbol failed: %v", err)
-	}
-
-	symbols, ok := result.([]protocol.SymbolInformation)
-	if !ok {
-		t.Fatalf("result is not []SymbolInformation: %T", result)
-	}
-
-	if len(symbols) != 1 {
-		t.Fatalf("expected 1 symbol, got %d", len(symbols))
-	}
-
-	if symbols[0].Name != "helper_function" {
-		t.Errorf("expected name 'helper_function', got %q", symbols[0].Name)
-	}
-	if symbols[0].Kind != protocol.SymbolKindFunction {
-		t.Errorf("expected Function kind, got %v", symbols[0].Kind)
-	}
-}
-
-// TestWorkspaceSymbol_PartialMatch tests searching with partial name.
-func TestWorkspaceSymbol_PartialMatch(t *testing.T) {
-	tmpDir := t.TempDir()
-	createTestFile(t, tmpDir, "utils.bzl", `
-def build_binary(name):
-    pass
-
-def build_library(name):
-    pass
-
-def test_helper():
-    pass
-`)
-
-	server := NewServer(nil)
-
-	initParams, _ := json.Marshal(protocol.InitializeParams{
-		XInitializeParams: protocol.XInitializeParams{RootUri: ptrString("file://" + tmpDir)},
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialize",
-		ID:     rawID(1),
-		Params: initParams,
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialized",
-		Params: json.RawMessage("{}"),
-	})
-
-	// Wait for workspace index to be built (in tests we build synchronously)
-	server.buildWorkspaceIndexSync()
-
-	// Search for "build" - should match both build_binary and build_library
-	symbolParams, _ := json.Marshal(protocol.WorkspaceSymbolParams{
-		Query: "build",
-	})
-	result, err := server.Handle(context.Background(), &Request{
-		Method: "workspace/symbol",
-		ID:     rawID(2),
-		Params: symbolParams,
-	})
-
-	if err != nil {
-		t.Fatalf("workspace/symbol failed: %v", err)
-	}
-
-	symbols, ok := result.([]protocol.SymbolInformation)
-	if !ok {
-		t.Fatalf("result is not []SymbolInformation: %T", result)
-	}
-
-	if len(symbols) != 2 {
-		t.Fatalf("expected 2 symbols, got %d", len(symbols))
-	}
-
-	names := make(map[string]bool)
-	for _, s := range symbols {
-		names[s.Name] = true
-	}
-
-	if !names["build_binary"] || !names["build_library"] {
-		t.Errorf("expected build_binary and build_library, got %v", names)
-	}
-}
-
-// TestWorkspaceSymbol_NoMatch tests searching with no results.
-func TestWorkspaceSymbol_NoMatch(t *testing.T) {
-	tmpDir := t.TempDir()
-	createTestFile(t, tmpDir, "utils.bzl", `
-def some_function():
-    pass
-`)
-
-	server := NewServer(nil)
-
-	initParams, _ := json.Marshal(protocol.InitializeParams{
-		XInitializeParams: protocol.XInitializeParams{RootUri: ptrString("file://" + tmpDir)},
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialize",
-		ID:     rawID(1),
-		Params: initParams,
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialized",
-		Params: json.RawMessage("{}"),
-	})
-
-	// Wait for workspace index to be built (in tests we build synchronously)
-	server.buildWorkspaceIndexSync()
-
-	// Search for "nonexistent"
-	symbolParams, _ := json.Marshal(protocol.WorkspaceSymbolParams{
-		Query: "nonexistent",
-	})
-	result, err := server.Handle(context.Background(), &Request{
-		Method: "workspace/symbol",
-		ID:     rawID(2),
-		Params: symbolParams,
-	})
-
-	if err != nil {
-		t.Fatalf("workspace/symbol failed: %v", err)
-	}
-
-	symbols, ok := result.([]protocol.SymbolInformation)
-	if !ok {
-		t.Fatalf("result is not []SymbolInformation: %T", result)
-	}
-
-	if len(symbols) != 0 {
-		t.Errorf("expected 0 symbols, got %d", len(symbols))
-	}
-}
-
-// TestWorkspaceIndex_BuildOnInit verifies the index is built on initialization.
-func TestWorkspaceIndex_BuildOnInit(t *testing.T) {
-	tmpDir := t.TempDir()
-	createTestFile(t, tmpDir, "main.bzl", `
-def main_function():
-    pass
-`)
-	createTestFile(t, tmpDir, "pkg/helper.star", `
-def pkg_helper():
-    pass
-
-CONFIG = "value"
-`)
-
-	server := NewServer(nil)
-
-	initParams, _ := json.Marshal(protocol.InitializeParams{
-		XInitializeParams: protocol.XInitializeParams{RootUri: ptrString("file://" + tmpDir)},
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialize",
-		ID:     rawID(1),
-		Params: initParams,
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialized",
-		Params: json.RawMessage("{}"),
-	})
-
-	// Wait for workspace index to be built (in tests we build synchronously)
-	server.buildWorkspaceIndexSync()
-
-	// After initialization, the workspace index should be built
-	// Search for symbols to verify
-	symbolParams, _ := json.Marshal(protocol.WorkspaceSymbolParams{
-		Query: "main",
-	})
-	result, err := server.Handle(context.Background(), &Request{
-		Method: "workspace/symbol",
-		ID:     rawID(2),
-		Params: symbolParams,
-	})
-
-	if err != nil {
-		t.Fatalf("workspace/symbol failed: %v", err)
-	}
-
-	symbols, ok := result.([]protocol.SymbolInformation)
-	if !ok {
-		t.Fatalf("result is not []SymbolInformation: %T", result)
-	}
-
-	if len(symbols) != 1 {
-		t.Fatalf("expected 1 symbol (main_function), got %d", len(symbols))
-	}
-
-	if symbols[0].Name != "main_function" {
-		t.Errorf("expected 'main_function', got %q", symbols[0].Name)
-	}
-}
-
-// TestWorkspaceSymbol_Variables tests searching for variables/assignments.
-func TestWorkspaceSymbol_Variables(t *testing.T) {
-	tmpDir := t.TempDir()
-	createTestFile(t, tmpDir, "config.bzl", `
-VERSION = "1.0.0"
-DEBUG_MODE = True
-CONFIG_MAP = {"key": "value"}
-`)
-
-	server := NewServer(nil)
-
-	initParams, _ := json.Marshal(protocol.InitializeParams{
-		XInitializeParams: protocol.XInitializeParams{RootUri: ptrString("file://" + tmpDir)},
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialize",
-		ID:     rawID(1),
-		Params: initParams,
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialized",
-		Params: json.RawMessage("{}"),
-	})
-
-	// Wait for workspace index to be built (in tests we build synchronously)
-	server.buildWorkspaceIndexSync()
-
-	// Search for "VERSION"
-	symbolParams, _ := json.Marshal(protocol.WorkspaceSymbolParams{
-		Query: "VERSION",
-	})
-	result, err := server.Handle(context.Background(), &Request{
-		Method: "workspace/symbol",
-		ID:     rawID(2),
-		Params: symbolParams,
-	})
-
-	if err != nil {
-		t.Fatalf("workspace/symbol failed: %v", err)
-	}
-
-	symbols, ok := result.([]protocol.SymbolInformation)
-	if !ok {
-		t.Fatalf("result is not []SymbolInformation: %T", result)
-	}
-
-	if len(symbols) != 1 {
-		t.Fatalf("expected 1 symbol, got %d", len(symbols))
-	}
-
-	if symbols[0].Name != "VERSION" {
-		t.Errorf("expected 'VERSION', got %q", symbols[0].Name)
-	}
-	if symbols[0].Kind != protocol.SymbolKindVariable {
-		t.Errorf("expected Variable kind, got %v", symbols[0].Kind)
-	}
-}
-
-// TestWorkspaceSymbol_CaseInsensitive tests case-insensitive searching.
-func TestWorkspaceSymbol_CaseInsensitive(t *testing.T) {
-	tmpDir := t.TempDir()
-	createTestFile(t, tmpDir, "utils.bzl", `
-def MyFunction():
-    pass
-
-def myfunction():
-    pass
-
-MYFUNCTION = "value"
-`)
-
-	server := NewServer(nil)
-
-	initParams, _ := json.Marshal(protocol.InitializeParams{
-		XInitializeParams: protocol.XInitializeParams{RootUri: ptrString("file://" + tmpDir)},
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialize",
-		ID:     rawID(1),
-		Params: initParams,
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialized",
-		Params: json.RawMessage("{}"),
-	})
-
-	// Wait for workspace index to be built (in tests we build synchronously)
-	server.buildWorkspaceIndexSync()
-
-	// Search for "myfunction" (lowercase) - should match all three
-	symbolParams, _ := json.Marshal(protocol.WorkspaceSymbolParams{
-		Query: "myfunction",
-	})
-	result, err := server.Handle(context.Background(), &Request{
-		Method: "workspace/symbol",
-		ID:     rawID(2),
-		Params: symbolParams,
-	})
-
-	if err != nil {
-		t.Fatalf("workspace/symbol failed: %v", err)
-	}
-
-	symbols, ok := result.([]protocol.SymbolInformation)
-	if !ok {
-		t.Fatalf("result is not []SymbolInformation: %T", result)
-	}
-
-	if len(symbols) != 3 {
-		t.Errorf("expected 3 symbols (case-insensitive match), got %d", len(symbols))
-	}
-}
-
-// TestCrossFileDefinition tests go-to-definition for symbols imported via load().
-func TestCrossFileDefinition(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	// Create a file that exports a function
-	createTestFile(t, tmpDir, "lib/utils.bzl", `
-def  exported_helper(arg):
-    """Helper function to be loaded elsewhere."""
-    return arg + 1
-(first,
-    second) = (1, 2)
-label = "💡"; third = 3
-def \
-    continued():
-    pass
-`)
-
-	// Create a file that loads and uses the function
-	createTestFile(t, tmpDir, "main.bzl", `
-load("//lib:utils.bzl", "exported_helper")
-
-def main():
-    return exported_helper(42)
-`)
-
-	server := NewServer(nil)
-
-	// Initialize with workspace root
-	initParams, _ := json.Marshal(protocol.InitializeParams{
-		XInitializeParams: protocol.XInitializeParams{RootUri: ptrString(pathToURI(tmpDir))},
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialize",
-		ID:     rawID(1),
-		Params: initParams,
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "initialized",
-		Params: json.RawMessage("{}"),
-	})
-
-	// Wait for workspace index to be built (in tests we build synchronously)
-	server.buildWorkspaceIndexSync()
-
-	// Open the main file
-	mainContent, _ := os.ReadFile(filepath.Join(tmpDir, "main.bzl"))
-	openParams, _ := json.Marshal(protocol.DidOpenTextDocumentParams{
-		TextDocument: protocol.TextDocumentItem{
-			Uri:        pathToURI(filepath.Join(tmpDir, "main.bzl")),
-			LanguageId: "starlark",
-			Version:    1,
-			Text:       string(mainContent),
-		},
-	})
-	_, _ = server.Handle(context.Background(), &Request{
-		Method: "textDocument/didOpen",
-		Params: openParams,
-	})
-
-	// Go to definition of "exported_helper" on line 4 (0-indexed)
-	// File content with leading newline:
-	// Line 0: (empty)
-	// Line 1: load("//lib:utils.bzl", "exported_helper")
-	// Line 2: (empty)
-	// Line 3: def main():
-	// Line 4:     return exported_helper(42)
-	defParams, _ := json.Marshal(protocol.DefinitionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{
-				Uri: pathToURI(filepath.Join(tmpDir, "main.bzl")),
-			},
-			Position: protocol.Position{Line: 4, Character: 15}, // on "exported_helper"
-		},
-	})
-	result, err := server.Handle(context.Background(), &Request{
-		Method: "textDocument/definition",
-		ID:     rawID(2),
-		Params: defParams,
-	})
-
-	if err != nil {
-		t.Fatalf("definition failed: %v", err)
-	}
-
-	locations, ok := result.([]protocol.Location)
-	if !ok {
-		t.Fatalf("result is not []Location: %T", result)
-	}
-
-	if len(locations) != 1 {
-		t.Fatalf("expected 1 location, got %d", len(locations))
-	}
-
-	// Should point to lib/utils.bzl where exported_helper is defined
-	expectedURI := pathToURI(filepath.Join(tmpDir, "lib/utils.bzl"))
-	if string(locations[0].Uri) != expectedURI {
-		t.Errorf("expected URI %q, got %q", expectedURI, locations[0].Uri)
-	}
-
-	want := protocol.Range{Start: protocol.Position{Line: 1, Character: 5}, End: protocol.Position{Line: 1, Character: 20}}
-	if locations[0].Range != want {
-		t.Errorf("loaded function: got %+v, want %+v", locations[0].Range, want)
-	}
-	// The second import is aliased in the unsaved buffer. Resolving the
-	// local name or the first exported name would miss the actual target.
-	uri := pathToURI(filepath.Join(tmpDir, "main.bzl"))
-	sendDidChange(t, server, uri, 2, `[{"text":"load('//lib:utils.bzl', 'other', alias = 'exported_helper')\nvalue = alias(42)\n"}]`)
-	query, err := json.Marshal(protocol.DefinitionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
-			Position:     protocol.Position{Line: 1, Character: 9},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err = server.Handle(t.Context(), &Request{Method: "textDocument/definition", ID: rawID(3), Params: query})
-	locations, ok = result.([]protocol.Location)
-	if err != nil || !ok || len(locations) != 1 || locations[0].Uri != expectedURI || locations[0].Range != want {
-		t.Errorf("second alias: expected exported_helper in %s on line 1, got %+v, %v", expectedURI, result, err)
-	}
-
-	server.mu.RLock()
-	ws := server.workspace
-	server.mu.RUnlock()
-	for _, tc := range []struct {
-		name           string
-		line, col, end uint32
-	}{
-		{"first", 4, 1, 6},
-		{"second", 5, 4, 10},
-		{"third", 6, 14, 19},
-		{"continued", 8, 4, 13},
-	} {
-		got := ws.FindDefinitionInFile(tc.name, filepath.Join(tmpDir, "lib/utils.bzl"))
-		target := protocol.Range{Start: protocol.Position{Line: tc.line, Character: tc.col}, End: protocol.Position{Line: tc.line, Character: tc.end}}
-		if got == nil || got.Uri != expectedURI || got.Range != target {
-			t.Errorf("%s: got %+v, want %+v", tc.name, got, target)
-		}
-	}
-}
-
 // createTestFile creates a test file in the given directory.
 func createTestFile(t *testing.T, dir, relPath, content string) {
 	t.Helper()
@@ -549,28 +53,449 @@ func createTestFile(t *testing.T, dir, relPath, content string) {
 	}
 }
 
-func TestDefinitionOpenLoadTarget(t *testing.T) {
+type watchedFileChange struct {
+	URI  string `json:"uri"`
+	Type int    `json:"type"`
+}
+
+func initWorkspaceServer(t *testing.T, files map[string]string) (*Server, string) {
+	t.Helper()
+
 	root := t.TempDir()
-	createTestFile(t, root, "my lib.bzl", "answer = 42\n")
-	s := NewServer(nil)
-	s.rootURI = pathToURI(root)
-	s.buildWorkspaceIndexSync()
-	main := pathToURI(filepath.Join(root, "main.bzl"))
-	target := pathToURI(filepath.Join(root, "my lib.bzl"))
-	openDoc(s, main, "load(':my lib.bzl', alias = 'answer')\nx = alias\n")
-	params, err := json.Marshal(protocol.DefinitionParams{
-		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{Uri: main},
-			Position:     protocol.Position{Line: 1, Character: 5},
+	writeFiles(t, root, files)
+
+	server := NewServer(nil)
+	initParams := protocol.InitializeParams{
+		XInitializeParams: protocol.XInitializeParams{
+			RootUri: ptrString(pathToURI(root)),
 		},
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
+	callLSP(t, server, "initialize", initParams)
+	sendNotification(t, server, "initialized", json.RawMessage("{}"))
+	server.buildWorkspaceIndexSync()
+
+	return server, root
+}
+
+func newWorkspaceServer(t *testing.T, files map[string]string) (*Server, string) {
+	t.Helper()
+
+	root := t.TempDir()
+	writeFiles(t, root, files)
+
+	server := NewServer(nil)
+	server.rootURI = pathToURI(root)
+	server.buildWorkspaceIndexSync()
+
+	return server, root
+}
+
+func sendNotification(t *testing.T, s *Server, method string, params any) {
+	t.Helper()
+
+	var raw json.RawMessage
+	switch v := params.(type) {
+	case json.RawMessage:
+		raw = v
+	default:
+		var err error
+		raw, err = json.Marshal(params)
+		if err != nil {
+			t.Fatalf("marshal %s params: %v", method, err)
+		}
+	}
+
+	req := &Request{
+		Method: method,
+		Params: raw,
+	}
+	if _, err := s.Handle(t.Context(), req); err != nil {
+		t.Fatalf("%s failed: %v", method, err)
+	}
+}
+
+func sendDidOpen(t *testing.T, s *Server, uri, text string) {
+	t.Helper()
+
+	params := protocol.DidOpenTextDocumentParams{
+		TextDocument: protocol.TextDocumentItem{
+			Uri:        uri,
+			LanguageId: "starlark",
+			Version:    1,
+			Text:       text,
+		},
+	}
+	sendNotification(t, s, "textDocument/didOpen", params)
+}
+
+func replaceWorkspaceDoc(t *testing.T, s *Server, uri string, version int32, text string) {
+	t.Helper()
+
+	params := map[string]any{
+		"textDocument": protocol.VersionedTextDocumentIdentifier{
+			TextDocumentIdentifier: protocol.TextDocumentIdentifier{Uri: uri},
+			Version:                version,
+		},
+		"contentChanges": []map[string]any{
+			{"text": text},
+		},
+	}
+	sendNotification(t, s, "textDocument/didChange", params)
+}
+
+func sendDidSave(t *testing.T, s *Server, uri string, text *string) {
+	t.Helper()
+
+	params := map[string]any{
+		"textDocument": protocol.TextDocumentIdentifier{Uri: uri},
+	}
+	if text != nil {
+		params["text"] = *text
+	}
+	sendNotification(t, s, "textDocument/didSave", params)
+}
+
+func sendDidClose(t *testing.T, s *Server, uri string) {
+	t.Helper()
+
+	params := protocol.DidCloseTextDocumentParams{
+		TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+	}
+	sendNotification(t, s, "textDocument/didClose", params)
+}
+
+func workspaceSymbols(t *testing.T, s *Server, query string) []protocol.SymbolInformation {
+	t.Helper()
+
+	result := callLSP(t, s, "workspace/symbol", protocol.WorkspaceSymbolParams{Query: query})
+	symbols, ok := result.([]protocol.SymbolInformation)
+	if !ok {
+		t.Fatalf("result is not []SymbolInformation: %T", result)
+	}
+	return symbols
+}
+
+func symbolNames(symbols []protocol.SymbolInformation) []string {
+	names := make([]string, 0, len(symbols))
+	for _, s := range symbols {
+		names = append(names, s.Name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func definitionParams(uri string, line, char uint32) protocol.DefinitionParams {
+	return protocol.DefinitionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			Position: protocol.Position{
+				Line:      line,
+				Character: char,
+			},
+		},
+	}
+}
+
+func prepareDefinitionRequest(t *testing.T, s *Server, uri string, line, char uint32) *Request {
+	t.Helper()
+
+	raw, err := json.Marshal(definitionParams(uri, line, char))
+	if err != nil {
+		t.Fatalf("marshal definition params: %v", err)
+	}
+
+	req := &Request{
+		Method: "textDocument/definition",
+		ID:     rawID(1),
+		Params: raw,
+	}
+	s.PrepareRequest(req)
+	return req
+}
+
+func definitionLocations(t *testing.T, s *Server, uri string, line, char uint32) []protocol.Location {
+	t.Helper()
+
+	result := callLSP(t, s, "textDocument/definition", definitionParams(uri, line, char))
+	if result == nil {
+		return nil
+	}
+	locations, ok := result.([]protocol.Location)
+	if !ok {
+		t.Fatalf("result is not []Location: %T", result)
+	}
+	return locations
+}
+
+func sendWatchedChanges(t *testing.T, s *Server, changes ...watchedFileChange) {
+	t.Helper()
+
+	params := map[string]any{"changes": changes}
+	sendNotification(t, s, "workspace/didChangeWatchedFiles", params)
+}
+
+func handleWatchedChanges(t *testing.T, s *Server, changes ...watchedFileChange) {
+	t.Helper()
+
+	raw, err := json.Marshal(map[string]any{"changes": changes})
+	if err != nil {
+		t.Fatalf("marshal watched changes: %v", err)
+	}
+	if _, err := s.handleWatchedFiles(raw); err != nil {
+		t.Fatalf("handleWatchedFiles failed: %v", err)
+	}
+}
+
+func assertResponseErrorCode(t *testing.T, got any, err error, wantCode int) {
+	t.Helper()
+
+	re, ok := err.(*ResponseError)
+	if !ok || re.Code != wantCode || got != nil {
+		t.Fatalf("got %+v, %v; want ResponseError code %d with nil result", got, err, wantCode)
+	}
+}
+
+func lineRange(line, startChar, endChar uint32) protocol.Range {
+	return protocol.Range{
+		Start: protocol.Position{Line: line, Character: startChar},
+		End:   protocol.Position{Line: line, Character: endChar},
+	}
+}
+
+// TestWorkspaceSymbol_FindFunction tests searching for a function by exact name.
+func TestWorkspaceSymbol_FindFunction(t *testing.T) {
+	server, _ := initWorkspaceServer(t, map[string]string{
+		"utils.bzl": dedent(`
+			def helper_function(arg1, arg2):
+			    """A helper function."""
+			    return arg1 + arg2
+
+			def another_func():
+			    pass
+		`),
+		"lib/rules.bzl": dedent(`
+			def my_rule(name, srcs):
+			    """Custom rule definition."""
+			    pass
+		`),
+	})
+
+	symbols := workspaceSymbols(t, server, "helper_function")
+
+	if len(symbols) != 1 {
+		t.Fatalf("expected 1 symbol, got %d", len(symbols))
+	}
+	if symbols[0].Name != "helper_function" {
+		t.Errorf("expected name 'helper_function', got %q", symbols[0].Name)
+	}
+	if symbols[0].Kind != protocol.SymbolKindFunction {
+		t.Errorf("expected Function kind, got %v", symbols[0].Kind)
+	}
+}
+
+// TestWorkspaceSymbol_PartialMatch tests searching with partial name.
+func TestWorkspaceSymbol_PartialMatch(t *testing.T) {
+	server, _ := initWorkspaceServer(t, map[string]string{
+		"utils.bzl": dedent(`
+			def build_binary(name):
+			    pass
+
+			def build_library(name):
+			    pass
+
+			def test_helper():
+			    pass
+		`),
+	})
+
+	symbols := workspaceSymbols(t, server, "build")
+
+	want := []string{"build_binary", "build_library"}
+	if diff := cmp.Diff(want, symbolNames(symbols)); diff != "" {
+		t.Errorf("workspace/symbol mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestWorkspaceSymbol_NoMatch tests searching with no results.
+func TestWorkspaceSymbol_NoMatch(t *testing.T) {
+	server, _ := initWorkspaceServer(t, map[string]string{
+		"utils.bzl": dedent(`
+			def some_function():
+			    pass
+		`),
+	})
+
+	symbols := workspaceSymbols(t, server, "nonexistent")
+
+	if len(symbols) != 0 {
+		t.Errorf("expected 0 symbols, got %d", len(symbols))
+	}
+}
+
+// TestWorkspaceIndex_BuildOnInit verifies the index is built on initialization.
+func TestWorkspaceIndex_BuildOnInit(t *testing.T) {
+	server, _ := initWorkspaceServer(t, map[string]string{
+		"main.bzl": dedent(`
+			def main_function():
+			    pass
+		`),
+		"pkg/helper.star": dedent(`
+			def pkg_helper():
+			    pass
+
+			CONFIG = "value"
+		`),
+	})
+
+	symbols := workspaceSymbols(t, server, "main")
+
+	if len(symbols) != 1 {
+		t.Fatalf("expected 1 symbol (main_function), got %d", len(symbols))
+	}
+	if symbols[0].Name != "main_function" {
+		t.Errorf("expected 'main_function', got %q", symbols[0].Name)
+	}
+}
+
+// TestWorkspaceSymbol_Variables tests searching for variables/assignments.
+func TestWorkspaceSymbol_Variables(t *testing.T) {
+	server, _ := initWorkspaceServer(t, map[string]string{
+		"config.bzl": dedent(`
+			VERSION = "1.0.0"
+			DEBUG_MODE = True
+			CONFIG_MAP = {"key": "value"}
+		`),
+	})
+
+	symbols := workspaceSymbols(t, server, "VERSION")
+
+	if len(symbols) != 1 {
+		t.Fatalf("expected 1 symbol, got %d", len(symbols))
+	}
+	if symbols[0].Name != "VERSION" {
+		t.Errorf("expected 'VERSION', got %q", symbols[0].Name)
+	}
+	if symbols[0].Kind != protocol.SymbolKindVariable {
+		t.Errorf("expected Variable kind, got %v", symbols[0].Kind)
+	}
+}
+
+// TestWorkspaceSymbol_CaseInsensitive tests case-insensitive searching.
+func TestWorkspaceSymbol_CaseInsensitive(t *testing.T) {
+	server, _ := initWorkspaceServer(t, map[string]string{
+		"utils.bzl": dedent(`
+			def MyFunction():
+			    pass
+
+			def myfunction():
+			    pass
+
+			MYFUNCTION = "value"
+		`),
+	})
+
+	symbols := workspaceSymbols(t, server, "myfunction")
+
+	if len(symbols) != 3 {
+		t.Errorf("expected 3 symbols (case-insensitive match), got %d", len(symbols))
+	}
+}
+
+// TestCrossFileDefinition tests go-to-definition for symbols imported via load().
+func TestCrossFileDefinition(t *testing.T) {
+	mainSource := dedent(`
+		load("//lib:utils.bzl", "exported_helper")
+
+		def main():
+		    return exported_helper(42)
+	`)
+	server, tmpDir := initWorkspaceServer(t, map[string]string{
+		"lib/utils.bzl": dedent(`
+			def  exported_helper(arg):
+			    """Helper function to be loaded elsewhere."""
+			    return arg + 1
+			(first,
+			    second) = (1, 2)
+			label = "💡"; third = 3
+			def \
+			    continued():
+			    pass
+		`),
+		"main.bzl": mainSource,
+	})
+
+	mainURI := pathToURI(filepath.Join(tmpDir, "main.bzl"))
+	utilsPath := filepath.Join(tmpDir, "lib/utils.bzl")
+	expectedURI := pathToURI(utilsPath)
+
+	sendDidOpen(t, server, mainURI, mainSource)
+
+	wantHelper := []protocol.Location{
+		{Uri: expectedURI, Range: lineRange(0, 5, 20)},
+	}
+	got := definitionLocations(t, server, mainURI, 3, 15)
+	if diff := cmp.Diff(wantHelper, got); diff != "" {
+		t.Errorf("loaded function mismatch (-want +got):\n%s", diff)
+	}
+
+	// The second import is aliased in the unsaved buffer. Resolving the
+	// local name or the first exported name would miss the actual target.
+	aliasedSource := dedent(`
+		load('//lib:utils.bzl', 'other', alias = 'exported_helper')
+		value = alias(42)
+	`)
+	replaceWorkspaceDoc(t, server, mainURI, 2, aliasedSource)
+
+	got = definitionLocations(t, server, mainURI, 1, 9)
+	if diff := cmp.Diff(wantHelper, got); diff != "" {
+		t.Errorf("second alias mismatch (-want +got):\n%s", diff)
+	}
+
+	server.mu.RLock()
+	ws := server.workspace
+	server.mu.RUnlock()
+
+	cases := []struct {
+		name string
+		line uint32
+		col  uint32
+		end  uint32
+	}{
+		{name: "first", line: 3, col: 1, end: 6},
+		{name: "second", line: 4, col: 4, end: 10},
+		{name: "third", line: 5, col: 14, end: 19},
+		{name: "continued", line: 7, col: 4, end: 13},
+	}
+	for _, tc := range cases {
+		gotDef := ws.FindDefinitionInFile(tc.name, utilsPath)
+		wantDef := &protocol.Location{
+			Uri:   expectedURI,
+			Range: lineRange(tc.line, tc.col, tc.end),
+		}
+		if diff := cmp.Diff(wantDef, gotDef); diff != "" {
+			t.Errorf("%s mismatch (-want +got):\n%s", tc.name, diff)
+		}
+	}
+}
+
+func TestDefinitionOpenLoadTarget(t *testing.T) {
+	s, root := newWorkspaceServer(t, map[string]string{
+		"my lib.bzl": "answer = 42\n",
+	})
+
+	main := pathToURI(filepath.Join(root, "main.bzl"))
+	origTarget := pathToURI(filepath.Join(root, "my lib.bzl"))
+	target := origTarget
+
+	openDoc(s, main, dedent(`
+		load(':my lib.bzl', alias = 'answer')
+		x = alias
+	`))
+
 	check := func(stage string, want *protocol.Range) {
 		t.Helper()
-		req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: params}
-		s.PrepareRequest(req)
+
+		req := prepareDefinitionRequest(t, s, main, 1, 5)
 		got, err := s.Handle(t.Context(), req)
 		if err != nil {
 			t.Fatal(err)
@@ -581,61 +506,87 @@ func TestDefinitionOpenLoadTarget(t *testing.T) {
 			}
 			return
 		}
-		loc, ok := got.([]protocol.Location)
-		if !ok || len(loc) != 1 || loc[0].Uri != target || loc[0].Range != *want {
-			t.Errorf("%s: got %+v, want %s %+v", stage, got, target, *want)
+
+		wantLocs := []protocol.Location{
+			{Uri: target, Range: *want},
+		}
+		gotLocs, ok := got.([]protocol.Location)
+		if !ok {
+			t.Errorf("%s: got %T (%+v), want []protocol.Location", stage, got, got)
+			return
+		}
+		if diff := cmp.Diff(wantLocs, gotLocs); diff != "" {
+			t.Errorf("%s mismatch (-want +got):\n%s", stage, diff)
 		}
 	}
-	disk := protocol.Range{End: protocol.Position{Character: 6}}
+
+	disk := lineRange(0, 0, 6)
 	check("disk", &disk)
+
 	openDoc(s, target, "\nlabel = \"💡\"; answer = 42\n")
-	check("open", &protocol.Range{Start: protocol.Position{Line: 1, Character: 14}, End: protocol.Position{Line: 1, Character: 20}})
-	sendDidChange(t, s, target, 2, `[{"text":"renamed = 42\n"}]`)
+	openRange := lineRange(1, 14, 20)
+	check("open", &openRange)
+
+	replaceWorkspaceDoc(t, s, target, 2, "renamed = 42\n")
 	check("removed", nil)
-	sendDidChange(t, s, target, 3, `[{"text":"def answer("}]`)
+
+	replaceWorkspaceDoc(t, s, target, 3, "def answer(")
 	check("incomplete", nil)
-	sendDidChange(t, s, target, 4, `[{"text":"\n\ndef answer():\n    pass\n"}]`)
-	check("restored", &protocol.Range{Start: protocol.Position{Line: 2, Character: 4}, End: protocol.Position{Line: 2, Character: 10}})
-	closeParams, err := json.Marshal(protocol.DidCloseTextDocumentParams{TextDocument: protocol.TextDocumentIdentifier{Uri: target}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didClose", Params: closeParams}); err != nil {
-		t.Fatal(err)
-	}
+
+	restoredSrc := "\n\n" + dedent(`
+		def answer():
+		    pass
+	`)
+	replaceWorkspaceDoc(t, s, target, 4, restoredSrc)
+	restoredRange := lineRange(2, 4, 10)
+	check("restored", &restoredRange)
+
+	sendDidClose(t, s, origTarget)
 	check("discarded", &disk)
 
 	// Equivalent file URIs may differ from the index's serialization.
 	target = strings.Replace(target, "file://", "file://localhost", 1)
 	target = strings.Replace(target, "/my%20lib.bzl", "/pkg/../my%20lib.bzl", 1)
-	openDoc(s, target, "answer = 1\nanswer = 2\n")
+	openDoc(s, target, dedent(`
+		answer = 1
+		answer = 2
+	`))
 	check("ambiguous", nil)
-	sendDidChange(t, s, target, 2, `[{"text":"\nanswer = 2\n"}]`)
-	check("alternate URI", &protocol.Range{Start: protocol.Position{Line: 1}, End: protocol.Position{Line: 1, Character: 6}})
+
+	replaceWorkspaceDoc(t, s, target, 2, "\nanswer = 2\n")
+	altRange := lineRange(1, 0, 6)
+	check("alternate URI", &altRange)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	result, err := s.Handle(ctx, &Request{Method: "textDocument/definition", ID: rawID(2), Params: params})
-	if re, ok := err.(*ResponseError); !ok || re.Code != CodeRequestCancelled || result != nil {
-		t.Errorf("cancelled lookup: got %+v, %v", result, err)
-	}
+	cancelledReq := prepareDefinitionRequest(t, s, main, 1, 5)
+	result, err := s.Handle(ctx, cancelledReq)
+	assertResponseErrorCode(t, result, err, CodeRequestCancelled)
 
-	openDoc(s, pathToURI(filepath.Join(root, "my lib.bzl")), "answer = 3\n")
+	openDoc(s, origTarget, "answer = 3\n")
 	check("conflicting buffers", nil)
-	if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didClose", Params: closeParams}); err != nil {
-		t.Fatal(err)
-	}
+	sendDidClose(t, s, origTarget)
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for i := 0; i < 50; i++ {
+		for range 50 {
 			openDoc(s, target, "answer = 0\n")
 			openDoc(s, target, "\nanswer = 1\n")
 		}
 	}()
+
+	rawParams, err := json.Marshal(definitionParams(main, 1, 5))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for range 50 {
-		got, err := s.Handle(t.Context(), &Request{Method: "textDocument/definition", ID: rawID(3), Params: params})
+		req := &Request{
+			Method: "textDocument/definition",
+			ID:     rawID(3),
+			Params: rawParams,
+		}
+		got, err := s.Handle(t.Context(), req)
 		if re, ok := err.(*ResponseError); ok && re.Code == CodeContentModified && got == nil {
 			continue
 		}
@@ -647,67 +598,75 @@ func TestDefinitionOpenLoadTarget(t *testing.T) {
 	}
 	<-done
 
-	openDoc(s, main, "load('../outside.bzl', alias = 'answer')\nx = alias\n")
+	openDoc(s, main, dedent(`
+		load('../outside.bzl', alias = 'answer')
+		x = alias
+	`))
 	openDoc(s, pathToURI(filepath.Join(root, "..", "outside.bzl")), "answer = 1\n")
 	check("outside workspace", nil)
 }
 
 func TestSavedWorkspaceDeclarations(t *testing.T) {
-	root := t.TempDir()
-	createTestFile(t, root, "defs.bzl", "answer = 1\nold = 0\n")
-	createTestFile(t, root, "other.bzl", "answer = 2\n")
-	s := NewServer(nil)
-	s.rootURI = pathToURI(root)
-	s.buildWorkspaceIndexSync()
+	s, root := newWorkspaceServer(t, map[string]string{
+		"defs.bzl": dedent(`
+			answer = 1
+			old = 0
+		`),
+		"other.bzl": "answer = 2\n",
+	})
+
 	path := filepath.Join(root, "defs.bzl")
 	uri := pathToURI(path)
 	main := pathToURI(filepath.Join(root, "main.bzl"))
-	openDoc(s, main, "load(':defs.bzl', 'answer')\nx = answer\n")
-	save := func(content string, include bool) {
+	openDoc(s, main, dedent(`
+		load(':defs.bzl', 'answer')
+		x = answer
+	`))
+
+	save := func(content string, includeText bool) {
 		t.Helper()
+
 		openDoc(s, uri, content)
 		createTestFile(t, root, "defs.bzl", content)
-		p := map[string]any{"textDocument": protocol.TextDocumentIdentifier{Uri: uri}}
-		if include {
-			p["text"] = content
+		var text *string
+		if includeText {
+			text = &content
 		}
-		for _, method := range []string{"textDocument/didSave", "textDocument/didClose"} {
-			params, err := json.Marshal(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := s.Handle(t.Context(), &Request{Method: method, Params: params}); err != nil {
-				t.Fatal(err)
-			}
-		}
+		sendDidSave(t, s, uri, text)
+		sendDidClose(t, s, uri)
 	}
+
 	ws := s.workspace
 	old := ws.FindDefinitionInFile("answer", path)
 	if old == nil {
 		t.Fatal("missing initial definition")
 	}
 	before := *old
-	for i := range 2 {
-		save("\n\ndef answer():\n    pass\nnew_name = 1\n", i == 0)
-		params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{Uri: main}, Position: protocol.Position{Line: 1, Character: 5},
-		}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := s.Handle(t.Context(), &Request{Method: "textDocument/definition", ID: rawID(7), Params: params})
-		loc, ok := got.([]protocol.Location)
-		want := protocol.Range{Start: protocol.Position{Line: 2, Character: 4}, End: protocol.Position{Line: 2, Character: 10}}
-		if err != nil || !ok || len(loc) != 1 || loc[0].Uri != uri || loc[0].Range != want {
-			t.Errorf("saved target: %+v %v", got, err)
+
+	savedSource := "\n\n" + dedent(`
+		def answer():
+		    pass
+		new_name = 1
+	`)
+	wantSaved := []protocol.Location{
+		{Uri: uri, Range: lineRange(2, 4, 10)},
+	}
+
+	for _, includeText := range []bool{true, false} {
+		save(savedSource, includeText)
+
+		got := definitionLocations(t, s, main, 1, 5)
+		if diff := cmp.Diff(wantSaved, got); diff != "" {
+			t.Errorf("saved target mismatch (-want +got):\n%s", diff)
 		}
 		if len(ws.Search("old")) != 0 || len(ws.Search("new_name")) != 1 || len(ws.Search("answer")) != 2 {
 			t.Errorf("stale or duplicate exports: %+v", ws.Search("answer"))
 		}
-		if *old != before {
-			t.Errorf("previous result mutated: %+v", old)
+		if diff := cmp.Diff(before, *old); diff != "" {
+			t.Errorf("previous result mutated (-want +got):\n%s", diff)
 		}
 	}
+
 	for _, content := range []string{"def incomplete(", ""} {
 		save(content, true)
 		if ws.FindDefinitionInFile("answer", path) != nil || len(ws.Search("answer")) != 1 || len(ws.Search("new_name")) != 0 {
@@ -720,31 +679,31 @@ func TestSaveWinsAgainstStartupScan(t *testing.T) {
 	root := t.TempDir()
 	s := NewServer(nil)
 	s.rootURI = pathToURI(root)
+
 	path := filepath.Join(root, "defs.bzl")
 	uri := pathToURI(path)
 	openDoc(s, uri, "stale = 1\n")
+
 	// The scan may have read old bytes before the first save was dispatched.
 	createTestFile(t, root, "defs.bzl", "stale = 1\n")
-	params, err := json.Marshal(map[string]any{"textDocument": protocol.TextDocumentIdentifier{Uri: uri}, "text": ""})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didSave", Params: params}); err != nil {
-		t.Fatal(err)
-	}
+	sendDidSave(t, s, uri, ptrString(""))
 	s.buildWorkspaceIndexSync()
+
 	ws := s.workspace
 	if ws == nil || len(ws.Search("stale")) != 0 {
 		t.Fatal("late scan restored stale declaration after empty save")
 	}
+
 	for _, name := range []string{"../outside.bzl", ".hidden/file.bzl", "other.txt"} {
 		s.indexSavedDocument(pathToURI(filepath.Join(root, name)), "ignored = 1\n")
 	}
 	if len(ws.Search("ignored")) != 0 {
 		t.Fatal("save bypassed workspace discovery restrictions")
 	}
+
 	createTestFile(t, root, "defs.bzl", "answer = 0\n")
 	s.indexSavedDocument(uri, "answer = 1\n")
+
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -753,6 +712,7 @@ func TestSaveWinsAgainstStartupScan(t *testing.T) {
 			s.indexSavedDocument(uri, "answer = 2\n")
 		}
 	}()
+
 	for range 100 {
 		if len(ws.Search("answer")) != 1 {
 			t.Error("partial file update")
@@ -770,15 +730,18 @@ func TestStartupPublishesCompleteFiles(t *testing.T) {
 	root := t.TempDir()
 	s := NewServer(nil)
 	s.rootURI = pathToURI(root)
+
 	path := filepath.Join(root, "edited.bzl")
 	uri := pathToURI(path)
 	createTestFile(t, root, "other.bzl", "other = 1\n")
 	createTestFile(t, root, "edited.bzl", "from_disk = 1\n")
 	s.indexSavedDocument(uri, "from_save = 1\n")
+
 	w := s.workspace
 	if w == nil || len(w.Search("from_save")) != 1 || len(w.Search("other")) != 0 {
 		t.Fatal("expected only the complete saved file before discovery")
 	}
+
 	// Race the startup scan with another save. Whichever publishes first,
 	// the final view must reflect the save and the independent disk file.
 	done := make(chan struct{})
@@ -788,108 +751,87 @@ func TestStartupPublishesCompleteFiles(t *testing.T) {
 	}()
 	s.indexSavedDocument(uri, "updated = 1\n")
 	<-done
+
 	if len(w.Search("from_")) != 0 || len(w.Search("updated")) != 1 || len(w.Search("other")) != 1 {
 		t.Fatal("startup lost a save or skipped a separate file")
 	}
 }
 
 func TestDefinitionTargetAtDispatch(t *testing.T) {
-	for _, tc := range []struct {
+	cases := []struct {
 		name     string
 		initial  bool
 		change   string
 		local    bool
 		modified bool
 	}{
-		{"target deleted", false, "delete", false, true},
-		{"other deleted", false, "delete-other", false, false},
-		{"target edited", true, "edit", false, true},
-		{"target reopened", true, "reopen", false, true},
-		{"target opened", false, "open", false, true},
-		{"target saved and closed", false, "saveclose", false, true},
-		{"target opened and discarded", false, "discard", false, false},
-		{"alias opened", true, "alias", false, true},
-		{"unrelated edit", true, "unrelated", false, false},
-		{"local definition", true, "edit", true, false},
-	} {
+		{name: "target deleted", change: "delete", modified: true},
+		{name: "other deleted", change: "delete-other"},
+		{name: "target edited", initial: true, change: "edit", modified: true},
+		{name: "target reopened", initial: true, change: "reopen", modified: true},
+		{name: "target opened", change: "open", modified: true},
+		{name: "target saved and closed", change: "saveclose", modified: true},
+		{name: "target opened and discarded", change: "discard"},
+		{name: "alias opened", initial: true, change: "alias", modified: true},
+		{name: "unrelated edit", initial: true, change: "unrelated"},
+		{name: "local definition", initial: true, change: "edit", local: true},
+	}
+
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			createTestFile(t, root, "my lib.bzl", "answer = 1\n")
-			s := NewServer(nil)
-			s.rootURI = pathToURI(root)
-			s.buildWorkspaceIndexSync()
+			s, root := newWorkspaceServer(t, map[string]string{
+				"my lib.bzl": "answer = 1\n",
+			})
+
 			main := pathToURI(filepath.Join(root, "main.bzl"))
 			target := pathToURI(filepath.Join(root, "my lib.bzl"))
-			content := "load(':my lib.bzl', 'answer')\nx = answer\n"
+			content := dedent(`
+				load(':my lib.bzl', 'answer')
+				x = answer
+			`)
 			if tc.local {
-				content = "answer = 1\nx = answer\n"
+				content = dedent(`
+					answer = 1
+					x = answer
+				`)
 			}
+
 			openDoc(s, main, content)
 			if tc.initial {
 				openDoc(s, target, "answer = 1\n")
 			}
-			params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-				TextDocument: protocol.TextDocumentIdentifier{Uri: main}, Position: protocol.Position{Line: 1, Character: 5},
-			}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: params}
-			s.PrepareRequest(req)
+
+			req := prepareDefinitionRequest(t, s, main, 1, 5)
+
 			switch tc.change {
 			case "delete", "delete-other":
 				uri := target
 				if tc.change == "delete-other" {
 					uri = pathToURI(filepath.Join(root, "other.bzl"))
 				}
-				params, err := json.Marshal(map[string]any{"changes": []map[string]any{{"uri": uri, "type": 3}}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := s.handleWatchedFiles(params); err != nil {
-					t.Fatal(err)
-				}
+				handleWatchedChanges(t, s, watchedFileChange{URI: uri, Type: 3})
 			case "edit":
-				sendDidChange(t, s, target, 2, `[{"text":"\nanswer = 2\n"}]`)
+				replaceWorkspaceDoc(t, s, target, 2, "\nanswer = 2\n")
 			case "reopen":
-				closeParams, err := json.Marshal(protocol.DidCloseTextDocumentParams{TextDocument: protocol.TextDocumentIdentifier{Uri: target}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didClose", Params: closeParams}); err != nil {
-					t.Fatal(err)
-				}
+				sendDidClose(t, s, target)
 				openDoc(s, target, "answer = 1\n")
 			case "open":
 				openDoc(s, target, "\nanswer = 2\n")
 			case "saveclose", "discard":
 				openDoc(s, target, "\nanswer = 2\n")
 				if tc.change == "saveclose" {
-					saveParams, err := json.Marshal(protocol.DidSaveTextDocumentParams{TextDocument: protocol.TextDocumentIdentifier{Uri: target}})
-					if err != nil {
-						t.Fatal(err)
-					}
-					if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didSave", Params: saveParams}); err != nil {
-						t.Fatal(err)
-					}
+					sendDidSave(t, s, target, nil)
 				}
-				closeParams, err := json.Marshal(protocol.DidCloseTextDocumentParams{TextDocument: protocol.TextDocumentIdentifier{Uri: target}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didClose", Params: closeParams}); err != nil {
-					t.Fatal(err)
-				}
+				sendDidClose(t, s, target)
 			case "alias":
 				openDoc(s, strings.Replace(target, "file://", "file://localhost", 1), "answer = 2\n")
 			case "unrelated":
 				openDoc(s, pathToURI(filepath.Join(root, "other.bzl")), "other = 1\n")
 			}
+
 			got, err := s.Handle(t.Context(), req)
 			if tc.modified {
-				if re, ok := err.(*ResponseError); !ok || re.Code != CodeContentModified || got != nil {
-					t.Fatalf("got %v, %v; want ContentModified", got, err)
-				}
+				assertResponseErrorCode(t, got, err, CodeContentModified)
 			} else if err != nil || got == nil {
 				t.Fatalf("got %v, %v; want definition", got, err)
 			}
@@ -900,9 +842,13 @@ func TestDefinitionTargetAtDispatch(t *testing.T) {
 func TestDefinitionBeforeCallerOpened(t *testing.T) {
 	s := NewServer(nil)
 	s.initialized = true
-	req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: json.RawMessage(`{"textDocument":{"uri":"file:///later.bzl"},"position":{"line":1,"character":5}}`)}
-	s.PrepareRequest(req)
-	openDoc(s, "file:///later.bzl", "answer = 1\nx = answer\n")
+
+	req := prepareDefinitionRequest(t, s, "file:///later.bzl", 1, 5)
+	openDoc(s, "file:///later.bzl", dedent(`
+		answer = 1
+		x = answer
+	`))
+
 	got, err := s.Handle(t.Context(), req)
 	if got != nil {
 		t.Fatalf("request observed a future document: %v, %v", got, err)
@@ -914,80 +860,85 @@ func TestWatchedFilesRefreshWorkspace(t *testing.T) {
 	s := NewServer(nil)
 	s.initialized = true
 	s.rootURI = pathToURI(root)
+
 	path := filepath.Join(root, "my lib.bzl")
 	uri := pathToURI(path)
 	main := pathToURI(filepath.Join(root, "main.bzl"))
-	openDoc(s, main, "load(':my lib.bzl', 'answer')\nx = answer\n")
+	openDoc(s, main, dedent(`
+		load(':my lib.bzl', 'answer')
+		x = answer
+	`))
 	createTestFile(t, root, "other.bzl", "answer = 0\n")
 	s.buildWorkspaceIndexSync()
 	w := s.workspace
+
 	notify := func(uri string, kinds ...int) {
 		t.Helper()
-		var changes []map[string]any
+
+		changes := make([]watchedFileChange, 0, len(kinds))
 		for _, kind := range kinds {
-			changes = append(changes, map[string]any{"uri": uri, "type": kind})
+			changes = append(changes, watchedFileChange{URI: uri, Type: kind})
 		}
-		params, err := json.Marshal(map[string]any{"changes": changes})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.Handle(t.Context(), &Request{Method: "workspace/didChangeWatchedFiles", Params: params}); err != nil {
-			t.Fatal(err)
-		}
+		sendWatchedChanges(t, s, changes...)
 	}
 	query := func() *Request {
 		t.Helper()
-		params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-			TextDocument: protocol.TextDocumentIdentifier{Uri: main}, Position: protocol.Position{Line: 1, Character: 5},
-		}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: params}
-		s.PrepareRequest(req)
-		return req
+		return prepareDefinitionRequest(t, s, main, 1, 5)
 	}
 	check := func(req *Request, line uint32) {
 		t.Helper()
+
 		got, err := s.Handle(t.Context(), req)
-		loc, ok := got.([]protocol.Location)
-		if err != nil || !ok || len(loc) != 1 || loc[0].Uri != uri || loc[0].Range.Start.Line != line || loc[0].Range.End.Character != 6 {
-			t.Errorf("want answer at %s line %d, got %v, %v", uri, line, got, err)
+		if err != nil {
+			t.Errorf("want answer at %s line %d, got error %v", uri, line, err)
+			return
+		}
+		gotLocs, ok := got.([]protocol.Location)
+		if !ok {
+			t.Errorf("want []protocol.Location, got %T (%+v)", got, got)
+			return
+		}
+		wantLocs := []protocol.Location{
+			{Uri: uri, Range: lineRange(line, 0, 6)},
+		}
+		if diff := cmp.Diff(wantLocs, gotLocs); diff != "" {
+			t.Errorf("definition mismatch (-want +got):\n%s", diff)
 		}
 	}
+
 	createTestFile(t, root, "my lib.bzl", "answer = 1\n")
 	notify(uri, 1)
 	check(query(), 0)
+
 	stale := query()
 	createTestFile(t, root, "my lib.bzl", "\nanswer = 2\n")
 	notify(uri, 2)
-	if got, err := s.Handle(t.Context(), stale); err == nil || got != nil {
-		t.Errorf("stale reply: %v, %v", got, err)
-	} else if re, ok := err.(*ResponseError); !ok || re.Code != CodeContentModified {
-		t.Error(err)
-	}
+	got, err := s.Handle(t.Context(), stale)
+	assertResponseErrorCode(t, got, err, CodeContentModified)
 	check(query(), 1)
+
 	openDoc(s, uri, "\n\nanswer = 3\n")
 	live := query()
 	createTestFile(t, root, "my lib.bzl", "\n\n\nanswer = 4\n")
 	notify(uri, 3, 1, 2)
 	check(live, 2)
-	closeParams, _ := json.Marshal(protocol.DidCloseTextDocumentParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}})
-	if _, err := s.Handle(t.Context(), &Request{Method: "textDocument/didClose", Params: closeParams}); err != nil {
-		t.Fatal(err)
-	}
+
+	sendDidClose(t, s, uri)
 	check(query(), 3)
 	if len(w.Search("answer")) != 2 {
 		t.Error("replacement duplicated or lost a symbol")
 	}
+
 	createTestFile(t, root, "my lib.bzl", "def broken(")
 	notify(uri, 2)
 	if len(w.Search("answer")) != 1 {
 		t.Error("malformed file retained a stale symbol")
 	}
+
 	createTestFile(t, root, "my lib.bzl", "answer = 5\n")
 	notify(uri, 2)
 	check(query(), 0)
+
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -1004,35 +955,35 @@ func TestWatchedFileRetryAndContainment(t *testing.T) {
 	s := NewServer(nil)
 	s.rootURI = pathToURI(root)
 	w := s.ensureWorkspace()
+
 	changed := func(path string) {
 		t.Helper()
-		params, err := json.Marshal(map[string]any{"changes": []map[string]any{{"uri": pathToURI(path), "type": 2}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.handleWatchedFiles(params); err != nil {
-			t.Fatal(err)
-		}
+		handleWatchedChanges(t, s, watchedFileChange{URI: pathToURI(path), Type: 2})
 	}
+
 	path := filepath.Join(root, "busy.bzl")
 	changed(path)
 	if got := w.Search("ready"); len(got) != 0 {
 		t.Fatal(got)
 	}
+
 	createTestFile(t, root, "busy.bzl", "ready = 1\n")
 	if w.FindDefinitionInFile("ready", path) == nil {
 		t.Error("missing file at first lookup poisoned future reads")
 	}
+
 	for _, name := range []string{".cache/private.bzl", "notes.txt"} {
 		createTestFile(t, root, name, "ignored = 1\n")
 		changed(filepath.Join(root, name))
 	}
+
 	outside := t.TempDir()
 	createTestFile(t, outside, "outside.bzl", "ignored = 1\n")
 	changed(filepath.Join(outside, "outside.bzl"))
 	if got := w.Search("ignored"); len(got) != 0 {
 		t.Fatal(got)
 	}
+
 	t.Run("symlink", func(t *testing.T) {
 		link := filepath.Join(root, "link.bzl")
 		if err := os.Symlink(filepath.Join(outside, "outside.bzl"), link); err != nil {
@@ -1055,6 +1006,7 @@ func BenchmarkWorkspaceSearchMiss(b *testing.B) {
 	if got := len(w.Search("value")); got != 10_000 {
 		b.Fatalf("indexed %d symbols, want 10000", got)
 	}
+
 	for _, name := range []string{"steady", "after-edit"} {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
@@ -1071,28 +1023,23 @@ func BenchmarkWorkspaceSearchMiss(b *testing.B) {
 }
 
 func TestWatchedDeleteChurn(t *testing.T) {
-	root := t.TempDir()
-	s := NewServer(nil)
-	s.rootURI = pathToURI(root)
-	s.buildWorkspaceIndexSync()
+	s, root := newWorkspaceServer(t, nil)
 	w := s.workspace
+
 	keep := filepath.Join(root, "keep.bzl")
 	createTestFile(t, root, "keep.bzl", "keep = 1\n")
 	s.indexSavedDocument(pathToURI(keep), "keep = 1\n")
-	var changes []map[string]any
+
+	changes := make([]watchedFileChange, 0, 20000)
 	for i := range 10000 {
 		uri := pathToURI(filepath.Join(root, strconv.Itoa(i)+".bzl"))
 		for _, kind := range []int{1, 3} {
-			changes = append(changes, map[string]any{"uri": uri, "type": kind})
+			changes = append(changes, watchedFileChange{URI: uri, Type: kind})
 		}
 	}
-	params, err := json.Marshal(map[string]any{"changes": changes})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.handleWatchedFiles(params); err != nil {
-		t.Fatal(err)
-	}
+
+	handleWatchedChanges(t, s, changes...)
+
 	if got := len(w.files); got != 1 {
 		t.Fatalf("retained %d index entries, want only the live file", got)
 	}
@@ -1103,25 +1050,30 @@ func TestWatchedDeleteChurn(t *testing.T) {
 
 func TestWorkspaceDeletionSnapshots(t *testing.T) {
 	w := NewWorkspaceIndex(t.TempDir())
+
 	before := w.snapshot()
 	first := w.startScan()
 	w.remove("a")
 	after := w.snapshot()
 	second := w.startScan()
 	w.remove("b")
+
 	if !w.changedSince("a", before) || w.changedSince("a", after) || !w.changedSince("b", after) {
 		t.Fatal("deletion history crossed a snapshot boundary")
 	}
+
 	w.publishFile("other", nil, first)
 	w.publishFile("a", nil, first)
 	w.publishFile("b", nil, second)
 	if len(w.files) != 1 {
 		t.Fatal("a delayed scan restored a deleted file")
 	}
+
 	w.publishFile("a", nil, second)
 	if len(w.files) != 2 || !w.changedSince("a", after) {
 		t.Fatal("fresh scan could not publish a recreated file")
 	}
+
 	w.Clear()
 	w.publishFile("c", nil, second)
 	if len(w.files) != 0 || !w.changedSince("other", before) {
@@ -1133,6 +1085,7 @@ func TestWorkspaceConcurrentDeletes(t *testing.T) {
 	w := NewWorkspaceIndex(t.TempDir())
 	scan := w.startScan()
 	before := w.snapshot()
+
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -1140,6 +1093,7 @@ func TestWorkspaceConcurrentDeletes(t *testing.T) {
 			w.remove(strconv.Itoa(i))
 		}
 	}()
+
 	for i := range 500 {
 		path := strconv.Itoa(i)
 		w.publishFile(path, nil, scan)
@@ -1149,6 +1103,7 @@ func TestWorkspaceConcurrentDeletes(t *testing.T) {
 		}
 	}
 	<-done
+
 	if len(w.files) != 0 || !w.changedSince("499", before) {
 		t.Fatal("missed a concurrent deletion")
 	}
@@ -1161,23 +1116,17 @@ func TestWatchedFileBatches(t *testing.T) {
 	s := NewServer(nil)
 	s.rootURI = pathToURI(root)
 	w := s.ensureWorkspace()
+
 	a := pathToURI(filepath.Join(root, "a.bzl"))
 	b := pathToURI(filepath.Join(root, "b.bzl"))
-	type event struct {
-		URI  string `json:"uri"`
-		Type int    `json:"type"`
-	}
-	check := func(writes uint64, deletes int, events ...event) {
+
+	check := func(writes uint64, deletes int, events ...watchedFileChange) {
 		t.Helper()
-		params, err := json.Marshal(map[string]any{"changes": events})
-		if err != nil {
-			t.Fatal(err)
-		}
+
 		before := w.snapshot()
-		if _, err := s.handleWatchedFiles(params); err != nil {
-			t.Fatal(err)
-		}
+		handleWatchedChanges(t, s, events...)
 		after := w.snapshot()
+
 		n := 0
 		for d := before.deletions; d != after.deletions; d = d.next {
 			n++
@@ -1186,22 +1135,33 @@ func TestWatchedFileBatches(t *testing.T) {
 			t.Errorf("%v produced %d publications and %d deletions, want %d and %d", events, got, n, writes, deletes)
 		}
 	}
-	check(1, 0, event{a, 1}, event{a, 1})
-	check(1, 0, event{a, 2}, event{a, 2})
-	check(1, 0, event{a, 1}, event{a, 2})
-	check(0, 1, event{a, 3}, event{a, 3})
-	check(0, 1, event{a, 3})
-	check(2, 0, event{a, 2}, event{b, 2})
-	check(1, 2, event{a, 3}, event{a, 1}, event{a, 3})
+
+	ev := func(uri string, kind int) watchedFileChange {
+		return watchedFileChange{URI: uri, Type: kind}
+	}
+
+	check(1, 0, ev(a, 1), ev(a, 1))
+	check(1, 0, ev(a, 2), ev(a, 2))
+	check(1, 0, ev(a, 1), ev(a, 2))
+	check(0, 1, ev(a, 3), ev(a, 3))
+	check(0, 1, ev(a, 3))
+	check(2, 0, ev(a, 2), ev(b, 2))
+	check(1, 2, ev(a, 3), ev(a, 1), ev(a, 3))
 }
 
 func TestWorkspaceScanCancellation(t *testing.T) {
 	root := t.TempDir()
-	createTestFile(t, root, "one.bzl", "def example():\n    pass\n")
+	createTestFile(t, root, "one.bzl", dedent(`
+		def example():
+		    pass
+	`))
+
 	index := NewWorkspaceIndex(root)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
+
 	index.buildContext(ctx, index.startScan())
+
 	if len(index.files) != 0 {
 		t.Fatalf("cancelled scan published %d files", len(index.files))
 	}
@@ -1212,8 +1172,10 @@ func TestWorkspaceScanCancellation(t *testing.T) {
 func TestWorkspaceScanReadsNoFile(t *testing.T) {
 	root := t.TempDir()
 	createTestFile(t, root, "one.bzl", "scanned = 1\n")
+
 	s := openFolders(t, pathToURI(root))
 	createTestFile(t, root, "one.bzl", "queried = 1\n")
+
 	if got := len(s.workspace.Search("scanned")); got != 0 {
 		t.Errorf("the scan read the file: %d symbols of its old text", got)
 	}
@@ -1225,10 +1187,13 @@ func TestWorkspaceScanReadsNoFile(t *testing.T) {
 func TestWorkspaceSearchCancellation(t *testing.T) {
 	root := t.TempDir()
 	createTestFile(t, root, "one.bzl", "example = 1\n")
+
 	w := NewWorkspaceIndex(root)
 	w.build(w.startScan())
+
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+
 	if got := w.search(ctx, "example"); len(got) != 0 {
 		t.Errorf("a cancelled search read %d symbols", len(got))
 	}
@@ -1242,6 +1207,7 @@ func TestWorkspaceSearchSurvivesPanic(t *testing.T) {
 	root := t.TempDir()
 	createTestFile(t, root, "bad.bzl", "example = 1\n")
 	createTestFile(t, root, "good.bzl", "example = 1\n")
+
 	var logs bytes.Buffer
 	w := NewWorkspaceIndex(root)
 	w.logger = log.New(&logs, "", 0)
@@ -1251,7 +1217,9 @@ func TestWorkspaceSearchSurvivesPanic(t *testing.T) {
 		}
 		return classify(nil, path), nil
 	})
+
 	w.build(w.startScan())
+
 	if got := w.Search("example"); len(got) != 1 || filepath.Base(uriToPath(got[0].Location.Uri)) != "good.bzl" {
 		t.Errorf("symbols = %v, want the one of good.bzl", got)
 	}
@@ -1264,18 +1232,22 @@ func TestWorkspaceSearchSurvivesPanic(t *testing.T) {
 func TestWorkspaceSearchLogsUnreadableFile(t *testing.T) {
 	root := t.TempDir()
 	createTestFile(t, root, "one.bzl", "example = 1\n")
+
 	path := filepath.Join(root, "one.bzl")
 	must(t, os.Chmod(path, 0))
 	if _, err := os.ReadFile(path); err == nil {
 		t.Skip("this user can read every file")
 	}
+
 	var logs bytes.Buffer
 	w := NewWorkspaceIndex(root)
 	w.logger = log.New(&logs, "", 0)
 	w.build(w.startScan())
+
 	for range 2 {
 		w.Search("example")
 	}
+
 	if got := strings.Count(logs.String(), "workspace index error: "+path); got != 1 {
 		t.Errorf("%d log lines, want 1:\n%s", got, logs.String())
 	}
@@ -1286,12 +1258,14 @@ func TestWorkspaceScanCancelledOnLifecycle(t *testing.T) {
 		server := NewServer(nil)
 		ctx, cancel := context.WithCancel(context.Background())
 		server.scanCancel = cancel
+
 		if exit {
 			_, _ = server.handleExit(context.Background())
 		} else {
 			_, _ = server.handleShutdown(context.Background())
 			_, _ = server.handleShutdown(context.Background())
 		}
+
 		if ctx.Err() != context.Canceled {
 			t.Fatal("workspace context was not canceled")
 		}
@@ -1308,21 +1282,34 @@ type lifecycleParent struct {
 
 func (p *lifecycleParent) Done() <-chan struct{} { return p.done }
 func (p *lifecycleParent) AfterFunc(func()) func() bool {
-	return func() bool { close(p.detached); return true }
+	return func() bool {
+		close(p.detached)
+		return true
+	}
 }
 
 func TestInitializedScanCancelledByShutdown(t *testing.T) {
 	root := t.TempDir()
-	createTestFile(t, root, "sample.bzl", "def sample():\n    pass\n")
+	createTestFile(t, root, "sample.bzl", dedent(`
+		def sample():
+		    pass
+	`))
+
 	server := NewServer(nil)
 	server.rootURI = pathToURI(root)
-	parent := &lifecycleParent{Context: context.Background(), done: make(chan struct{}), detached: make(chan struct{})}
+	parent := &lifecycleParent{
+		Context:  context.Background(),
+		done:     make(chan struct{}),
+		detached: make(chan struct{}),
+	}
+
 	if _, err := server.handleInitialized(parent, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := server.handleShutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+
 	select {
 	case <-parent.detached:
 	default:
@@ -1334,27 +1321,29 @@ func TestInitializedScanCancelledByShutdown(t *testing.T) {
 func TestLoadModuleDefinition(t *testing.T) {
 	root := t.TempDir()
 	const name = "💡 my lib.bzl"
-	createTestFile(t, root, "BUILD.bazel", "")
-	createTestFile(t, root, name, "root = 1\n")
-	createTestFile(t, root, "pkg/"+name, "def unfinished(")
-	createTestFile(t, root, "pkg/dir/file.bzl", "")
+	writeFiles(t, root, map[string]string{
+		"BUILD.bazel":      "",
+		name:               "root = 1\n",
+		"pkg/" + name:      "def unfinished(",
+		"pkg/dir/file.bzl": "",
+	})
+
 	s := bundledServer(root)
 	s.buildWorkspaceIndexSync()
+
 	caller := pathToURI(filepath.Join(root, "pkg", "BUCK"))
 	target := pathToURI(filepath.Join(root, "pkg", name))
 	const module = `":💡 my lib.bzl"`
 	const content = "load(" + module + ", alias = \"emit\")\r\nprint(" + module + ")\r\n"
+
 	if links := linkTargets(t, s, uriToPath(caller), content); len(links) != 1 || links[0] != uriToPath(target) {
 		t.Fatalf("module link = %v, want %s", links, target)
 	}
+
 	check := func(line, col int, want string) {
 		t.Helper()
-		result, err := lspCall(t, s, "textDocument/definition", protocol.DefinitionParams{
-			TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-				TextDocument: protocol.TextDocumentIdentifier{Uri: caller},
-				Position:     protocol.Position{Line: uint32(line), Character: uint32(col)},
-			},
-		})
+
+		result, err := lspCall(t, s, "textDocument/definition", definitionParams(caller, uint32(line), uint32(col)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1364,11 +1353,20 @@ func TestLoadModuleDefinition(t *testing.T) {
 			}
 			return
 		}
-		loc, ok := result.([]protocol.Location)
-		if !ok || len(loc) != 1 || loc[0].Uri != want || loc[0].Range != (protocol.Range{}) {
-			t.Errorf("at %d,%d got %+v, want start of %s", line, col, result, want)
+
+		gotLocs, ok := result.([]protocol.Location)
+		if !ok {
+			t.Errorf("at %d,%d got %T (%+v), want []protocol.Location", line, col, result, result)
+			return
+		}
+		wantLocs := []protocol.Location{
+			{Uri: want},
+		}
+		if diff := cmp.Diff(wantLocs, gotLocs); diff != "" {
+			t.Errorf("at %d,%d mismatch (-want +got):\n%s", line, col, diff)
 		}
 	}
+
 	end := utf16Len("load(" + module)
 	check(0, 6, target) // colon
 	check(0, 9, target) // space after the emoji
@@ -1376,21 +1374,25 @@ func TestLoadModuleDefinition(t *testing.T) {
 	check(0, end, "")    // comma
 	check(0, end+12, "") // imported name
 	check(1, 9, "")      // ordinary string
+
 	for _, path := range []string{":missing.bzl", ":dir", "@unknown//:defs.bzl", "../../../outside.bzl"} {
 		openDoc(s, caller, "load(\""+path+"\", \"emit\")\n")
 		check(0, 7, "")
 	}
+
 	link := filepath.Join(root, "pkg", "link.bzl")
 	if err := os.Symlink(uriToPath(target), link); err == nil {
 		openDoc(s, caller, "load(\":link.bzl\", \"emit\")\n")
 		check(0, 9, pathToURI(link))
 	}
+
 	outside := t.TempDir()
 	createTestFile(t, outside, "outside.bzl", "")
 	if err := os.Symlink(outside, filepath.Join(root, "pkg", "escape")); err == nil {
 		openDoc(s, caller, "load(\":escape/outside.bzl\", \"emit\")\n")
 		check(0, 9, "")
 	}
+
 	// Bazel's package marker selects the file one directory higher.
 	caller = pathToURI(filepath.Join(root, "pkg", "caller.bzl"))
 	openDoc(s, caller, content)
@@ -1405,6 +1407,7 @@ func TestLoadModuleDefinition(t *testing.T) {
 	alternate := strings.Replace(draft, "file://", "file://localhost", 1)
 	openDoc(s, alternate, "def unfinished(")
 	check(0, 7, alternate)
+
 	openDoc(s, draft, "")
 	check(0, 7, "") // two buffers for one file
 }
@@ -1413,23 +1416,17 @@ func TestLoadModuleDefinitionChanged(t *testing.T) {
 	root := t.TempDir()
 	s := bundledServer(root)
 	s.buildWorkspaceIndexSync()
+
 	caller := pathToURI(filepath.Join(root, "BUCK"))
 	target := pathToURI(filepath.Join(root, "defs.bzl"))
 	openDoc(s, caller, "load(\":defs.bzl\", \"x\")\n")
 	openDoc(s, target, "x = 1\n")
-	params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-		TextDocument: protocol.TextDocumentIdentifier{Uri: caller}, Position: protocol.Position{Character: 8},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := &Request{Method: "textDocument/definition", ID: rawID(1), Params: params}
-	s.PrepareRequest(req)
+
+	req := prepareDefinitionRequest(t, s, caller, 0, 8)
 	openDoc(s, target, "x = 2\n")
+
 	got, err := s.Handle(t.Context(), req)
-	if re, ok := err.(*ResponseError); !ok || re.Code != CodeContentModified || got != nil {
-		t.Fatalf("stale module destination: got %v, %v", got, err)
-	}
+	assertResponseErrorCode(t, got, err, CodeContentModified)
 }
 
 // A delete-only watcher also reports build artifacts outside the index.
@@ -1450,21 +1447,26 @@ func TestWorkspaceDirectoryCounts(t *testing.T) {
 	dir := filepath.Join(root, "pkg")
 	file := filepath.Join(dir, "lib.bzl")
 	other := filepath.Join(root, "other.bzl")
+
 	w.publishFile(file, nil, w.startScan())
 	w.publishFile(file, nil, nil)
 	w.storeRefreshed(other, indexedContent{}, w.snapshot())
 	w.remove(filepath.Join(root, "unrelated.o"))
+
 	if w.descendants[root] != 2 || w.descendants[dir] != 1 {
 		t.Fatalf("incorrect counts after updates: %v", w.descendants)
 	}
+
 	w.remove(dir, dir)
 	if len(w.files) != 1 || w.descendants[root] != 1 || w.descendants[dir] != 0 {
 		t.Fatalf("incorrect counts after folder delete: %v", w.descendants)
 	}
+
 	w.remove(other)
 	if len(w.descendants) != 0 {
 		t.Fatalf("stale counts after last delete: %v", w.descendants)
 	}
+
 	w.publishFile(file, nil, nil)
 	w.Clear()
 	if len(w.descendants) != 0 {
