@@ -112,6 +112,7 @@ affected() {
 if "$hooks"; then
   bash tools/lefthook/pre_commit_test.sh
   bash tools/lefthook/check_local_paths_test.sh
+  bash tools/lefthook/check_no_emojis_test.sh
   bash tools/lefthook/pre_push_test.sh
 fi
 if "$all"; then

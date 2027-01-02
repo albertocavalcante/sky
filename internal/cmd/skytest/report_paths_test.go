@@ -52,7 +52,7 @@ def test_xpass():
 var reportTimes = regexp.MustCompile(`(time|timestamp)="[^"]*"|"(duration_ms|timestamp)": [^,\n]*|in \*\*[^*]*\*\*|Generated: [^<]*`)
 
 // sky-ci leaves this line out for a run of 0 ms.
-var reportDuration = regexp.MustCompile(`⏱️ Duration: .*\n\n`)
+var reportDuration = regexp.MustCompile(`Duration: .*\n\n`)
 
 // allReports runs the tests in dir and returns every report, without times.
 func allReports(t *testing.T, dir string, args ...string) map[string]string {

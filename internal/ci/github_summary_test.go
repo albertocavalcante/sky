@@ -50,3 +50,43 @@ func TestSummaryFenceSurvivesBackticksInFailureMessage(t *testing.T) {
 		t.Errorf("message missing from summary:\n%s", got)
 	}
 }
+
+func TestSummaryUsesPlainSymbolsWithoutEmojis(t *testing.T) {
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	t.Setenv("GITHUB_STEP_SUMMARY", summary)
+	r := &TestResults{
+		Passed:       1,
+		Failed:       1,
+		Total:        2,
+		DurationMS:   42,
+		hasAggregate: true,
+		Results: []FileResult{{
+			File: "a_test.star",
+			Tests: []TestResult{
+				{Name: "test_ok", Passed: true},
+				{Name: "test_skip", Passed: true},
+				{Name: "test_fail", Passed: false, Error: "boom"},
+			},
+		}},
+	}
+	if err := (&GitHubHandler{}).writeSummary(r); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	for _, want := range []string{
+		"## Starlark Test Results",
+		"| ✓ Passed | 1 |",
+		"| ✗ Failed | 1 |",
+		"| - Skipped | 1 |",
+		"Duration: 42ms",
+		"<summary>Failed Tests</summary>",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in summary:\n%s", want, got)
+		}
+	}
+}

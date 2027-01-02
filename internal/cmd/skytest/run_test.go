@@ -1971,7 +1971,7 @@ def test_failing():
 	output := stdout.String()
 
 	// Verify markdown header
-	if !strings.Contains(output, "## \U0001F9EA Test Results") {
+	if !strings.Contains(output, "## Test Results") {
 		t.Error("expected markdown header in output")
 	}
 
@@ -1979,15 +1979,15 @@ def test_failing():
 	if !strings.Contains(output, "| Status | Count |") {
 		t.Error("expected status table in output")
 	}
-	if !strings.Contains(output, "\u2705 Passed") {
-		t.Error("expected passed emoji in output")
+	if !strings.Contains(output, "✓ Passed") {
+		t.Error("expected passed mark in output")
 	}
-	if !strings.Contains(output, "\u274C Failed") {
-		t.Error("expected failed emoji in output")
+	if !strings.Contains(output, "✗ Failed") {
+		t.Error("expected failed mark in output")
 	}
 
 	// Verify failed tests section
-	if !strings.Contains(output, "### \u274C Failed Tests") {
+	if !strings.Contains(output, "### Failed Tests") {
 		t.Error("expected Failed Tests section")
 	}
 	if !strings.Contains(output, "<details>") {
@@ -2028,7 +2028,7 @@ def test_skipped():
 	output := stdout.String()
 
 	// Verify skipped section
-	if !strings.Contains(output, "### \u23ED\uFE0F Skipped Tests") {
+	if !strings.Contains(output, "### Skipped Tests") {
 		t.Error("expected Skipped Tests section")
 	}
 	if !strings.Contains(output, "Feature not ready") {
@@ -2059,12 +2059,12 @@ def test_two():
 	output := stdout.String()
 
 	// Should NOT have failed tests section
-	if strings.Contains(output, "### \u274C Failed Tests") {
+	if strings.Contains(output, "### Failed Tests") {
 		t.Error("should not have Failed Tests section when all pass")
 	}
 
 	// Should NOT have skipped tests section
-	if strings.Contains(output, "### \u23ED\uFE0F Skipped Tests") {
+	if strings.Contains(output, "### Skipped Tests") {
 		t.Error("should not have Skipped Tests section when no skips")
 	}
 }
