@@ -164,6 +164,9 @@ func (s *Server) loadSuffix(path string) string {
 // repositoryMarkers returns the names of files that mark a repository root for
 // the host of the file at path.
 func (s *Server) repositoryMarkers(path string) []string {
+	if d, ok := s.definedDialect(path); ok {
+		return d.names.RootFiles
+	}
 	provider, ok := s.builtins.(builtins.RepositoryProvider)
 	if !ok {
 		return nil

@@ -14,6 +14,7 @@ dialect(
     files = ["*.star"],
     implementation = "go",
     syntax = ["set"],
+    root_files = ["PACKAGE.star"],
     format_style = "lucicfg",
 )
 

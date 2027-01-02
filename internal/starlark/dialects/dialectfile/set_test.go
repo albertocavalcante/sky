@@ -310,6 +310,22 @@ func TestReadNamedFile(t *testing.T) {
 	}
 }
 
+func TestRootFilesInheritance(t *testing.T) {
+	set, err := NewSet([]*File{
+		parse(t, "base.pyi", `dialect(name = "base", root_files = ["ROOT", "ROOT.old"])`),
+		parse(t, "child.pyi", `dialect(name = "child", extends = "base")`),
+		parse(t, "override.pyi", `dialect(name = "override", extends = "base", root_files = ["OTHER"])`),
+	}, []string{"starlark"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][]string{"base": {"ROOT", "ROOT.old"}, "child": {"ROOT", "ROOT.old"}, "override": {"OTHER"}} {
+		if got := set.Dialect(name).RootFiles; !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestLoadSuffixInheritance(t *testing.T) {
 	base := parse(t, "base.pyi", `dialect(name = "base", load_suffix = ".ext")`)
 	child := parse(t, "child.pyi", `dialect(name = "child", extends = "base")`)

@@ -20,7 +20,10 @@ const (
 	// maxPatterns is the limit for the file patterns of a dialect, each of which is
 	// compared with every file of a project. maxPattern is the longest name of a file.
 	maxPatterns = 100
-	maxPattern  = 255
+	// maxRootFiles is the limit for root_files. The editor looks for each of them in
+	// every directory above a file.
+	maxRootFiles = 10
+	maxPattern   = 255
 
 	// maxBrackets bounds nested brackets, for which the parser calls itself.
 	maxBrackets = 32
@@ -162,7 +165,7 @@ func (p *parser) file(name string) (*File, error) {
 }
 
 // settings are the arguments of dialect(...).
-var settings = []string{"format", "name", "extends", "files", "implementation", "syntax", "load_suffix", "format_style"}
+var settings = []string{"format", "name", "extends", "files", "implementation", "syntax", "load_suffix", "root_files", "format_style"}
 
 // header reads dialect(...). It stops at a newer format before it looks at what
 // that format may have added.
@@ -242,6 +245,17 @@ func (p *parser) header(f *File) error {
 					err = p.failAt(value, "load_suffix %q: %s", shorten(f.LoadSuffix), msg)
 				}
 			}
+		case "root_files":
+			err = p.texts(func(item token) error {
+				if msg := checkRootFile(item.value); msg != "" {
+					return p.failAt(item, "root file %q: %s", shorten(item.value), msg)
+				}
+				if len(f.RootFiles) == maxRootFiles {
+					return p.failAt(item, "more than %d root files", maxRootFiles)
+				}
+				f.RootFiles = append(f.RootFiles, item.value)
+				return nil
+			})
 		case "format_style":
 			value := p.tok
 			if f.FormatStyle, err = p.text(); err == nil {
