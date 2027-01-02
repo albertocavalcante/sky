@@ -79,11 +79,11 @@ It offers [go to definition, completion and hover](https://github.com/meta/buck2
 buck2 starlark debug-attach
 ```
 
-This command speaks the Debug Adapter Protocol [over standard input and output](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_cmd_starlark_client/src/debug.rs#L37-L41), so an editor has to start it.
+This command speaks the Debug Adapter Protocol [over standard input and output](https://github.com/meta/buck2/blob/93040510de38656a29357dbac66cfd81f36da0ab/app/buck2_cmd_starlark_client/src/debug.rs#L37-L41), so an editor has to start it. [Debug a Buck2 build](/sky/debugging/buck2/) shows how with VS Code.
 
 ### Bazel
 
-The vscode-bazel extension [debugs Starlark code in the analysis phase](https://github.com/bazelbuild/vscode-bazel/blob/cbd75ad402de108fac9f1e8e63f8d205a9c406dc/README.md?plain=1#L66-L73), with breakpoints in `.bzl` files.
+The vscode-bazel extension [debugs Starlark code in the analysis phase](https://github.com/bazelbuild/vscode-bazel/blob/cbd75ad402de108fac9f1e8e63f8d205a9c406dc/README.md?plain=1#L66-L73), with breakpoints in `.bzl` files. [Debug a Bazel build](/sky/debugging/bazel/) has the steps, the flags and the limits.
 
 ## IDE Extensions
 

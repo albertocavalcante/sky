@@ -12,7 +12,7 @@ A Starlark debugger can only pause code that its runtime is executing. So first 
 | Does my helper function compute the right value? | `skydap`, on a script or a test | [Debug a test in VS Code](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#debug-a-test) |
 | What does my Bazel macro or rule see during a build? | Bazel's debug server, through the Bazel extension for VS Code | [Debug a Bazel build](/sky/debugging/bazel/) |
 | Which value did `select()` pick, and what will Bazel run? | `bazel cquery` and `bazel aquery`, with no debugger | [Inspect without a debugger](/sky/debugging/bazel/#inspect-without-a-debugger) |
-| What is a live Buck2 evaluation or BXL script doing? | `skydap --attach-buck2` | [Attach to Buck2](/sky/tools/skydap/#buck2-attach) |
+| What is a live Buck2 evaluation or BXL script doing? | `skydap --attach-buck2` | [Debug a Buck2 build](/sky/debugging/buck2/) |
 | Why did a compiler or other build action fail? | Not a Starlark debugger, because the action is a separate process | `bazel build --subcommands`, or [`buck2 log what-ran`](https://buck2.build/docs/users/build_observability/logging/) |
 
 If the logic is a plain function, start with a test. It needs no build, and the same breakpoint stops on every run because nothing is cached. Move to the live build when the answer depends on `ctx`, a provider or a configuration.
@@ -35,7 +35,7 @@ The breakpoint rows for Sky and Buck2 follow what each adapter [advertises at th
 
 Work through these in order. The first two explain most cases.
 
-1. **The result was cached.** Bazel and Buck2 keep results in a server process and skip code whose inputs did not change. For Bazel, [reset the analysis](/sky/debugging/bazel/#make-a-warm-build-stop). For Buck2, change an input that the file reads, then run the command again.
+1. **The result was cached.** Bazel and Buck2 keep results in a server process and skip code whose inputs did not change. For Bazel, [reset the analysis](/sky/debugging/bazel/#make-a-warm-build-stop). For Buck2, [change an input or restart the daemon](/sky/debugging/buck2/#run-it-again-and-it-does-not-stop).
 2. **That code belongs to another phase.** A `.bzl` file holds code that runs at different times. Top-level statements and macros run when a package loads, and a rule implementation runs later, during analysis. See [which code runs when](/sky/debugging/bazel/#which-code-runs-when).
 3. **The target does not use the file.** Build the target that calls the macro or rule. A target that does not use the rule, directly or through a dependency, never runs its implementation.
 4. **The paths differ.** The debugger compares the path from your editor with the path the runtime uses. Symbolic links break this. On macOS, `/tmp` is a link to `/private/tmp`. Open the folder that `pwd -P` prints.

@@ -1,0 +1,144 @@
+---
+title: Debug a Buck2 build
+description: Attach to the Buck2 daemon, stop inside a rule or a BXL script, and find out why a second run does not stop
+---
+
+Pause a Buck2 rule while it runs and read the attributes it received. Your editor attaches to the Buck2 [daemon](https://buck2.build/docs/concepts/daemon/) through `skydap`, and you start the build from a terminal as usual.
+
+You need `buck2`, `skydap` and the [Sky extension for VS Code](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#installation). Only attach to projects you trust. Watches and conditions run as Starlark in the live daemon.
+
+## Set up the example
+
+Make an empty folder and save these three files in it.
+
+```ini title=".buckconfig"
+[cells]
+  root = .
+```
+
+```starlark title="rule.bzl"
+def _impl(ctx):
+    text = ", ".join(sorted(ctx.attrs.names))
+    out = ctx.actions.write("hello.txt", text)
+    return [DefaultInfo(default_output = out)]
+
+greet = rule(impl = _impl, attrs = {"names": attrs.list(attrs.string())})
+```
+
+```starlark title="BUCK"
+load(":rule.bzl", "greet")
+
+greet(name = "hello", names = ["Bo", "Al"])
+```
+
+Open the folder in VS Code and save this as `.vscode/launch.json`.
+
+```json title=".vscode/launch.json"
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "sky-starlark",
+      "request": "attach",
+      "name": "Attach to Buck2 Starlark",
+      "backend": "buck2",
+      "cwd": "${workspaceFolder}",
+      "buck2Args": ["--isolation-dir", "sky-demo"]
+    }
+  ]
+}
+```
+
+The [isolation directory](https://buck2.build/docs/concepts/isolation_dir/) gives this example its own daemon. A debugger sees only the daemon it attached to, so every command below repeats the same name. Leave it out of both places to debug your usual daemon.
+
+## Stop inside a rule
+
+1. In `rule.bzl`, set a breakpoint on the line that starts with `text =`.
+2. In **Run and Debug**, start **Attach to Buck2 Starlark**. Nothing stops yet, because attaching does not start a build.
+3. In a terminal in the same folder, build the target.
+
+   ```sh
+   buck2 --isolation-dir sky-demo build //:hello
+   ```
+
+4. When the build stops, expand **ctx**, then **attrs**, in the Variables view to find `names`.
+5. Choose **Continue**. The terminal prints `BUILD SUCCEEDED`.
+
+## Run it again and it does not stop
+
+Run the same build again. It succeeds without stopping. The daemon kept the result of the rule, and no input changed, so Buck2 had no reason to call `_impl`.
+
+Change `Bo` to `Zo` in `BUCK`, save and build once more. Now it stops. [Modern DICE](https://buck2.build/docs/insights_and_knowledge/modern_dice/) describes the engine that decides what to compute again.
+
+To stop on every run without editing files, give each run a fresh daemon. Disconnect the debugger, run `buck2 --isolation-dir sky-demo kill`, attach and build again.
+
+## Which command runs which code
+
+The command decides how far Buck2 goes. This is the second common reason for a breakpoint that never stops.
+
+| Code | Runs with | Name in the Call Stack view | Buck2 docs |
+| --- | --- | --- | --- |
+| `BUCK` file, top level of a `.bzl` file, or macro | `targets`, `build` | `load/...` | [Build files](https://buck2.build/docs/concepts/build_file/) |
+| Rule implementation | `build` | `analysis/...` | [Writing rules](https://buck2.build/docs/rule_authors/writing_rules/) |
+| BXL function | `bxl` | `bxl/...` | [BXL](https://buck2.build/docs/bxl/) |
+| The command of an action | `build` | None. It is a separate process and not Starlark | [Logging](https://buck2.build/docs/users/build_observability/logging/) |
+
+With the breakpoint above, `buck2 --isolation-dir sky-demo targets //:` prints `root//:hello` and does not stop. It loads the package and never analyzes the target. The [architecture page](https://buck2.build/docs/concepts/architecture/) explains the stages.
+
+## Debug a BXL script
+
+Save this as `demo.bxl` beside `BUCK`.
+
+```starlark title="demo.bxl"
+def _main(ctx):
+    names = ["Bo", "Al"]
+    ordered = sorted(names)
+    ctx.output.print(", ".join(ordered))
+
+main = bxl_main(impl = _main, cli_args = {})
+```
+
+Set a breakpoint on `ordered = sorted(names)`, attach, and run the script.
+
+```sh
+buck2 --isolation-dir sky-demo bxl --local-only //demo.bxl:main
+```
+
+The first run stops and then prints `Al, Bo`. A second run prints `Al, Bo` without stopping, because `ctx.output.print` replays its output from the cache. So printed output does not prove that your function ran. The BXL FAQ explains [when a script is cached](https://buck2.build/docs/bxl/faq/#when-is-my-bxl-script-cached).
+
+## Start the command from the debugger
+
+If you start a command too early, it can finish before Buck2 has your breakpoints. `skydap` can run the command at the right moment. Use this as the adapter command in a DAP client that lets you set one.
+
+```sh
+skydap --attach-buck2 --guard-buck2-logpoints \
+  --buck2-trigger=build --buck2-label=//:hello -- --isolation-dir sky-demo
+```
+
+`skydap` waits until the client has sent its breakpoints and `configurationDone`, then runs `buck2 build //:hello` once. See [managed commands](/sky/tools/skydap/#run-a-command-once-the-debugger-is-ready) for the other triggers and the limits.
+
+## What Buck2 does not support
+
+Checked with Buck2 2027-01-01. Another version can differ, and its answer to [`initialize`](/sky/debugging/protocol/#1-agree-on-features) tells you what it supports.
+
+| Feature | What happens | Do this instead |
+| --- | --- | --- |
+| Logpoint | The build pauses as if it were a normal breakpoint, and nothing is logged | Use `print()`, or start `skydap` with [`--guard-buck2-logpoints`](/sky/tools/skydap/#buck2-attach) |
+| **Pause** button | The request fails | Set a breakpoint |
+| Exception breakpoints | The request fails. Line breakpoints still work | Set a breakpoint before the line that calls `fail()` |
+| Watch in a caller's frame | The request fails | Select the top frame, or read the value in Variables |
+
+## It still does not stop
+
+- **Compare the isolation directories.** The name in `launch.json` and the one in the terminal must match.
+- **Compare the paths.** Run `pwd -P` in the project root and open that folder in VS Code. On macOS, Buck2 refuses a breakpoint under `/var` when the project is at `/private/var`.
+- **Read the Debug Console.** `skydap` shows the messages that `buck2` prints there.
+- **Work through the [general checklist](/sky/debugging/#when-a-breakpoint-does-not-stop).**
+
+A paused evaluation holds up the command that needs it. If a build seems stuck in the terminal, look for a stopped thread in the editor and continue it.
+
+## Read more
+
+- [`buck2 starlark debug-attach`](https://buck2.build/docs/users/commands/starlark/#buck2-starlark-debug-attach), the command that `skydap` runs
+- [BXL tutorial](https://buck2.build/docs/bxl/tutorial/), for a first script
+- [`cquery`](https://buck2.build/docs/users/commands/cquery/) and [`aquery`](https://buck2.build/docs/users/commands/aquery/), which show configured attributes and planned actions without a debugger
