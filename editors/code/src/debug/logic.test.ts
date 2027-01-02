@@ -141,6 +141,27 @@ describe("isStarlarkTestFile and findTestFunctions", () => {
       { name: "test_multiline_empty", line: 16, hasParams: false },
     ]);
   });
+
+  it.each([
+    ["a string that a backslash continues", ['S = "abc\\', 'def test_fake():"'], []],
+    ["a raw string that a backslash continues", ["S = r'abc\\", "def test_fake():'"], []],
+    ["several continued lines", ['S = "a\\', "b\\", 'def test_fake():"'], []],
+    [
+      "a string that ends in an escaped backslash",
+      ['S = "abc\\\\"', "def test_real():"],
+      ["test_real"],
+    ],
+    ["a backslash outside a string", ["S = 1 + \\", "  2", "def test_real():"], ["test_real"]],
+    ["a comment that ends in a backslash", ["# it's \\", "def test_real():"], ["test_real"]],
+    ["a string without an end", ['S = "abc', "def test_real():"], ["test_real"]],
+    ["quotes of another kind", [`S = "'''"`, "def test_real():"], ["test_real"]],
+    ["an empty string", ['S = ""', "def test_real():"], ["test_real"]],
+    ["a triple-quoted string after an escape", ['"""\\"""', "def test_fake():", '"""'], []],
+  ])("handles %s", (_, lines, want) => {
+    for (const end of ["\n", "\r\n"]) {
+      expect(findTestFunctions(lines.join(end)).map((test) => test.name)).toEqual(want);
+    }
+  });
 });
 
 describe("buildAdapterArgs", () => {
