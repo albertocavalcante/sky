@@ -50,6 +50,7 @@ go_test(
         "environment_test.go",
         "escape_test.go",
         "fstring_test.go",
+        "hints_test.go",
         "loadfile_test.go",
         "members_test.go",
         "rebinding_test.go",
