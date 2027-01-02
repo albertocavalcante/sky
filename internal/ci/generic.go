@@ -28,6 +28,9 @@ func (h *GenericHandler) Handle(results *TestResults, stdout, stderr io.Writer) 
 	cli.Writeln(stdout, strings.Repeat("=", 40))
 	cli.Writef(stdout, "Passed:  %d\n", passed)
 	cli.Writef(stdout, "Failed:  %d\n", failed)
+	if len(results.SelectionErrors) > 0 {
+		cli.Writef(stdout, "Selection errors: %d\n", len(results.SelectionErrors))
+	}
 	if skipped > 0 {
 		cli.Writef(stdout, "Skipped: %d\n", skipped)
 	}

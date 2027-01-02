@@ -461,8 +461,24 @@ func TestCoverageWithFailedAssertionAndSelection(t *testing.T) {
 		t.Fatalf("mixed failure: exit=%d report=%s stderr=%s", code, report, stderr)
 	}
 	var out, errOut bytes.Buffer
-	if code := ci.Run([]string{"--system=generic"}, strings.NewReader(report), &out, &errOut); code != exitFailed || !strings.Contains(errOut.String(), "missing") {
+	if code := ci.Run([]string{"--system=generic"}, strings.NewReader(report), &out, &errOut); code != exitFailed || !strings.Contains(errOut.String(), "missing") || !strings.Contains(out.String(), "test_bad") {
 		t.Errorf("sky ci exit=%d stdout=%s stderr=%s", code, &out, &errOut)
+	}
+	summary := filepath.Join(dir, "summary.md")
+	output := filepath.Join(dir, "output")
+	t.Setenv("GITHUB_STEP_SUMMARY", summary)
+	t.Setenv("GITHUB_OUTPUT", output)
+	out.Reset()
+	errOut.Reset()
+	code = ci.Run([]string{"--system=github", "--coverage-threshold=75"}, strings.NewReader(report), &out, &errOut)
+	if code != exitFailed || !strings.Contains(out.String(), "test_bad") || !strings.Contains(out.String(), "missing") {
+		t.Errorf("GitHub exit=%d stdout=%s stderr=%s", code, &out, &errOut)
+	}
+	if data, err := os.ReadFile(summary); err != nil || !bytes.Contains(data, []byte("test_bad")) || !bytes.Contains(data, []byte("missing")) {
+		t.Errorf("summary=%s err=%v", data, err)
+	}
+	if data, err := os.ReadFile(output); err != nil || !bytes.Contains(data, []byte("failed=2\n")) || bytes.Contains(data, []byte("coverage=")) {
+		t.Errorf("output=%s err=%v", data, err)
 	}
 	if _, err := os.Stat(profile); !os.IsNotExist(err) {
 		t.Errorf("invalid selection left coverage at %s (stat: %v)", profile, err)

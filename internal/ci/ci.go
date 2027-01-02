@@ -139,6 +139,12 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				cli.Writef(stderr, "sky-ci: selection error: %s\n", line)
 			}
 		}
+		// Still publish the executed tests, including their failure details.
+		// No coverage profile belongs to an incomplete selection.
+		if err := getHandler(cfg).Handle(results, stdout, stderr); err != nil {
+			cli.Writef(stderr, "sky-ci: %v\n", err)
+			return exitError
+		}
 		// Preserve a failing test's exit status even when a selection also failed.
 		if _, failed, _, _ := results.Summary(); failed > 0 {
 			return exitFailed
