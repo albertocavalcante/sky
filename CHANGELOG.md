@@ -81,6 +81,8 @@ Sky is a pre-release: commands, flags and output can still change.
   that a backslash continues on the next line.
 - **skyls** shows the type of a parameter from its own line in the docstring.
   It could take a wrong one from an example or a code block below it.
+- **`skytest --watch`** counts a test file that it cannot load or read as
+  failed. It used to leave the file out and could report that all tests passed.
 - **`skytest -github`** names the right file when a test file has a syntax
   error or an undefined name, so GitHub can show the error on its line.
   `-json` now has the `line` for these errors too.

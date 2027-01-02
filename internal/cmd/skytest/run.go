@@ -550,13 +550,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// Report summary
 	reporter.ReportSummary(stdout, result)
 
-	fileErrors := 0
-	for _, file := range result.Files {
-		if err := fileErrorOf(file); err != nil {
-			writeRunError(stderr, err)
-			fileErrors++
-		}
-	}
+	fileErrors := reportFileErrors(result, stderr)
 
 	// Enforce coverage.fail_under after the report is on disk, with the same
 	// contract as sky-ci --coverage-threshold: exit 2 when the threshold
@@ -589,6 +583,19 @@ func reportSelection(result *tester.RunResult, in selectionInput, stderr io.Writ
 	for _, p := range problems {
 		writeRunError(stderr, errors.New(p))
 	}
+}
+
+// reportFileErrors prints the files that could not be read or loaded and returns
+// their number.
+func reportFileErrors(result *tester.RunResult, stderr io.Writer) int {
+	n := 0
+	for _, file := range result.Files {
+		if err := fileErrorOf(file); err != nil {
+			writeRunError(stderr, err)
+			n++
+		}
+	}
+	return n
 }
 
 func writeRunError(w io.Writer, err error) {
@@ -778,7 +785,8 @@ func shareRun(opts tester.Options) tester.Options {
 	return opts
 }
 
-// runTests runs the given test files and reports results.
+// runTests runs the given test files for watch mode and reports results. Watch
+// mode never exits on a failure, but reports the same failures as a normal run.
 func runTests(
 	ctx context.Context,
 	files []string,
@@ -787,67 +795,20 @@ func runTests(
 	reporter tester.Reporter,
 	stdout, stderr io.Writer,
 ) {
-	result := &tester.RunResult{}
-	start := time.Now()
-
-	opts = shareRun(opts)
-
-	for _, file := range files {
-		if ctx.Err() != nil {
-			return
-		}
-		src, err := os.ReadFile(file)
-		if err != nil {
-			cli.Writef(stderr, "skytest: %v\n", err)
-			continue
-		}
-
-		// Convert to absolute path for clearer output
-		absPath, _ := filepath.Abs(file)
-		if absPath == "" {
-			absPath = file
-		}
-
-		// Create a runner with the appropriate test names for this file
-		fileOpts := opts
-		fileOpts.TestNames = sel.Names[absPath]
-		fileRunner := tester.New(fileOpts)
-
-		fileResult, err := fileRunner.RunFileContext(ctx, absPath, src)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			writeRunError(stderr, fmt.Errorf("%s: %w", file, err))
-			continue
-		}
-
-		result.Files = append(result.Files, *fileResult)
-
-		// Report file immediately for text and GitHub reporters
-		switch reporter.(type) {
-		case *tester.TextReporter, *tester.GitHubReporter:
-			if err := reporter.Report(stdout, fileResult); err != nil {
-				cli.Writef(stderr, "skytest: reporting %s: %v\n", file, err)
-			}
-		}
-
-		// Fail-fast: stop processing more files after first failure
-		if opts.FailFast && fileResult.HasFailures() {
-			break
-		}
-	}
-
+	result, err := runSequential(ctx, files, opts, sel.Names, reporter, stdout, stderr)
 	if ctx.Err() != nil {
 		return
 	}
-	result.Duration = time.Since(start)
+	if err != nil {
+		writeRunError(stderr, err)
+		return
+	}
 
-	// Watch mode never exits on a bad selection, but must still say so.
 	// sel.Matches keeps the full discovery results: with --affected-only, files is
 	// only a subset and a selector covering none of it is not an error.
 	reportSelection(result, sel, stderr)
 	reporter.ReportSummary(stdout, result)
+	reportFileErrors(result, stderr)
 }
 
 func validParallelism(value string) bool {
