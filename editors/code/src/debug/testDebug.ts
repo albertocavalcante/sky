@@ -202,7 +202,7 @@ export async function debugTest(
             cwd: folder?.uri.fsPath ?? dirname(uri.fsPath),
             skyTestRunToken: token,
           },
-          { testRun: run }
+          { testRun: run, suppressSaveBeforeStart: true }
         )
       ).then(
         (started) => {

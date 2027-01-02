@@ -92,7 +92,7 @@ describe("debugTest", () => {
       useTestConfig: true,
     });
     expect(isExpiredTestLaunch(config)).toBe(false);
-    expect(options).toEqual({ testRun: run });
+    expect(options).toEqual({ testRun: run, suppressSaveBeforeStart: true });
     mock.ends[0]?.(session({ ...config, skyTestRunToken: "other" }));
     const t = tracker(session(config));
     t.onDidSendMessage?.({ type: "event", event: "exited", body: { exitCode: code } });

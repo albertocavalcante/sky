@@ -144,8 +144,8 @@ open it in the editor. Sky reads closed files only when you expand or run them.
 Sky shows test actions in the gutter by default. To also see **Run Test**
 and **Debug Test** above each eligible function, set
 `sky-starlark.test.codeLens` to `true` with `editor.codeLens` enabled.
-Inline **Run Test** shows its result in the terminal. Older builds may
-only offer inline actions.
+Inline and palette **Run Test** show results in **Output** under **Sky - Test Results**.
+Use **Cancel** in the progress notification to stop a run.
 
 To try a failure, change the expected tag on line 5 from `latest` to
 `wrong` and run the test again. Select the failure in **Test Results** to
@@ -186,7 +186,8 @@ search for **Sky - Starlark** to work with the active file instead.
 
 The **Run Test** and **Debug Test** commands in the palette require a trusted
 workspace and a saved `*_test.star` or `test_*.star` file. Sky saves changes to
-the selected test file before starting.
+the selected test file before starting. These commands leave other drafts
+alone. VS Code’s own Auto Save and Testing settings still apply.
 
 In a trusted local workspace, **Debug Test** looks for test stubs and
 preludes from the workspace folder, like **Run Test**. Check `SKY_CONFIG`
