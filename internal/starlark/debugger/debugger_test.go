@@ -2175,12 +2175,18 @@ def test_case(case = None): print("WRONG BODY")
 	c := daptest.StartPipe(t, debugger.NewAdapter())
 	c.Initialize(t)
 	c.ExpectInitialized(t)
-	args, err := json.Marshal(map[string]any{"program": prog, "mode": "run", "useTestFixtures": true})
-	if err != nil {
-		t.Fatal(err)
+	for _, invalid := range []map[string]any{
+		{"program": prog, "mode": "run", "useTestFixtures": true},
+		{"program": prog, "mode": "test", "UseTestFixtures": true},
+		{"program": prog, "mode": "test", "useTestFixtures": false, "usetestfixtures": true},
+	} {
+		args, err := json.Marshal(invalid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seq := c.Send(t, &dap.LaunchRequest{Request: dap.Request{Command: "launch"}, Arguments: args})
+		c.ExpectErrorFor(t, seq, "launch", true)
 	}
-	seq := c.Send(t, &dap.LaunchRequest{Request: dap.Request{Command: "launch"}, Arguments: args})
-	c.ExpectErrorFor(t, seq, "launch", true)
 	c.Launch(t, map[string]any{"program": prog, "mode": "test", "useTestFixtures": true})
 	c.ConfigurationDone(t)
 	exit, events := c.DrainUntilTerminated(t)

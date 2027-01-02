@@ -259,6 +259,17 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		if err := json.Unmarshal(req.Arguments, &args); err != nil {
 			return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("invalid launch arguments: %v", err))
 		}
+		// Struct decoding folds case, but the editor checks workspace trust
+		// against the exact launch key. Never accept an alias for this grant.
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(req.Arguments, &fields); err != nil {
+			return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("invalid launch arguments: %v", err))
+		}
+		for key := range fields {
+			if key != "useTestFixtures" && strings.EqualFold(key, "useTestFixtures") {
+				return nil, server.UserError(server.ErrInvalidArgs, "spell the fixture option exactly as useTestFixtures")
+			}
+		}
 	}
 	if strings.TrimSpace(args.Program) == "" {
 		return nil, server.UserError(server.ErrInvalidArgs, "launch requires a non-empty \"program\" path")
