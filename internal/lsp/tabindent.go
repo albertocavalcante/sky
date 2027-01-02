@@ -273,6 +273,11 @@ func skipString(src []byte, i int) (end, newlines int) {
 	for i < len(src) {
 		switch c := src[i]; {
 		case c == '\\' && i+1 < len(src):
+			if src[i+1] == '\r' && i+2 < len(src) && src[i+2] == '\n' {
+				newlines++
+				i += 3
+				continue
+			}
 			if src[i+1] == '\n' {
 				newlines++
 			}

@@ -573,3 +573,26 @@ func TestRejectedOnlyForIndentationErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestSkipStringCRLFLineContinuation(t *testing.T) {
+	// A backslash before CRLF inside a single-quoted string continues the
+	// string onto the next line rather than terminating it at '\n'.
+	src := "def f():\r\n\ts = \"a\\\r\n\t# not a comment\"\r\n\treturn s\r\n"
+	lines := indentLines([]byte(src))
+
+	// Line 2 ("\t# not a comment\"") is inside the continued string, not an
+	// indented statement line. Only lines 0, 1, and 3 should appear.
+	var got []int
+	for _, l := range lines {
+		got = append(got, l.line)
+	}
+	want := []int{0, 1, 3}
+	if len(got) != len(want) {
+		t.Fatalf("indentLines lines = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("indentLines lines = %v, want %v", got, want)
+		}
+	}
+}
