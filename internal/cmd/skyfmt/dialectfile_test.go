@@ -162,6 +162,51 @@ func TestDialectFileFormatStyleOfBuiltIn(t *testing.T) {
 	}
 }
 
+// The dialect file says that this BUILD file is not one of Bazel. Without it, skyfmt
+// would sort the file, so it must not write.
+func TestDialectFileUnreadStopsWriting(t *testing.T) {
+	const table = "[dialect]\ndefinitions = [\"d.pyi\"]\n"
+	const good = "dialect(name = \"deploy\", files = [\"BUILD\"])\n"
+	for _, tc := range []struct {
+		name, file, args string
+		written          bool
+	}{
+		{"custom dialect", good + "x = 1", "-w --type=build --dialect=deploy BUILD", false},
+		{"broken", good + "x = 1", "-w BUILD", false},
+		{"missing", "", "-w BUILD", false},
+		{"directory", good + "x = 1", "-w .", false},
+		{"mistake in a name", good + "x: Optional[str]", "-w BUILD", true},
+		{"type", good + "x = 1", "-w --type=default BUILD", true},
+		{"dialect", good + "x = 1", "-w --dialect=starlark BUILD", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{"sky.toml": table, "BUILD": buildSource + "x=1\n"}
+			if tc.file != "" {
+				files["d.pyi"] = tc.file
+			}
+			enter(t, files)
+			code, _, stderr := skyfmt("", strings.Fields(tc.args)...)
+			got, err := os.ReadFile("BUILD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if written := string(got) != files["BUILD"]; written != tc.written || (code == exitOK) != tc.written {
+				t.Errorf("code %d, stderr %q, got\n%s", code, stderr, got)
+			}
+			if !tc.written && (strings.Count(stderr, "d.pyi") != 1 || !strings.Contains(stderr, "nothing written")) {
+				t.Errorf("stderr %q", stderr)
+			}
+		})
+	}
+	// Without -w, the note is enough.
+	enter(t, map[string]string{"sky.toml": table, "BUILD": buildBazel, "d.pyi": good + "x = 1"})
+	for _, arg := range []string{"-check", "-d"} {
+		if code, _, stderr := skyfmt("", arg, "BUILD"); code != exitOK || !strings.Contains(stderr, "note") {
+			t.Errorf("%s: code %d, stderr %q", arg, code, stderr)
+		}
+	}
+}
+
 // Writing a directory leaves the dialect file alone, although it looks like Starlark.
 func TestDialectFileIsNotFormatted(t *testing.T) {
 	const text = "dialect(name='deploy', files=['*.deploy'])\n"

@@ -56,6 +56,7 @@ type Classifier struct {
 	config   string // the config file, or ""
 	root     string // the directory that rules are relative to
 	markers  *Markers
+	unread   bool // a dialect file of the project could not be read
 	unsure   bool // a table exists that could not be used
 }
 
