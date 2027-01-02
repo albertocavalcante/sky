@@ -191,7 +191,7 @@ func FindFixtures(globals starlark.StringDict) *FixtureRegistry {
 }
 
 // addGlobals overlays fixtures from a nearer conftest or the test file.
-func (registry *FixtureRegistry) addGlobals(globals starlark.StringDict) {
+func (r *FixtureRegistry) addGlobals(globals starlark.StringDict) {
 	for name, val := range globals {
 		fn, ok := val.(*starlark.Function)
 		if !ok {
@@ -221,7 +221,7 @@ func (registry *FixtureRegistry) addGlobals(globals starlark.StringDict) {
 			}
 		}
 
-		registry.Register(&Fixture{
+		r.Register(&Fixture{
 			Name:  fixtureName,
 			Fn:    fn,
 			Scope: scope,

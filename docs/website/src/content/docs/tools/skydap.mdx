@@ -306,14 +306,14 @@ Review the change before running `skytest -u` to accept it.
 
 In a trusted project, save this as `conftest.star` beside `port_test.star`.
 
-```python
+```starlark
 def fixture_port():
     return 9090
 ```
 
 In `port_test.star`, set a breakpoint on the assertion.
 
-```python
+```starlark
 def test_port(port = 80):
     assert.eq(port, 9090)
 ```
