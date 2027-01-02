@@ -64,20 +64,7 @@ func TestLoadConfig_MissingFile(t *testing.T) {
 // TestLoadConfig_EmptyPath verifies default behavior with empty path.
 func TestLoadConfig_EmptyPath(t *testing.T) {
 	// Change to a temp directory that has no .skylint.json
-	tmpDir := t.TempDir()
-	oldWd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Failed to get working directory: %v", err)
-	}
-	defer func() {
-		if err := os.Chdir(oldWd); err != nil {
-			t.Errorf("Failed to restore working directory: %v", err)
-		}
-	}()
-
-	if err := os.Chdir(tmpDir); err != nil {
-		t.Fatalf("Failed to change to temp directory: %v", err)
-	}
+	t.Chdir(t.TempDir())
 
 	config, err := LoadConfig("")
 	if err != nil {
@@ -104,19 +91,7 @@ func TestLoadConfig_SearchParentDirs(t *testing.T) {
 		t.Fatalf("Failed to write config file: %v", err)
 	}
 
-	oldWd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Failed to get working directory: %v", err)
-	}
-	defer func() {
-		if err := os.Chdir(oldWd); err != nil {
-			t.Errorf("Failed to restore working directory: %v", err)
-		}
-	}()
-
-	if err := os.Chdir(subDir); err != nil {
-		t.Fatalf("Failed to change to sub directory: %v", err)
-	}
+	t.Chdir(subDir)
 
 	config, err := LoadConfig("")
 	if err != nil {

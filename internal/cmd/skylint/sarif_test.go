@@ -227,6 +227,7 @@ func TestSARIFMissingPathProducesNoReport(t *testing.T) {
 }
 
 func skipOnWindows(t *testing.T, _ string) (string, []string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("file name cannot be created on Windows")
 	}

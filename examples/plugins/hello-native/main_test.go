@@ -18,16 +18,8 @@ func TestMetadataOutput(t *testing.T) {
 	os.Stdout = w
 
 	// Set environment for metadata mode
-	if err := os.Setenv("SKY_PLUGIN", "1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Setenv("SKY_PLUGIN_MODE", "metadata"); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		_ = os.Unsetenv("SKY_PLUGIN")
-		_ = os.Unsetenv("SKY_PLUGIN_MODE")
-	}()
+	t.Setenv("SKY_PLUGIN", "1")
+	t.Setenv("SKY_PLUGIN_MODE", "metadata")
 
 	outputMetadata()
 
@@ -108,12 +100,7 @@ func TestRun(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Set environment
 			for k, v := range tc.env {
-				if err := os.Setenv(k, v); err != nil {
-					t.Fatal(err)
-				}
-				defer func(key string) {
-					_ = os.Unsetenv(key)
-				}(k)
+				t.Setenv(k, v)
 			}
 
 			// Capture stdout

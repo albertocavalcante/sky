@@ -400,9 +400,7 @@ timeout = "60s"
 				}
 
 				// Change to subdir
-				if err := os.Chdir(subdir); err != nil {
-					t.Fatal(err)
-				}
+				t.Chdir(subdir)
 			},
 			wantFile: "sky.toml",
 		},
@@ -416,13 +414,6 @@ timeout = "60s"
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
-
-			// Save current working directory
-			origDir, err := os.Getwd()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = os.Chdir(origDir) }()
 
 			// Clear any existing SKY_CONFIG env var
 			t.Setenv(skyconfig.EnvConfig, "")

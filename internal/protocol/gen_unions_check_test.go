@@ -11,19 +11,8 @@ import (
 )
 
 func TestGeneratorNullabilityOfBuiltinsAndArrays(t *testing.T) {
-	old, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := os.Chdir(old); err != nil {
-			t.Error(err)
-		}
-	}()
+	t.Chdir(dir)
 	source := strings.Join([]string{
 		"package protocol",
 		"import \"encoding/json\"",
