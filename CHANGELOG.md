@@ -14,6 +14,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - VS Code’s **Run Test** and **Debug Test** commands reject non-test
   targets before saving the file or launching a process.
 
+- `sky test . hello_test.star::test_greet` runs every test found by `.` once.
+  Adding a named test can no longer hide failures in the same file.
+
 - **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
   and provider fields added through loops such as `enumerate([attrs])` or
   a dictionary literal's `.items()`.

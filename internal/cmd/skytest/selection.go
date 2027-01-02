@@ -9,11 +9,10 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
 )
 
-// selector is one "path::test_name" argument: run only the test named name in
-// the file path, or in every test file found under path when it is a directory.
+// selector is one path argument, optionally restricted to a test name.
 type selector struct {
 	path string // as given on the command line, without the "::name" suffix
-	name string
+	name string // empty for an unrestricted path
 }
 
 // parseSelectors splits command-line paths into the plain paths to discover
@@ -24,6 +23,7 @@ func parseSelectors(args []string) (paths []string, selectors []selector, err er
 		path, name, ok := strings.Cut(arg, "::")
 		if !ok {
 			paths = append(paths, arg)
+			selectors = append(selectors, selector{path: arg})
 			continue
 		}
 		if name == "" {
@@ -41,42 +41,54 @@ func parseSelectors(args []string) (paths []string, selectors []selector, err er
 	return paths, selectors, nil
 }
 
-// covers reports whether the selector applies to file: the same file, or a
-// file below the selector's directory.
-func (s selector) covers(file string) bool {
-	sel, err1 := filepath.Abs(s.path)
-	f, err2 := filepath.Abs(file)
-	if err1 != nil || err2 != nil {
-		return s.path == file
-	}
-	if sel == f {
-		return true
-	}
-	rel, err := filepath.Rel(sel, f)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// testNamesFor returns the test names selected for file, or nil when no
-// selector applies (meaning: run everything the other filters allow).
-func testNamesFor(file string, selectors []selector) []string {
-	var names []string
-	for _, s := range selectors {
-		if s.covers(file) {
-			names = append(names, s.name)
-		}
-	}
-	return names
-}
+// Per-file restrictions are keyed by absolute path so watch events and
+// different spellings on the command line select the same tests.
+type testNames map[string][]string
 
 // selectionInput is what checkSelection needs to judge a run.
 type selectionInput struct {
-	Files      []string // every test file that was meant to run
-	Paths      []string // command-line paths used to discover Files
+	Paths      []string // discovery roots for the watcher
 	Selectors  []selector
+	Matches    map[string][]string // files discovered by each argument's path
+	Names      testNames
 	Filter     string // -k
 	Marker     string // -m
 	Recursive  bool   // -r
 	AllowEmpty bool   // -allow-empty: a -k/-m filter matching nothing is fine
+}
+
+// discover expands each distinct path once. Use the actual matches for both
+// execution and validation: a directory need not select every file below it.
+func (in *selectionInput) discover(onSkip func(string)) ([]string, error) {
+	var files []string
+	matches := make(map[string][]string)
+	names := make(testNames)
+	for _, s := range in.Selectors {
+		found, ok := matches[s.path]
+		if !ok {
+			var err error
+			found, err = tester.ExpandPathsFunc([]string{s.path}, nil, in.Recursive, onSkip)
+			if err != nil {
+				return nil, err
+			}
+			matches[s.path] = found
+		}
+		for _, file := range found {
+			key := absolute(file)
+			current, seen := names[key]
+			if !seen {
+				files = append(files, file)
+			}
+			// A present nil slice means a plain path already selected all tests.
+			if s.name == "" {
+				names[key] = nil
+			} else if !seen || current != nil {
+				names[key] = append(current, s.name)
+			}
+		}
+	}
+	in.Matches, in.Names = matches, names
+	return files, nil
 }
 
 // checkSelection returns one message for every requested selection that ran
@@ -85,13 +97,18 @@ type selectionInput struct {
 // passes). A selector is only judged when every file it covers actually ran:
 // fail-fast may have stopped before reaching them.
 func checkSelection(result *tester.RunResult, in selectionInput) (problems, notes []string) {
+	hasNamed := false
 	for _, s := range in.Selectors {
-		covered := coveredFiles(s, in.Files)
+		if s.name == "" {
+			continue
+		}
+		hasNamed = true
+		covered := in.Matches[s.path]
 		if len(covered) == 0 {
 			problems = append(problems, fmt.Sprintf("no test files found for selector %s::%s", s.path, s.name))
 			continue
 		}
-		if !allRan(result, covered) || selectorMatched(result, s) {
+		if !allRan(result, covered) || selectorMatched(result, s.name, covered) {
 			continue
 		}
 		msg := fmt.Sprintf("no test named %q found in %s", s.name, s.path)
@@ -103,7 +120,7 @@ func checkSelection(result *tester.RunResult, in selectionInput) (problems, note
 		}
 		problems = append(problems, msg)
 	}
-	if (in.Filter != "" || in.Marker != "") && len(in.Selectors) == 0 && countTests(result) == 0 {
+	if (in.Filter != "" || in.Marker != "") && !hasNamed && countTests(result) == 0 {
 		if in.AllowEmpty {
 			notes = append(notes, "no tests matched the -k/-m filter (allowed by -allow-empty)")
 		} else {
@@ -111,16 +128,6 @@ func checkSelection(result *tester.RunResult, in selectionInput) (problems, note
 		}
 	}
 	return problems, notes
-}
-
-func coveredFiles(s selector, files []string) []string {
-	var out []string
-	for _, f := range files {
-		if s.covers(f) {
-			out = append(out, f)
-		}
-	}
-	return out
 }
 
 func allRan(result *tester.RunResult, files []string) bool {
@@ -146,14 +153,18 @@ func absolute(path string) string {
 	return path
 }
 
-func selectorMatched(result *tester.RunResult, s selector) bool {
+func selectorMatched(result *tester.RunResult, name string, files []string) bool {
+	covered := make(map[string]bool, len(files))
+	for _, file := range files {
+		covered[absolute(file)] = true
+	}
 	for _, fr := range result.Files {
-		if !s.covers(fr.Path) {
+		if !covered[absolute(fr.Path)] {
 			continue
 		}
 		for _, t := range fr.Tests {
 			base, _, _ := strings.Cut(t.Name, "[")
-			if t.Name == s.name || base == s.name {
+			if t.Name == name || base == name {
 				return true
 			}
 		}

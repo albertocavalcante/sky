@@ -86,7 +86,7 @@ func TestWatchInterruptDuringRerun(t *testing.T) {
 	writer := &watchReadyWriter{ready: make(chan struct{})}
 	done := make(chan int, 1)
 	go func() {
-		done <- runWatchMode(ctx, []string{file}, opts, selectionInput{Files: []string{file}}, &tester.TextReporter{}, false, writer, io.Discard)
+		done <- runWatchMode(ctx, []string{file}, opts, selectionInput{}, &tester.TextReporter{}, false, writer, io.Discard)
 	}()
 	select {
 	case <-writer.ready:

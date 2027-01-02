@@ -38,12 +38,12 @@ func TestBailParallelKeepsEarlierFiles(t *testing.T) {
 	// earliest failure in file order (index 1) is reported.
 	thirdDone := make(chan struct{})
 	origRunFile := runFileFn
-	runFileFn = func(ctx context.Context, file string, opts tester.Options, selectors []selector) (*tester.FileResult, error) {
+	runFileFn = func(ctx context.Context, file string, opts tester.Options, names testNames) (*tester.FileResult, error) {
 		switch filepath.Base(file) {
 		case "01_pass_test.star", "02_fail_test.star":
 			<-thirdDone
 		}
-		res, err := origRunFile(ctx, file, opts, selectors)
+		res, err := origRunFile(ctx, file, opts, names)
 		if filepath.Base(file) == "03_fail_fast_test.star" {
 			close(thirdDone)
 		}

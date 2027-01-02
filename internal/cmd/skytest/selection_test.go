@@ -45,6 +45,7 @@ func TestRun_SelectionMatchingNothingIsAnError(t *testing.T) {
 		wantErr string
 	}{
 		{"unknown :: name", []string{file + "::nonexistent"}, `no test named "nonexistent"`},
+		{"unknown name alongside plain file", []string{file, file + "::nonexistent"}, `no test named "nonexistent"`},
 		{"one of two names unknown", []string{file + "::test_one", file + "::nope"}, `no test named "nope"`},
 		{"-k matches nothing", []string{"-k", "nomatch", file}, "-allow-empty"},
 		{"-m matches nothing", []string{"-m", "slow", file}, "-allow-empty"},
@@ -60,6 +61,47 @@ func TestRun_SelectionMatchingNothingIsAnError(t *testing.T) {
 			}
 			if !strings.Contains(stderr, tc.wantErr) {
 				t.Errorf("stderr = %q, want it to contain %q", stderr, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestRun_PlainPathKeepsAllItsTests(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	const src = "def test_one():\n    pass\ndef test_two():\n    assert.eq(1, 2)\n"
+	if err := os.Mkdir("sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join("sub", "b_test.star")
+	for _, file := range []string{"a_test.star", nested, "other.star"} {
+		if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const one = "a_test.star::test_one"
+	for _, tc := range []struct {
+		name string
+		args []string
+		exit int
+		want string
+	}{
+		{"directory first", []string{".", one}, exitFailed, "1 passed, 1 failed, 2 total"},
+		{"selector first", []string{one, "."}, exitFailed, "1 passed, 1 failed, 2 total"},
+		{"same file", []string{one, "./a_test.star"}, exitFailed, "1 passed, 1 failed, 2 total"},
+		{"absolute path", []string{one, filepath.Join(dir, "a_test.star")}, exitFailed, "1 passed, 1 failed, 2 total"},
+		{"glob", []string{"*_test.star", one}, exitFailed, "1 passed, 1 failed, 2 total"},
+		{"directory selector", []string{"::test_one", "a_test.star"}, exitFailed, "1 passed, 1 failed, 2 total"},
+		{"selector alone", []string{one}, exitOK, "1 passed, 0 failed, 1 total"},
+		{"filter", []string{"-k", "one", ".", one}, exitOK, "1 passed, 0 failed, 1 total"},
+		{"outside pattern", []string{".", "other.star::test_one"}, exitFailed, "2 passed, 1 failed, 3 total"},
+		{"parallel shallow", []string{"-j", "2", ".", nested + "::test_one"}, exitFailed, "2 passed, 1 failed, 3 total"},
+		{"parallel recursive", []string{"-j", "2", "-r", ".", nested + "::test_one"}, exitFailed, "2 passed, 2 failed, 4 total"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out, stderr := runSkytest(t, tc.args...)
+			if code != tc.exit || !strings.Contains(out, tc.want) {
+				t.Fatalf("exit %d, want %d and %q\n%s%s", code, tc.exit, tc.want, out, stderr)
 			}
 		})
 	}
@@ -110,7 +152,7 @@ func TestParseSelectors(t *testing.T) {
 	if got := strings.Join(paths, ","); got != "a.star,dir,.,a.star" {
 		t.Errorf("paths = %s", got)
 	}
-	if len(sels) != 3 || sels[1] != (selector{".", "t2"}) {
+	if len(sels) != 4 || sels[1] != (selector{path: "dir"}) || sels[2] != (selector{".", "t2"}) {
 		t.Errorf("selectors = %+v", sels)
 	}
 }
@@ -209,10 +251,54 @@ func TestRun_FilePathIsRelativeToCwd(t *testing.T) {
 	}
 }
 
+func TestWatchRefreshesSelection(t *testing.T) {
+	dir, first := writeSelectionFile(t)
+	t.Chdir(dir)
+	sel := selectionInput{Selectors: []selector{{path: ".", name: "test_one"}, {path: "extra*.star"}}}
+	var out, stderr bytes.Buffer
+	loop := watchLoop{
+		affectedOnly: true,
+		files: func() []string {
+			files, err := sel.discover(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return files
+		},
+		exists:  func(string) bool { return true },
+		refresh: func(...string) error { return nil },
+		run: func(files []string) {
+			runTests(t.Context(), files, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &stderr)
+		},
+		stderr: &stderr,
+	}
+	extra := filepath.Join(dir, "extra_test.star")
+	check := func(want string) {
+		t.Helper()
+		out.Reset()
+		loop.rerun(t.Context(), []tester.WatchEvent{changed(first, first, extra)})
+		if !strings.Contains(out.String(), want) || strings.Contains(stderr.String(), "skytest:") {
+			t.Fatalf("want %s, got %s\n%s", want, &out, &stderr)
+		}
+	}
+	check("1 passed")
+	if err := os.WriteFile(extra, []byte(selectionTestFile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check("3 passed")
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
+	check("1 passed")
+}
+
 func TestRunTests_WatchReportsBadSelection(t *testing.T) {
 	_, file := writeSelectionFile(t)
 	var out, errb bytes.Buffer
-	sel := selectionInput{Files: []string{file}, Selectors: []selector{{path: file, name: "nope"}}}
+	sel := selectionInput{Selectors: []selector{{path: file, name: "nope"}}}
+	if _, err := sel.discover(nil); err != nil {
+		t.Fatal(err)
+	}
 	runTests(context.Background(), []string{file}, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
 	if !strings.Contains(errb.String(), `no test named "nope"`) {
 		t.Errorf("stderr = %q", errb.String())
@@ -243,9 +329,12 @@ func TestParseSelectors_GlobRejectionSkipsExistingPaths(t *testing.T) {
 // Under --affected-only a watch re-run covers a subset of the discovered
 // files; a selector for an unaffected file must not be reported.
 func TestCheckSelection_AffectedSubsetIsNotJudged(t *testing.T) {
-	all := []string{"a_test.star", "b_test.star"}
 	result := &tester.RunResult{Files: []tester.FileResult{{Path: "a_test.star", Tests: []tester.TestResult{{Name: "test_a", Passed: true}}}}}
-	problems, _ := checkSelection(result, selectionInput{Files: all, Selectors: []selector{{path: "b_test.star", name: "test_b"}}})
+	sel := selectionInput{Selectors: []selector{{path: "a_test.star"}, {path: "b_test.star", name: "test_b"}}}
+	if _, err := sel.discover(nil); err != nil {
+		t.Fatal(err)
+	}
+	problems, _ := checkSelection(result, sel)
 	if len(problems) != 0 {
 		t.Errorf("problems = %v", problems)
 	}
@@ -258,7 +347,10 @@ func TestRunTests_WatchSubsetDoesNotReportUnaffectedSelector(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	sel := selectionInput{Files: []string{a, b}, Selectors: []selector{{path: b, name: "test_b"}}}
+	sel := selectionInput{Selectors: []selector{{path: a}, {path: b, name: "test_b"}}}
+	if _, err := sel.discover(nil); err != nil {
+		t.Fatal(err)
+	}
 	runTests(context.Background(), []string{a}, tester.DefaultOptions(), sel, &tester.TextReporter{}, &out, &errb)
 	if strings.Contains(errb.String(), "no test") {
 		t.Errorf("stderr = %q", errb.String())
@@ -296,11 +388,11 @@ func TestAllRan(t *testing.T) {
 func BenchmarkCheckSelection(b *testing.B) {
 	for _, n := range []int{250, 1000, 4000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			in := selectionInput{Selectors: []selector{{path: "tests", name: "test_last"}}}
+			in := selectionInput{Selectors: []selector{{path: "tests", name: "test_last"}}, Matches: make(map[string][]string)}
 			result := &tester.RunResult{}
 			for i := range n {
 				path := filepath.Join("tests", fmt.Sprintf("test_%05d.star", i))
-				in.Files = append(in.Files, path)
+				in.Matches["tests"] = append(in.Matches["tests"], path)
 				result.Files = append(result.Files, tester.FileResult{Path: path, Tests: []tester.TestResult{{Name: "test_a", Passed: true}}})
 			}
 			result.Files[n-1].Tests[0].Name = "test_last"
