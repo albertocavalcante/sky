@@ -11,8 +11,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
-- VS Code’s **Run Test** and **Debug Test** commands no longer save or run
-  an unrelated file when it is the active editor.
+- VS Code’s **Run Test** and **Debug Test** commands reject non-test
+  targets before saving the file or launching a process.
 
 - **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
   and provider fields added through loops such as `enumerate([attrs])` or
