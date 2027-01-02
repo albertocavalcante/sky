@@ -3,7 +3,6 @@ package parsecompat
 import (
 	"bytes"
 	"errors"
-	"regexp"
 	"strings"
 
 	"github.com/albertocavalcante/starlark-cst-go/lexer"
@@ -11,8 +10,44 @@ import (
 	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
-// hexSum matches a hex number that ends in "e", with a "+" or "-" right after it.
-var hexSum = regexp.MustCompile(`0[xX][0-9a-fA-F]*[eE][+-]`)
+func isHexDigit(b byte) bool {
+	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+// isHexEndingInE reports whether tok is a 0x/0X hex literal whose final digit is e or E.
+func isHexEndingInE(tok []byte) bool {
+	if len(tok) < 3 || tok[0] != '0' || (tok[1] != 'x' && tok[1] != 'X') {
+		return false
+	}
+	last := tok[len(tok)-1]
+	if last != 'e' && last != 'E' {
+		return false
+	}
+	for _, b := range tok[2 : len(tok)-1] {
+		if !isHexDigit(b) {
+			return false
+		}
+	}
+	return true
+}
+
+// containsHexSum reports whether src contains a hex literal ending in e/E
+// immediately followed by + or - (e.g. 0x1e+5).
+func containsHexSum(src []byte) bool {
+	for i := 0; i+3 < len(src); i++ {
+		if src[i] != '0' || (src[i+1] != 'x' && src[i+1] != 'X') {
+			continue
+		}
+		j := i + 2
+		for j < len(src) && isHexDigit(src[j]) {
+			j++
+		}
+		if j > i+2 && j < len(src) && (src[j] == '+' || src[j] == '-') && (src[j-1] == 'e' || src[j-1] == 'E') {
+			return true
+		}
+	}
+	return false
+}
 
 // parseDefault is build.ParseDefault for a source that can have line continuations
 // before "\r\n", and sums such as 0x1e+5.
@@ -20,7 +55,7 @@ var hexSum = regexp.MustCompile(`0[xX][0-9a-fA-F]*[eE][+-]`)
 // buildtools takes the "e+" for an exponent and reads 0x1e+5 as one number. It sees
 // 0x1f+5 as a sum, so the last digit is changed for the parser and then put back.
 func parseDefault(path string, src []byte) (*build.File, error) {
-	if !hexSum.Match(src) {
+	if !containsHexSum(src) {
 		return build.ParseDefault(path, joinContinuations(src))
 	}
 	code := bytes.Clone(src)
@@ -29,7 +64,7 @@ func parseDefault(path string, src []byte) (*build.File, error) {
 		tokens, _ := lexer.Lex(src)
 		for _, token := range tokens {
 			start, end := token.Span.Start, token.Span.End
-			if token.Kind == cstsyntax.KindInteger && end < len(src) && hexSum.Match(src[start:end+1]) {
+			if token.Kind == cstsyntax.KindInteger && end < len(src) && (src[end] == '+' || src[end] == '-') && isHexEndingInE(src[start:end]) {
 				hidden[start] = string(src[start:end])
 				code[end-1] = 'f'
 			}
@@ -58,7 +93,7 @@ func parseDefault(path string, src []byte) (*build.File, error) {
 		if text, ok := hidden[number.Start.Byte]; ok && len(text) == len(number.Token) {
 			number.Token = text
 			delete(hidden, number.Start.Byte)
-		} else if hexSum.MatchString(number.Token) {
+		} else if containsHexSum([]byte(number.Token)) {
 			misread = number
 		}
 	})

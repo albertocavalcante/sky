@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
@@ -26,7 +25,20 @@ func (f *fixValue) Freeze()               {}
 func (f *fixValue) Truth() starlark.Bool  { return true }
 func (f *fixValue) Hash() (uint32, error) { return 0, errors.New("unhashable type: fix") }
 
-var identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+func isASCIIIdentifier(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		letter := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
+		digit := c >= '0' && c <= '9'
+		if !letter && (i == 0 || !digit) {
+			return false
+		}
+	}
+	return true
+}
 
 // editValue is ctx.edit for a file with the content.
 func editValue(content []byte) *node {
@@ -69,7 +81,7 @@ func editValue(content []byte) *node {
 			if !ok || target.typ != "call" {
 				return nil, fmt.Errorf("set_arg: cannot set an argument of a %s", at.Type())
 			}
-			if !expression("f("+name+" = 0)") || !identifier.MatchString(name) {
+			if !expression("f("+name+" = 0)") || !isASCIIIdentifier(name) {
 				return nil, fmt.Errorf("set_arg: bad argument name %q", name)
 			}
 			if !expression(value) {
