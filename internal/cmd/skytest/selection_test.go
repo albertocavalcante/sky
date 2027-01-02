@@ -128,6 +128,39 @@ func TestRun_ValidSelectionStillPasses(t *testing.T) {
 	}
 }
 
+func TestRun_ExplainsEmptyCustomPrefix(t *testing.T) {
+	parent := t.TempDir()
+	config := filepath.Join(parent, "sky.toml")
+	if err := os.WriteFile(config, []byte("[test]\nprefix = \"spec_\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(parent, "hello")
+	if err := os.Mkdir(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(child)
+	if err := os.WriteFile("hello_test.star", []byte(selectionTestFile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := runSkytest(t)
+	if code != exitOK || !strings.Contains(out, "0 total") || !strings.Contains(stderr, `"spec_"`) ||
+		!strings.Contains(stderr, "sky.toml") || !strings.Contains(stderr, "-prefix test_") {
+		t.Fatalf("inherited prefix: exit=%d stdout=%q stderr=%q", code, out, stderr)
+	}
+	code, out, stderr = runSkytest(t, "-prefix", "test_")
+	if code != exitOK || !strings.Contains(out, "2 passed") || stderr != "" {
+		t.Fatalf("override: exit=%d stdout=%q stderr=%q", code, out, stderr)
+	}
+	code, _, stderr = runSkytest(t, "-prefix", "check_")
+	if code != exitOK || !strings.Contains(stderr, `"check_"`) || strings.Contains(stderr, "sky.toml") {
+		t.Fatalf("explicit prefix: exit=%d stderr=%q", code, stderr)
+	}
+	code, _, stderr = runSkytest(t, "-allow-empty", "-k", "missing")
+	if code != exitOK || !strings.Contains(stderr, "allowed by -allow-empty") || strings.Contains(stderr, "prefix") {
+		t.Fatalf("empty shard: exit=%d stderr=%q", code, stderr)
+	}
+}
+
 func TestRun_EmptyDirectoryIsAnError(t *testing.T) {
 	code, _, stderr := runSkytest(t, t.TempDir())
 	if code != exitError || !strings.Contains(stderr, "no test files found") {

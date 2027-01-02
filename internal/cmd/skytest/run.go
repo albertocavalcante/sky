@@ -391,6 +391,10 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	selection := selectionInput{
 		Paths: cleanPaths, Selectors: selectors, Filter: filterFlag, Marker: markerFilter,
 		Recursive: recursiveFlag, AllowEmpty: allowEmptyFlag,
+		Prefix: effectivePrefix,
+	}
+	if prefixFlag == "" {
+		selection.PrefixConfig = configPath
 	}
 	files, err := selection.discover(onSkip)
 	if err != nil {
@@ -574,7 +578,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 func reportSelection(result *tester.RunResult, in selectionInput, stderr io.Writer) {
 	problems, notes := checkSelection(result, in)
 	for _, n := range notes {
-		cli.Writef(stderr, "skytest: %s\n", n)
+		writeRunError(stderr, errors.New(n))
 	}
 	result.SelectionErrors = problems
 	for _, p := range problems {

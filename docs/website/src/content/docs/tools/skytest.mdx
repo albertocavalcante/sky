@@ -799,6 +799,11 @@ coverage report (`-coverage`, `-coverprofile`) that cannot be written also exits
 Failed tests still take precedence and exit 1. A test file that simply contains no
 tests, run without a selector or filter, passes.
 
+If the starter from `sky new hello` shows zero tests, check the prefix in
+the diagnostic. A parent configuration can set a different naming convention.
+Run `sky test -prefix test_` in the starter directory to try both tests
+without changing that configuration.
+
 If a test file cannot be read, the other files still run. Every report format shows it as
 a failed test with the name `read file`.
 
