@@ -157,6 +157,10 @@ type RunResult struct {
 	// SelectionErrors lists requested selections that matched no test.
 	SelectionErrors []string
 
+	// CoverageFile is the absolute path of the coverage report that this run
+	// wrote, if any.
+	CoverageFile string
+
 	// Duration is total time for the entire run.
 	Duration time.Duration
 }

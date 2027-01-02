@@ -582,6 +582,7 @@ skytest -json .
   "total": 2,
   "files": 1,
   "duration_ms": 1,
+  "coverage_file": "",
   "results": [
     {
       "file": "math_test.star",
@@ -594,6 +595,9 @@ skytest -json .
   ]
 }
 ```
+
+`coverage_file` is the absolute path of the coverage report that this run wrote. It is empty if the
+run wrote none.
 
 When the runner finishes but a required selection matched nothing, the JSON includes a `selection_errors`
 array with a message for each error. Each message counts once toward `failed`

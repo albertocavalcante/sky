@@ -36,6 +36,10 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skyquery compare`** and the `--buck2-label` flag of **`skydap`** accept
   target names such as `sub/file.txt` and `a=b`, and `compare` also accepts
   `a+b`. They refused them as invalid labels.
+- **sky-ci** and the GitHub Action no longer pass the coverage threshold on a
+  `coverage.json` from an earlier run. The `-json` report of skytest says in
+  `coverage_file` which report the run wrote, and sky-ci reads that one unless
+  you pass `-coverage-file`.
 - **`skytest -github`** names the right file when a test file has a syntax
   error or an undefined name, so GitHub can show the error on its line.
   `-json` now has the `line` for these errors too.

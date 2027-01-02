@@ -23,12 +23,12 @@ invalid; zero disables enforcement. `sky-ci` returns 0 on success, 1 for test
 failures or insufficient coverage, and 2 for fatal input, configuration or
 reporting errors. GitHub summary and output file failures produce warnings
 without failing the command. If flags are omitted, `[test.coverage]` configuration supplies the
-profile path and threshold; explicit flags take precedence.
+threshold; explicit flags take precedence.
 
 | Flag | Purpose |
 | --- | --- |
 | `-system` | Select a CI system instead of detecting it. |
-| `-coverage-file` | Read a raw Sky coverage JSON profile; default `coverage.json`. |
+| `-coverage-file` | Read this raw Sky coverage JSON profile, also if it is from another run. By default, `sky-ci` reads only the one that this test run wrote. |
 | `-coverage-threshold` | Require a minimum measured percentage; `0` disables the check. |
 | `-annotations` | Enable CI annotations; default `true`. |
 | `-summary` | Write a job summary; default `true`. |

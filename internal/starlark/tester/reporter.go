@@ -457,6 +457,7 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 		Files           int        `json:"files"`
 		Duration        float64    `json:"duration_ms"`
 		SelectionErrors []string   `json:"selection_errors,omitempty"`
+		CoverageFile    string     `json:"coverage_file"` // always present: empty says that the run wrote none
 		Results         []jsonFile `json:"results"`
 	}
 
@@ -470,6 +471,7 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 		Total:           passed + failed,
 		Files:           files,
 		Duration:        float64(result.Duration.Milliseconds()),
+		CoverageFile:    result.CoverageFile,
 		Results:         []jsonFile{},
 	}
 

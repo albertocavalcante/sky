@@ -16,6 +16,10 @@ type TestResults struct {
 	SelectionErrors []string     `json:"selection_errors,omitempty"`
 	Results         []FileResult `json:"results"`
 
+	// CoverageFile is the absolute path of the coverage report that the run
+	// wrote, empty if it wrote none. It is nil for a skytest that does not say.
+	CoverageFile *string `json:"coverage_file"`
+
 	// hasAggregate is set when the input carried the aggregate counts.
 	hasAggregate bool
 }

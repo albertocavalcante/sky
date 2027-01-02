@@ -7,7 +7,7 @@
 //
 //	skytest -json . | sky ci
 //	skytest -json . | sky ci --system=github
-//	skytest -json . | sky ci --coverage-threshold=80
+//	skytest -json -coverage . | sky ci --coverage-threshold=80
 package main
 
 import (

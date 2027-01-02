@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -186,6 +187,96 @@ func TestCoverageFailUnderFromConfig(t *testing.T) {
 }
 
 const passJSON = `{"passed":1,"failed":0,"total":1,"files":1,"duration_ms":1,"results":[{"file":"a","duration_ms":1,"tests":[{"name":"t","passed":true,"duration_ms":1}]}]}`
+
+// A report from an earlier run must neither pass the threshold nor be published.
+func TestCoverageOfAnotherRunIsNotUsed(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("coverage.json", `{"total_lines":100,"covered_lines":100,"percentage":100}`)
+	write("fresh.json", `{"total_lines":100,"covered_lines":50,"percentage":50}`)
+	write("a_test.star", "def test_a():\n    assert.eq(1, 1)\n")
+
+	var run bytes.Buffer
+	if code := skytest.RunWithIO(t.Context(), []string{"-json", "a_test.star"}, nil, &run, io.Discard); code != 0 {
+		t.Fatalf("skytest: exit %d", code)
+	}
+	report := func(file string) string {
+		return `{"results":[{"file":"a.star","tests":[{"name":"t","passed":true}]}]` + file + `}`
+	}
+	for _, tc := range []struct {
+		name, input string
+		args        []string
+		code        int
+		want        string // in stderr
+		coverage    string // published, if any
+	}{
+		{"real run without coverage", run.String(), []string{"--coverage-threshold=80"}, 2, "wrote no coverage report", ""},
+		{"no threshold", run.String(), nil, 0, "", "0.0"},
+		{"file of the run", report(`,"coverage_file":"fresh.json"`), []string{"--coverage-threshold=80"}, 1, "50.0% is below", "50.0"},
+		{"given file", run.String(), []string{"--coverage-file=coverage.json", "--coverage-threshold=80"}, 0, "", "100.0"},
+		{"older skytest", report(""), []string{"--coverage-threshold=80"}, 0, "", "100.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outputs := filepath.Join(t.TempDir(), "outputs")
+			t.Setenv("GITHUB_OUTPUT", outputs)
+			t.Setenv("GITHUB_STEP_SUMMARY", "")
+			var stderr bytes.Buffer
+			code := Run(append([]string{"--system=github"}, tc.args...), strings.NewReader(tc.input), io.Discard, &stderr)
+			if code != tc.code || !strings.Contains(stderr.String(), tc.want) {
+				t.Errorf("exit = %d, want %d; stderr = %q, want %q", code, tc.code, &stderr, tc.want)
+			}
+			data, err := os.ReadFile(outputs)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			published := ""
+			for line := range strings.Lines(string(data)) {
+				if value, ok := strings.CutPrefix(line, "coverage="); ok {
+					published = strings.TrimSpace(value)
+				}
+			}
+			if published != tc.coverage {
+				t.Errorf("published coverage %q, want %q", published, tc.coverage)
+			}
+		})
+	}
+}
+
+// skytest says where its report is, so sky-ci can run in another directory.
+func TestCoverageOfTheRunIsFoundFromAnotherDirectory(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	for name, data := range map[string]string{
+		"coverage.json":   `{"total_lines":100,"covered_lines":100,"percentage":100}`,
+		"sub/a_test.star": "def test_a():\n    assert.eq(1, 1)\n\ndef unused():\n    a = 1\n    return a\n",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(sub)
+	var run, stderr bytes.Buffer
+	if code := skytest.RunWithIO(t.Context(), []string{"-json", "-coverage", "a_test.star"}, nil, &run, &stderr); code != 0 {
+		t.Fatalf("skytest: exit %d: %s", code, &stderr)
+	}
+	t.Chdir(root)
+	for threshold, want := range map[string]int{"10": exitOK, "90": exitFailed} {
+		stderr.Reset()
+		code := Run([]string{"--system=generic", "--coverage-threshold=" + threshold}, strings.NewReader(run.String()), io.Discard, &stderr)
+		if code != want {
+			t.Errorf("threshold %s: exit %d, want %d; stderr %q", threshold, code, want, &stderr)
+		}
+	}
+}
 
 func TestCoverageThresholdRejectsEmptyCoverage(t *testing.T) {
 	dir := t.TempDir()

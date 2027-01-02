@@ -22,13 +22,13 @@ Auto-detects CI system from environment variables:
 Examples:
   skytest -json . | sky ci
   skytest -json . | sky ci --system=github
-  skytest -json . | sky ci --coverage-threshold=80
+  skytest -json -coverage . | sky ci --coverage-threshold=80
 
 Flags:
   -annotations
         enable PR annotations (default true)
   -coverage-file string
-        skytest coverage JSON file used for --coverage-threshold (default "coverage.json")
+        skytest coverage JSON file used for --coverage-threshold (default: the one that the test run wrote)
   -coverage-threshold float
         fail if coverage below threshold (0 to disable)
   -quiet

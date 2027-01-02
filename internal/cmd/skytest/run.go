@@ -534,6 +534,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			// fail the run (after the summary, so test output is not lost).
 			cli.Writef(stderr, "skytest: coverage: %v\n", err)
 			coverageErr = true
+		} else if coverageRunner.CoverageReport() != nil {
+			// Absolute, because the reader can run in another directory.
+			if abs, err := filepath.Abs(effectiveCoverageOut); err != nil {
+				cli.Writef(stderr, "skytest: coverage: %v\n", err)
+				coverageErr = true
+			} else {
+				result.CoverageFile = abs
+			}
 		}
 	}
 

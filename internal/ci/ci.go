@@ -69,7 +69,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.StringVar(&systemFlag, "system", "", "CI system (github, gitlab, circleci, azure, jenkins, generic); auto-detected if not set")
 	fs.Float64Var(&cfg.CoverageThreshold, "coverage-threshold", 0, "fail if coverage below threshold (0 to disable)")
-	fs.StringVar(&cfg.CoverageFile, "coverage-file", "coverage.json", "skytest coverage JSON file used for --coverage-threshold")
+	fs.StringVar(&cfg.CoverageFile, "coverage-file", "", "skytest coverage JSON file used for --coverage-threshold (default: the one that the test run wrote)")
 	fs.BoolVar(&cfg.Annotations, "annotations", true, "enable PR annotations")
 	fs.BoolVar(&cfg.Summary, "summary", true, "write job summary")
 	fs.BoolVar(&cfg.Quiet, "quiet", false, "suppress stdout output")
@@ -90,7 +90,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cli.Writeln(stderr, "Examples:")
 		cli.Writeln(stderr, "  skytest -json . | sky ci")
 		cli.Writeln(stderr, "  skytest -json . | sky ci --system=github")
-		cli.Writeln(stderr, "  skytest -json . | sky ci --coverage-threshold=80")
+		cli.Writeln(stderr, "  skytest -json -coverage . | sky ci --coverage-threshold=80")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
@@ -171,6 +171,20 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			if !set["coverage-file"] && skycfg.Test.Coverage.Output != "" {
 				cfg.CoverageFile = skycfg.Test.Coverage.Output
 			}
+		}
+	}
+
+	// A file from an earlier run must not pass the threshold: unless a file is
+	// given, use only the one that this run wrote.
+	if !set["coverage-file"] {
+		if results.CoverageFile != nil {
+			if *results.CoverageFile == "" && cfg.CoverageThreshold > 0 {
+				cli.Writeln(stderr, "sky-ci: --coverage-threshold set but coverage unavailable: the test run wrote no coverage report (use skytest -coverage)")
+				return exitError
+			}
+			cfg.CoverageFile = *results.CoverageFile
+		} else if cfg.CoverageFile == "" {
+			cfg.CoverageFile = "coverage.json"
 		}
 	}
 
