@@ -12,6 +12,7 @@ import (
 
 	"github.com/bazel-contrib/buildtools/v10/build"
 
+	"github.com/albertocavalcante/sky/internal/ordered"
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
@@ -90,19 +91,27 @@ func (idx *Index) Read(path string) (*Source, error) {
 // Add parses and adds a file to the index.
 // Returns an error if the file cannot be read or parsed.
 func (idx *Index) Add(path string) error {
-	src, err := idx.Read(path)
+	file, err := idx.extract(path)
 	if err != nil {
 		return err
 	}
-	// Extract index data
-	indexedFile := ExtractFile(src.Tree, src.Path, src.Kind)
-
-	// Add to index
-	idx.mu.Lock()
-	idx.files[src.Path] = indexedFile
-	idx.mu.Unlock()
-
+	idx.put(file)
 	return nil
+}
+
+// extract parses a file and returns what the index holds of it.
+func (idx *Index) extract(path string) (*File, error) {
+	src, err := idx.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	return ExtractFile(src.Tree, src.Path, src.Kind), nil
+}
+
+func (idx *Index) put(file *File) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	idx.files[file.Path] = file
 }
 
 // AddPattern adds all files matching a pattern to the index.
@@ -115,6 +124,7 @@ func (idx *Index) AddPattern(pattern string) (int, []error) {
 
 // AddPatternContext is AddPattern with cancellation during discovery and
 // between files. An in-progress file read or parse cannot be interrupted.
+// It reads and parses files concurrently, and adds them in order.
 func (idx *Index) AddPatternContext(ctx context.Context, pattern string) (int, []error) {
 	paths, err := DiscoverContext(ctx, pattern, idx.root)
 	var errors []error
@@ -125,13 +135,23 @@ func (idx *Index) AddPatternContext(ctx context.Context, pattern string) (int, [
 	}
 	count := 0
 
-	for _, path := range paths {
-		if err := ctx.Err(); err != nil {
+	type result struct {
+		path string
+		file *File
+		err  error
+	}
+	extract := func(path string) result {
+		file, err := idx.extract(path)
+		return result{path, file, err}
+	}
+	for r, err := range ordered.Map(ctx, paths, extract) {
+		if err != nil {
 			return count, append(errors, err)
 		}
-		if err := idx.Add(path); err != nil {
-			errors = append(errors, fmt.Errorf("%s: %w", path, err))
+		if r.err != nil {
+			errors = append(errors, fmt.Errorf("%s: %w", r.path, r.err))
 		} else {
+			idx.put(r.file)
 			count++
 		}
 		if err := ctx.Err(); err != nil {
