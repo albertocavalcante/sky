@@ -396,3 +396,165 @@ def test_list_argument(mock):
 		t.Errorf("ran %d tests, want 4", len(res.Tests))
 	}
 }
+
+func TestMockResetBetweenRegularTests(t *testing.T) {
+	src := `def test_a(mock):
+    m = mock.wrap(len)
+    m([1])
+    assert.eq(mock.call_count(m), 1)
+
+def test_b(mock):
+    m = mock.wrap(len)
+    m([1])
+    assert.eq(mock.call_count(m), 1)
+`
+	res := runSrc(t, "m.star", src, DefaultOptions())
+	for _, tr := range res.Tests {
+		if !tr.Passed {
+			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		}
+	}
+}
+
+func TestMockCalledWithEmptyAndKeywords(t *testing.T) {
+	src := `def test_mock(mock):
+    m = mock.wrap(len)
+    mock.when(m).then_return("default")
+    mock.when(m).called_with().then_return("empty")
+    mock.when(m).called_with(x=1, y=2).then_return("keywords")
+    assert.eq(m(), "empty")
+    assert.eq(m(y=2, x=1), "keywords")
+    assert.eq(m(x=3), "default")
+`
+	res := runSrc(t, "mock.star", src, DefaultOptions())
+	if len(res.Tests) != 1 || !res.Tests[0].Passed {
+		t.Fatalf("got %+v", res.Tests)
+	}
+}
+
+func TestMockCalledWithComparesValues(t *testing.T) {
+	const header = `def real(*args, **kwargs):
+    return "real"
+
+def test_mock(mock):
+    when = mock.when
+    m = mock.wrap(real)
+`
+	cases := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "dict order",
+			body: `    when(m).called_with({"a": 1, "b": 2}).then_return("stub")
+    assert.eq(m({"b": 2, "a": 1}), "stub")`,
+		},
+		{
+			name: "int and float",
+			body: `    when(m).called_with(1).then_return("stub")
+    assert.eq(m(1.0), "stub")
+    assert.eq(m("1"), "real")`,
+		},
+		{
+			name: "functions by identity",
+			body: `    f = lambda x: 1
+    when(m).called_with(f).then_return("stub")
+    assert.eq(m(f), "stub")
+    assert.eq(m(lambda x: 2), "real")`,
+		},
+		{
+			name: "unhashable arguments",
+			body: `    when(m).called_with([1, {"k": [2]}], k = {"a": []}).then_return("stub")
+    assert.eq(m([1, {"k": [2]}], k = {"a": []}), "stub")
+    assert.eq(m([1, {"k": [3]}], k = {"a": []}), "real")`,
+		},
+		{
+			name: "keyword order and names",
+			body: `    when(m).called_with(x = 1, y = 2).then_return("stub")
+    assert.eq(m(y = 2, x = 1), "stub")
+    assert.eq(m(x = 2, y = 1), "real")
+    assert.eq(m(x = 1, z = 2), "real")
+    assert.eq(m(x = 1), "real")
+    assert.eq(m(1, y = 2), "real")`,
+		},
+		{
+			name: "last definition wins",
+			body: `    when(m).called_with({"a": 1, "b": 2}).then_return("first")
+    when(m).called_with(3).then_return("other")
+    when(m).called_with({"b": 2, "a": 1}).then_return("last")
+    assert.eq(m({"a": 1, "b": 2}), "last")
+    assert.eq(m(3), "other")`,
+		},
+		{
+			name: "specific before default",
+			body: `    when(m).called_with(1).then_return("one")
+    when(m).then_return("default")
+    assert.eq(m(1), "one")
+    assert.eq(m(2), "default")`,
+		},
+		{
+			name: "argument count",
+			body: `    when(m).called_with(1).then_return("stub")
+    assert.eq(m(1), "stub")
+    assert.eq(m(1, 2), "real")
+    assert.eq(m(), "real")`,
+		},
+		{
+			name: "bound method is a new value each time",
+			body: `    l = []
+    f = l.append
+    when(m).called_with(f).then_return("stub")
+    assert.eq(m(f), "stub")
+    assert.eq(m(l.append), "real")`,
+		},
+		{
+			name: "argument changed after called_with",
+			body: `    l = [1]
+    when(m).called_with(l).then_return("stub")
+    l.append(2)
+    assert.eq(m([1]), "real")
+    assert.eq(m([1, 2]), "stub")`,
+		},
+		{
+			name: "calls keep their keyword order",
+			body: `    when(m).called_with(x = 1, y = 2).then_return("stub")
+    assert.eq(m(y = 2, x = 1), "stub")
+    assert.eq(mock.calls(m)[0]["kwargs"].keys(), ["y", "x"])`,
+		},
+		{
+			name: "cyclic keyword value is an error",
+			body: `    c = []
+    c.append(c)
+    when(m).called_with(k = c).then_return("stub")
+    assert.fails(lambda: m(k = c), "comparison exceeded maximum recursion depth")`,
+		},
+		{
+			name: "deep nesting is an error for the same object",
+			body: `    deep = []
+    for _ in range(12):
+        deep = [deep]
+    when(m).called_with(deep).then_return("stub")
+    assert.fails(lambda: m(deep), "comparison exceeded maximum recursion depth")`,
+		},
+		{
+			name: "cyclic argument is an error",
+			body: `    def cyclic():
+        x = []
+        x.append(x)
+        return x
+    when(m).called_with(cyclic()).then_return("stub")
+    assert.eq(m([]), "real")
+    c = cyclic()
+    assert.fails(lambda: m(c), "comparing arguments with called_with: comparison exceeded maximum recursion depth")`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := runSrc(t, "mock.star", header+tc.body+"\n", DefaultOptions())
+			if len(res.Tests) != 1 || !res.Tests[0].Passed {
+				t.Fatalf("got %+v", res.Tests)
+			}
+		})
+	}
+}
