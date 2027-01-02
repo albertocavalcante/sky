@@ -614,14 +614,21 @@ func (w *WorkspaceIndex) search(ctx context.Context, query string) []SymbolDef {
 // early when the context is cancelled.
 func (w *WorkspaceIndex) readTogether(ctx context.Context, files map[string]indexedFile, paths []string) []indexedContent {
 	contents := make([]indexedContent, len(paths))
-	read := func(i int) {
+	w.eachTogether(ctx, paths, func(i int) { contents[i] = files[paths[i]].content() })
+	return contents
+}
+
+// eachTogether calls visit with the place of each path, up to four at a time.
+// It returns early when the context is cancelled.
+func (w *WorkspaceIndex) eachTogether(ctx context.Context, paths []string, visit func(i int)) {
+	guarded := func(i int) {
 		// No request handler can recover a panic of another goroutine.
 		defer func() {
 			if value := recover(); value != nil {
 				w.logger.Printf("workspace index error: %s: panic: %v", paths[i], value)
 			}
 		}()
-		contents[i] = files[paths[i]].content()
+		visit(i)
 	}
 	var next atomic.Int64
 	var wg sync.WaitGroup
@@ -632,12 +639,11 @@ func (w *WorkspaceIndex) readTogether(ctx context.Context, files map[string]inde
 				if i >= len(paths) {
 					return
 				}
-				read(i)
+				guarded(i)
 			}
 		})
 	}
 	wg.Wait()
-	return contents
 }
 
 // FindDefinitionInFile reads just the requested file outside the index lock.

@@ -1,0 +1,184 @@
+package lsp
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/bazel-contrib/buildtools/v10/build"
+
+	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/query/index"
+)
+
+// sharedSymbol is a file-level name that other files can load. A load binds a
+// name only in its own file, so the file that defines the name and the name
+// there identify the symbol, whatever each importer calls it.
+type sharedSymbol struct {
+	path string
+	name string
+}
+
+// sharedSymbolAt returns the symbol that target stands for in the file at path:
+// its own definition, or the one that it loads. ok is false for a name that no
+// other file can load, and for a load whose definition is not found.
+func (s *Server) sharedSymbolAt(names *fileNames, target symbolTarget, path string, snap *definitionSnapshot) (symbol sharedSymbol, ok bool, err error) {
+	if snap.workspace == nil || target.scope != names.file || !strings.HasPrefix(snap.caller.URI, "file://") {
+		return sharedSymbol{}, false, nil
+	}
+	path = filepath.Clean(path)
+	// Two buffers for one path leave no reliable text.
+	if _, unique := loadTarget(snap.documents, path); !unique || len(snap.workspace.containing(path)) == 0 {
+		return sharedSymbol{}, false, nil
+	}
+	symbol = sharedSymbol{path: path, name: target.name}
+	if load, loaded := names.all.binds[names.file][target.name].(*build.LoadStmt); loaded {
+		i := slices.IndexFunc(load.To, func(id *build.Ident) bool { return id.Name == target.name })
+		if i < 0 || i >= len(load.From) {
+			return sharedSymbol{}, false, nil
+		}
+		source, err := s.loadedSource(load.Module.Value, path, snap)
+		if err != nil || source == "" {
+			return sharedSymbol{}, false, err
+		}
+		symbol = sharedSymbol{path: filepath.Clean(source), name: load.From[i].Name}
+		if !s.defines(symbol, snap) {
+			return sharedSymbol{}, false, nil
+		}
+	}
+	// The spec does not let a file load a name that starts with an underscore.
+	return symbol, !strings.HasPrefix(symbol.name, "_"), nil
+}
+
+// defines reports whether the file of the symbol binds its name, other than by
+// loading it.
+func (s *Server) defines(symbol sharedSymbol, snap *definitionSnapshot) bool {
+	doc := s.referenceDocument(symbol.path, snap)
+	if doc == nil {
+		return false
+	}
+	names, err := doc.names(symbol.path, classify(s.classifier, symbol.path).FileKind)
+	if err != nil {
+		return false
+	}
+	bound := names.all.binds[names.file][symbol.name]
+	_, loaded := bound.(*build.LoadStmt)
+	return bound != nil && !loaded
+}
+
+// referenceDocument returns the open buffer of a workspace file, or else the
+// file on disk. It is nil when there is no reliable text.
+func (s *Server) referenceDocument(path string, snap *definitionSnapshot) *Document {
+	doc, unique := loadTarget(snap.documents, path)
+	if doc != nil || !unique {
+		return doc
+	}
+	// A link can lead out of the workspace.
+	if !slices.ContainsFunc(snap.workspace.containing(path), func(root string) bool { return withinWorkspace(root, path) }) {
+		return nil
+	}
+	data, err := filekind.ReadRegularFile(path)
+	if err != nil {
+		s.logger.Printf("references: %v", err)
+		return nil
+	}
+	return &Document{URI: pathToURI(path), Content: withoutBOM(string(data))}
+}
+
+// workspaceReferences returns the references to symbol in the file that defines
+// it and in every workspace file that loads it, by file and then in source
+// order. The loads themselves are references.
+//
+// It lists the files for each request and not from the index, which has no
+// files until the startup scan finds them and none that a client did not
+// report. An answer with files missing would look complete.
+func (s *Server) workspaceReferences(ctx context.Context, symbol sharedSymbol, includeDeclaration bool, snap *definitionSnapshot) ([]protocol.Location, error) {
+	paths := []string{symbol.path}
+	for uri := range snap.documents {
+		path := filepath.Clean(uriToPath(uri))
+		if strings.HasPrefix(uri, "file://") && len(snap.workspace.containing(path)) > 0 {
+			paths = append(paths, path)
+		}
+	}
+	for _, root := range snap.workspace.roots {
+		found, err := index.DiscoverContext(ctx, "//...", root)
+		if err != nil && ctx.Err() == nil {
+			// Only the directories in the error are missing.
+			s.logger.Printf("references: discovery skipped: %v", err)
+		}
+		paths = append(paths, found...)
+	}
+	slices.Sort(paths)
+	paths = slices.Compact(paths)
+
+	refs := make([][]protocol.Location, len(paths))
+	errs := make([]error, len(paths))
+	snap.workspace.eachTogether(ctx, paths, func(i int) {
+		refs[i], errs[i] = s.referencesInFile(paths[i], symbol, includeDeclaration, snap)
+	})
+	if ctx.Err() != nil {
+		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "references request cancelled"}
+	}
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return slices.Concat(refs...), nil
+}
+
+// referencesInFile returns the references to symbol in one workspace file.
+func (s *Server) referencesInFile(path string, symbol sharedSymbol, includeDeclaration bool, snap *definitionSnapshot) ([]protocol.Location, error) {
+	doc := s.referenceDocument(path, snap)
+	// Parsing costs much more than reading, and few files load the symbol.
+	if doc == nil || !strings.Contains(doc.Content, symbol.name) || path != symbol.path && !strings.Contains(doc.Content, "load") {
+		return nil, nil
+	}
+	names, err := doc.names(path, classify(s.classifier, path).FileKind)
+	if err != nil {
+		s.logger.Printf("references: %s is left out: %v", path, err)
+		return nil, nil
+	}
+	lines := doc.lineIndex()
+	if path == symbol.path {
+		return findReferencesWithLines(names, symbolTarget{name: symbol.name, scope: names.file}, doc.URI, includeDeclaration, lines), nil
+	}
+
+	// The mapping of repositories in a snapshot belongs to one file.
+	own := *snap
+	own.caller, own.mapped, own.lookup = doc, false, nil
+	var refs []protocol.Location
+	for _, stmt := range names.file.Stmt {
+		load, ok := stmt.(*build.LoadStmt)
+		if !ok {
+			continue
+		}
+		for i, from := range load.From {
+			if from.Name != symbol.name || i >= len(load.To) {
+				continue
+			}
+			source, err := s.loadedSource(load.Module.Value, path, &own)
+			if err != nil {
+				return nil, err
+			}
+			if source == "" || filepath.Clean(source) != symbol.path {
+				continue
+			}
+			refs = append(refs, protocol.Location{Uri: doc.URI, Range: definitionRange(lines, from)})
+			local := symbolTarget{name: load.To[i].Name, scope: names.file}
+			refs = append(refs, findReferencesWithLines(names, local, doc.URI, includeDeclaration, lines)...)
+		}
+	}
+	slices.SortFunc(refs, func(a, b protocol.Location) int { return comparePositions(a.Range.Start, b.Range.Start) })
+	// Without an alias, the loaded name is also the declaration of the local one.
+	return slices.Compact(refs), nil
+}
+
+func comparePositions(a, b protocol.Position) int {
+	if a.Line != b.Line {
+		return int(a.Line) - int(b.Line)
+	}
+	return int(a.Character) - int(b.Character)
+}

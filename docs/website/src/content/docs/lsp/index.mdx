@@ -217,7 +217,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | `textDocument/documentLink` | Links on `load()` strings that resolve |
 | `textDocument/semanticTokens/full`, `textDocument/semanticTokens/range` | Full |
 | `textDocument/inlayHint` | Type hints for variables and parameters |
-| `textDocument/references` | Same-file references to the binding under the cursor |
+| `textDocument/references` | References to the binding under the cursor, also in workspace files that load it (see [Rename and references](#rename-and-references)) |
 | `textDocument/prepareRename`, `textDocument/rename` | Same-file rename of a binding (see [Rename and references](#rename-and-references)) |
 | `textDocument/signatureHelp` | Parameter hints for builtins, local functions and [directly loaded functions](#loaded-functions). Default values are shown as in hover, cut at 80 Unicode characters. The active parameter follows keyword arguments, `*args`, `**kwargs`, a bare `*` and the `/` of a dialect file; when none applies it is sent as `null` to clients that announce `noActiveParameterSupport`, and otherwise as an index past the last parameter. A name that the file binds in another way (parameter, local, loop target, assignment), or binds twice in one scope, shows nothing. A method call shows a signature only for the rules of `native` or a bundled module method that has parameter data. Bazel-internal attributes (`$`, `:`) are not listed |
 | `textDocument/codeAction` | Quick fixes for lint findings with available replacements |
@@ -820,6 +820,30 @@ r = f(a = x)
 - A local that shadows a builtin, such as a parameter named `len`, can be
   renamed. Builtins and names that this file never defines cannot.
 
+### References in other files
+
+For a function or variable that other files can `load()`, find-references
+searches the workspace. In the example above, ask for references to `helper`.
+The answer has its uses in `//lib:defs.bzl` and in every file that loads it
+from there, whether you start at the definition or at a use.
+
+- The name inside `load()` is a reference, so a file that loads `helper` and
+  never calls it is listed.
+- Uses of an alias count: with `load("//lib:defs.bzl", h = "helper")`, calls to
+  `h` are references to `helper`.
+- A function named `helper` in another file is a different symbol.
+- A new name for the same function is a new symbol. After `make = helper`, the
+  references to `helper` have that line and not the calls to `make`.
+
+The search reads saved files and unsaved buffers, and skips:
+
+- files that do not parse. The server log names them.
+- loads that skyls cannot resolve to a file, such as those of an external
+  repository without a known mapping.
+- keyword labels in other files. References to a parameter cover its own file.
+
+### When rename refuses
+
 Rename refuses, with a message, when it cannot prove the edit is safe:
 
 - The new name would capture or merge with another variable.
@@ -978,7 +1002,7 @@ functions is fine.
 skyls does not do the following:
 
 1. **Custom dialect configuration**: skyls does not read workspace `.starlark/config.json` files (see [Custom Dialects](/sky/lsp/custom-dialects/)). It reads the [dialect files](/sky/reference/dialect-files/) that `sky.toml` names.
-2. **Cross-file rename and references**: Rename and references cover only the current file
+2. **Cross-file rename**: Rename edits only the current file. [References](#references-in-other-files) cover the workspace
 
 ## Troubleshooting
 
