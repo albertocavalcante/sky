@@ -22,6 +22,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- In VS Code, pressing Enter after a block header with a trailing comment,
+  such as `def welcome(name):  # helper`, indents the next line. A comment
+  that ends in a colon no longer does.
 - VS Code preserves test outcomes when selected coverage misses a threshold,
   and labels the threshold diagnostic with its selection scope.
 - VS Code’s **Run Test** and **Debug Test** commands reject non-test
