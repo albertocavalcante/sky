@@ -1,7 +1,7 @@
 name: Format Engine Compare
 
-# Regression guards for the formatter.CST migration. Two checks run on every
-# PR and on pushes to main:
+# Regression guards for the formatter.CST migration. Two checks run on
+# formatter-related PRs and pushes to main:
 #
 #   1. `just compare-corpus` runs the buildtools vs cst engine compare on
 #      sky's own Bazel files. It exits non-zero on any divergence or error
@@ -20,14 +20,26 @@ on:
   push:
     branches:
       - main
+    paths: &format_compare_paths
+      - "cmd/skyfmt/**"
+      - "internal/cmd/skyfmt/**"
+      - "internal/starlark/formatter/**"
+      - "internal/starlark/formatstyle/**"
+      - "internal/starlark/printer/**"
+      - "tools/formatdiff/**"
+      - "go.mod"
+      - "go.sum"
+      - "justfile"
+      - ".github/actions/**"
+      - ".github/workflows/format-compare.yml"
   pull_request:
     branches:
       - main
+    paths: *format_compare_paths
   workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write   # OIDC federation for octo-sts (sibling checkouts)
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

@@ -22,6 +22,8 @@
 #   --budget FILE   Budget file (default: .binary-size.json at the repo root).
 #   --summary FILE  Append a Markdown table to FILE (check mode; defaults to
 #                   $GITHUB_STEP_SUMMARY when that is set).
+#   --keep-dir DIR  Keep the built binaries in DIR instead of deleting them
+#                   after measurement.
 #
 # Environment:
 #   SKY_SIZE_PERCENT      Growth threshold in percent (default: 5).
@@ -39,6 +41,7 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 mode=measure
 json_out=""
+keep_dir=""
 budget="$root/.binary-size.json"
 summary="${GITHUB_STEP_SUMMARY:-}"
 percent="${SKY_SIZE_PERCENT:-5}"
@@ -74,6 +77,10 @@ while [ $# -gt 0 ]; do
       ;;
     --summary)
       summary=${2:?--summary needs a file}
+      shift 2
+      ;;
+    --keep-dir)
+      keep_dir=${2:?--keep-dir needs a directory}
       shift 2
       ;;
     -h | --help)
@@ -126,6 +133,9 @@ sizes="$work/sizes.json"
 modules="$work/modules.json"
 echo '{}' >"$sizes"
 echo '{}' >"$modules"
+if [ -n "$keep_dir" ]; then
+  mkdir -p "$keep_dir"
+fi
 for target in "${targets[@]}"; do
   IFS=: read -r name pkg tags <<<"$target"
   echo "building $name ($go_version linux/amd64)..." >&2
@@ -142,7 +152,11 @@ for target in "${targets[@]}"; do
       $2 == "=>" { path = path " => " $3 }
       END { if (path) print path }' |
     jq -R . | jq -s 'sort' >"$work/linked.json"
-  rm -f "$work/$name"
+  if [ -n "$keep_dir" ]; then
+    mv "$work/$name" "$keep_dir/$name"
+  else
+    rm -f "$work/$name"
+  fi
   jq -S --arg n "$name" --argjson b "$bytes" '.[$n] = $b' "$sizes" >"$sizes.tmp"
   mv "$sizes.tmp" "$sizes"
   jq -S --arg n "$name" --slurpfile m "$work/linked.json" '.[$n] = $m[0]' "$modules" >"$modules.tmp"
