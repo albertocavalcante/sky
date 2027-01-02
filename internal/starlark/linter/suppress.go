@@ -2,7 +2,6 @@ package linter
 
 import (
 	"bytes"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -11,9 +10,35 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/lexical"
 )
 
-// ruleListPrefix matches a leading comma-separated rule list such as
-// "a, b ,c" (but not trailing prose after it).
-var ruleListPrefix = regexp.MustCompile(`^[^\s,]*(?:\s*,\s*[^\s,]*)*`)
+func isRuleSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f'
+}
+
+// ruleListPrefix returns the leading comma-separated rule list in s such as
+// "a, b ,c", stopping before trailing prose that is not joined by a comma.
+func ruleListPrefix(s string) string {
+	i := 0
+	for i < len(s) && !isRuleSpace(s[i]) && s[i] != ',' {
+		i++
+	}
+	for {
+		end := i
+		j := i
+		for j < len(s) && isRuleSpace(s[j]) {
+			j++
+		}
+		if j >= len(s) || s[j] != ',' {
+			return s[:end]
+		}
+		i = j + 1
+		for i < len(s) && isRuleSpace(s[i]) {
+			i++
+		}
+		for i < len(s) && !isRuleSpace(s[i]) && s[i] != ',' {
+			i++
+		}
+	}
+}
 
 // SuppressionType represents the type of suppression comment.
 type SuppressionType int
@@ -385,7 +410,7 @@ func parseDirectiveRules(raw string) (rules []string, ok bool) {
 	if raw == "" {
 		return []string{}, true
 	}
-	rules = parseRuleList(ruleListPrefix.FindString(raw))
+	rules = parseRuleList(ruleListPrefix(raw))
 	if rules == nil {
 		return nil, false
 	}

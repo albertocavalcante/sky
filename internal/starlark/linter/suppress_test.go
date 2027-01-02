@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -672,5 +673,81 @@ func TestSuppressionAfterTripleQuotedString(t *testing.T) {
 		if !p.IsSuppressed(Finding{Line: line, Rule: "r"}) {
 			t.Errorf("%q: not suppressed", src)
 		}
+	}
+}
+
+func TestRuleListPrefix(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty", in: "", want: ""},
+		{name: "single rule", in: "rule-a", want: "rule-a"},
+		{name: "stops before trailing prose", in: "rule-a because reasons", want: "rule-a"},
+		{name: "compact comma list", in: "a,b,c", want: "a,b,c"},
+		{name: "spaces around commas", in: "a, b ,c trailing prose", want: "a, b ,c"},
+		{name: "tabs and formfeed around commas", in: "a\t,\tb\f,\rc end", want: "a\t,\tb\f,\rc"},
+		{name: "trailing spaces after last rule not included", in: "a, b   ", want: "a, b"},
+		{name: "trailing comma with spaces", in: "a,   ", want: "a,   "},
+		{name: "comma joins following word", in: "a,   reason", want: "a,   reason"},
+		{name: "space without comma stops before later comma", in: "a b, c", want: "a"},
+		{name: "leading comma", in: ",rule-a trailing", want: ",rule-a"},
+		{name: "only commas", in: ",,", want: ",,"},
+		{name: "consecutive commas with spaces", in: "a,  , b", want: "a,  , b"},
+		{name: "leading spaces before comma", in: "   ,a", want: "   ,a"},
+		{name: "leading spaces without comma", in: "   abc", want: ""},
+		{name: "punctuation in rule names", in: "foo/bar:baz,qux_1.2 trailing", want: "foo/bar:baz,qux_1.2"},
+		{name: "unicode rule names", in: "regra-α, regra-β motivo", want: "regra-α, regra-β"},
+		{name: "non-re2 spaces stay inside token", in: "a\u00a0b, c\vd end", want: "a\u00a0b, c\vd"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ruleListPrefix(tc.in); got != tc.want {
+				t.Errorf("ruleListPrefix(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseDirectiveRules(t *testing.T) {
+	tests := []struct {
+		name   string
+		raw    string
+		want   []string
+		wantOK bool
+	}{
+		{name: "empty", raw: "", want: []string{}, wantOK: true},
+		{name: "whitespace only", raw: "  \t\r ", want: []string{}, wantOK: true},
+		{name: "all", raw: "all", want: []string{}, wantOK: true},
+		{name: "all in list with prose", raw: "rule-a, all because", want: []string{}, wantOK: true},
+		{name: "uppercase ALL is case sensitive", raw: "ALL", want: []string{"ALL"}, wantOK: true},
+		{name: "all prefix not all", raw: "allx, rule-b", want: []string{"allx", "rule-b"}, wantOK: true},
+		{name: "single comma malformed", raw: ",", want: nil, wantOK: false},
+		{name: "double comma malformed", raw: ",,", want: nil, wantOK: false},
+		{name: "commas and spaces malformed", raw: " , , ", want: nil, wantOK: false},
+		{name: "leading comma with valid rule", raw: ",rule-a", want: []string{"rule-a"}, wantOK: true},
+		{name: "trailing comma with valid rule", raw: "rule-a,", want: []string{"rule-a"}, wantOK: true},
+		{name: "empty middle element skipped", raw: "a , , b trailing", want: []string{"a", "b"}, wantOK: true},
+		{name: "adjacent text stops rule list", raw: "rule-a rule-b, rule-c", want: []string{"rule-a"}, wantOK: true},
+		{name: "tabs and crlf trimmed", raw: " rule-a,\trule-b\r\n", want: []string{"rule-a", "rule-b"}, wantOK: true},
+		{name: "unicode rules with explanation", raw: "regra-α, regra-β motivo", want: []string{"regra-α", "regra-β"}, wantOK: true},
+		{name: "case preserved", raw: "RuleOne, ruleTwo", want: []string{"RuleOne", "ruleTwo"}, wantOK: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := parseDirectiveRules(tc.raw)
+			if ok != tc.wantOK {
+				t.Fatalf("parseDirectiveRules(%q) ok = %v, want %v (rules=%v)", tc.raw, ok, tc.wantOK, got)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("parseDirectiveRules(%q) = %#v, want %#v", tc.raw, got, tc.want)
+			}
+			if tc.wantOK && got == nil {
+				t.Errorf("parseDirectiveRules(%q) returned nil slice with ok=true", tc.raw)
+			}
+		})
 	}
 }

@@ -53,6 +53,7 @@ go_test(
         "fix_apply_test.go",
         "fix_test.go",
         "fix_write_unix_test.go",
+        "keep_test.go",
         "parallel_test.go",
         "registry_test.go",
         "registry_topo_test.go",

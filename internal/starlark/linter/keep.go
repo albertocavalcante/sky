@@ -2,7 +2,6 @@ package linter
 
 import (
 	"bytes"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -167,11 +166,27 @@ func applyChecked(path string, content []byte, accepted []*Replacement, old outl
 	return result, fixed.loads >= loads
 }
 
-var loadLine = regexp.MustCompile(`(?m)^load[ \t]*\(`)
-
 // loadLines counts the lines of text that start a load statement.
 func loadLines(text string) int {
-	return len(loadLine.FindAllStringIndex(text, -1))
+	count := 0
+	for line := range strings.SplitSeq(text, "\n") {
+		if hasLoadLinePrefix(line) {
+			count++
+		}
+	}
+	return count
+}
+
+func hasLoadLinePrefix(line string) bool {
+	rest, ok := strings.CutPrefix(line, "load")
+	if !ok {
+		return false
+	}
+	i := 0
+	for i < len(rest) && (rest[i] == ' ' || rest[i] == '\t') {
+		i++
+	}
+	return i < len(rest) && rest[i] == '('
 }
 
 // fixAlone returns the outline after one fix, and whether the fix keeps the
