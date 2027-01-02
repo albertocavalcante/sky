@@ -65,6 +65,7 @@ go_test(
         "//internal/starlark/dialects/dialectnames",
         "//internal/starlark/dialects/predeclared",
         "//internal/starlark/filekind",
+        "@com_github_google_go_cmp//cmp",
         "@net_starlark_go//starlark",
         "@net_starlark_go//syntax",
     ],
