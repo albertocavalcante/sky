@@ -1,0 +1,22 @@
+# Loads: order, merging, a late load, unused symbols and the marker that keeps one.
+load(":local.bzl", "local_rule")
+load("@toolchains//:defs.bzl", "toolchain")
+load("//tools:b.bzl", "zeta", "alpha", unused_alias = "beta")
+load("//tools:a.bzl", renamed = "original")
+load("//tools:b.bzl", "gamma")
+load("//tools:never.bzl", "never")
+load(
+    "//tools:kept.bzl",
+    "kept",  # @unused
+)
+
+local_rule(name = "l")
+toolchain(name = "t")
+zeta(name = "z")
+alpha(name = "a")
+gamma(name = "g")
+renamed(name = "r")
+
+load("//tools:late.bzl", "late")
+
+late(name = "late")

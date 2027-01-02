@@ -1,0 +1,14 @@
+load("//tools:defs.bzl", "my_rule")
+
+my_rule(
+    name = "canonical",
+    srcs = [
+        "a.rs",
+        "b.rs",
+    ],
+    visibility = ["PUBLIC"],
+    deps = [
+        ":local",
+        "//a:a",
+    ],
+)

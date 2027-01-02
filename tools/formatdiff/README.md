@@ -13,7 +13,8 @@ It requires `zstd`; `just formatdiff-clean` removes downloaded and built files.
 under MIT or Apache-2.0. The oracle is invoked with this config and the path
 `BUCK`; skyfmt receives a temporary file named `BUCK` to select its Buck2
 profile. Each oracle has its own allowlist and rejects entries naming another
-oracle. No Buck2 differences have been approved yet.
+oracle. An entry of `buck-allowlist.json` is a known difference, not an accepted
+one: `BUCK` files should match `starlark_fmt`.
 
 The plain `.star` and `.sky` fixtures are checked for idempotence and parse
 equivalence by the formatter property tests; they are not passed to either

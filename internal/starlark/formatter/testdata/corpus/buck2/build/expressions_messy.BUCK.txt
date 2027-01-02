@@ -1,0 +1,29 @@
+# Expressions: globs, string methods, comprehensions, conditionals and select.
+thing(
+    name = "glob",
+    srcs = glob(["src/**", "*"], exclude = ["out/**"]) + [":generated"],
+    cmd = "run {out} {flag}".format(
+        out = "$OUT",
+        flag = "-x",
+    ),
+)
+
+[thing(name = "t_" + x, srcs = [x + ".c"]) for x in ["a", "b"] if x != "c"]
+
+X = 1 if   True else 2
+Y = (1+2)*3
+Z = not  X
+W = A[1:2]
+V = -1
+
+thing(
+    name = "only_select",
+    deps = select({"DEFAULT": [], "//c:x": ["//y:y"]}),
+)
+
+thing(
+    name = "one_list",
+    visibility = [
+        "PUBLIC",
+    ],
+)

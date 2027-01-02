@@ -1,0 +1,19 @@
+# Width: what fits in 160 columns stays on one line, unless it has a last comma.
+short(name = "s",
+    srcs = ["a"])
+
+short(name = "s", srcs = ["a"],)
+
+long(name = "over_the_limit", srcs = ["aaaaaaaaaaaaaaaaaaaaaaaa.cpp", "bbbbbbbbbbbbbbbbbbbbbbbb.cpp", "cccccccccccccccccccccccc.cpp", "dddddddddddddddddddddddd.cpp"], x = 1)
+
+long(name = "list_is_too_long", srcs = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaa.cpp", "bbbbbbbbbbbbbbbbbbbbbbbbbbbb.cpp", "cccccccccccccccccccccccccccc.cpp", "dddddddddddddddddddddddddddd.cpp", "eeeeeeeeeee.cpp"])
+
+VALUE = some_function("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ccccccccccccccccccccccccccccccccccccccccc")
+
+SUM = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] + ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"] + ["ccccccccccccccccccccccccccccccccccccccccc"]
+
+EMPTY = [
+]
+
+empty_call(
+)

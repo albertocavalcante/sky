@@ -30,5 +30,141 @@
     "reason": "CST keeps the order of the arguments and lists and puts a blank line between the load and the rule; starlark_fmt sorts them.",
     "issue": "#578",
     "output_sha256": "1596170b5f0b5606a97d1efafb17d3b7c67987de4e371dfaed9131fe2667bd3e"
+  },
+  {
+    "file": "buck2/build/arguments_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools keeps the order of arguments; starlark_fmt puts name first and sorts the rest.",
+    "issue": "#578",
+    "output_sha256": "5ae10637313a08f2295f78c05903eaa8159604791efde3715dfa04a5b1d565ec"
+  },
+  {
+    "file": "buck2/build/arguments_messy.BUCK.txt",
+    "engine": "cst",
+    "oracle": "starlark_fmt",
+    "reason": "CST keeps the order of arguments; starlark_fmt puts name first and sorts the rest.",
+    "issue": "#578",
+    "output_sha256": "be093b479bddaaf1fc667ea2b8f4e5c86e4fa1f0bec0c43665ece4b7c8127be1"
+  },
+  {
+    "file": "buck2/build/blank_lines_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools adds blank lines between statements; starlark_fmt keeps the author's, up to one.",
+    "issue": "#578",
+    "output_sha256": "a046a8fd89700de961c9accb97f94240bda8aa4db690aca4802a4233ac0837a4"
+  },
+  {
+    "file": "buck2/build/blank_lines_messy.BUCK.txt",
+    "engine": "cst",
+    "oracle": "starlark_fmt",
+    "reason": "CST adds blank lines around loads and calls; starlark_fmt keeps the author's, up to one.",
+    "issue": "#578",
+    "output_sha256": "c27283c51d4d66f039af6210adc894a2ed7d4dab8e5e21d9fe494790a180c8a6"
+  },
+  {
+    "file": "buck2/build/dicts_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools keeps the order of dict keys; starlark_fmt sorts them.",
+    "issue": "#578",
+    "output_sha256": "df0bfab0a8604c957075097e9913725e8902dfd0a97322665796c89804b1da77"
+  },
+  {
+    "file": "buck2/build/dicts_messy.BUCK.txt",
+    "engine": "cst",
+    "oracle": "starlark_fmt",
+    "reason": "CST keeps the order of dict keys; starlark_fmt sorts them.",
+    "issue": "#578",
+    "output_sha256": "43c5de493106fb554348861c2bb64d8808b2cf2c676a7b0a0426c9cb4669246e"
+  },
+  {
+    "file": "buck2/build/directives_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools formats the code between # fmt: off and # fmt: on, and keeps the order of lists; starlark_fmt leaves that code alone and obeys sort-by.",
+    "issue": "#578",
+    "output_sha256": "8be19e86ae3ace2bbec5e74ab02ffaa948b8d65578608e83da952052a326f652"
+  },
+  {
+    "file": "buck2/build/directives_messy.BUCK.txt",
+    "engine": "cst",
+    "oracle": "starlark_fmt",
+    "reason": "CST formats the code between # fmt: off and # fmt: on, and keeps the order of lists; starlark_fmt leaves that code alone and obeys sort-by.",
+    "issue": "#578",
+    "output_sha256": "62e7f222ceddf605c4e405d5e57fbf4f4a431e790585e96deee6459b3a25f96b"
+  },
+  {
+    "file": "buck2/build/expressions_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools splits calls and lists that fit on a line; starlark_fmt keeps them on one line and sorts the keys of a select.",
+    "issue": "#578",
+    "output_sha256": "5cf314a26cdf940291bf704b6f1a59d8d80a4de6003e6b0fef8710d4c72f6497"
+  },
+  {
+    "file": "buck2/build/expressions_messy.BUCK.txt",
+    "engine": "cst",
+    "oracle": "starlark_fmt",
+    "reason": "CST keeps the order of the keys of a select; starlark_fmt sorts them.",
+    "issue": "#578",
+    "output_sha256": "db9886c44eb898ed37f44eee38b3e958750a319946b0a74d6139050edd583c5a"
+  },
+  {
+    "file": "buck2/build/lists_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools keeps the order of lists and keys, and repeated entries; starlark_fmt sorts them and drops the repeated ones.",
+    "issue": "#578",
+    "output_sha256": "c9906b1eb8471c788ea528f05d569aa6d8d0a52708a6a6bd395539866d94f3dc"
+  },
+  {
+    "file": "buck2/build/lists_messy.BUCK.txt",
+    "engine": "cst",
+    "oracle": "starlark_fmt",
+    "reason": "CST keeps the order of lists and keys, and repeated entries; starlark_fmt sorts them and drops the repeated ones.",
+    "issue": "#578",
+    "output_sha256": "e110cfc8ea736521a1c919b8bb9765de7a5395cbe56ddeb322f8abd6bd5e97b2"
+  },
+  {
+    "file": "buck2/build/loads_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools keeps unused loads and puts a blank line between calls; starlark_fmt removes those loads and keeps the calls together.",
+    "issue": "#578",
+    "output_sha256": "f3b3247edd744a41a4b196bbe54b8a8dde416f97b4f98fa9cb6364d41c8f7c4d"
+  },
+  {
+    "file": "buck2/build/loads_messy.BUCK.txt",
+    "engine": "cst",
+    "oracle": "starlark_fmt",
+    "reason": "CST keeps unused loads, leaves a late load in place and keeps two loads of one file apart; starlark_fmt removes, moves and merges them.",
+    "issue": "#578",
+    "output_sha256": "96d64eee6b69b1a1c5926ff52fddb621bd4f5acec2613ee81ab13cdbfb297c77"
+  },
+  {
+    "file": "buck2/build/strings_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools puts a blank line between assignments; starlark_fmt keeps them together.",
+    "issue": "#578",
+    "output_sha256": "cbd38ddd354dcaf64fb6e09e8a3c82934ae6e372a62be061b3a132f0df5fa957"
+  },
+  {
+    "file": "buck2/build/width_messy.BUCK.txt",
+    "engine": "buildtools",
+    "oracle": "starlark_fmt",
+    "reason": "Buildtools splits every call with a named argument; starlark_fmt joins and splits at 160 columns.",
+    "issue": "#578",
+    "output_sha256": "36fec9d7006c995187eba4d81fa0aaba07362a6b11b190a4b4960e6a14df24cb"
+  },
+  {
+    "file": "buck2/build/width_messy.BUCK.txt",
+    "engine": "cst",
+    "oracle": "starlark_fmt",
+    "reason": "CST has no line width and keeps long calls on one line; starlark_fmt splits at 160 columns.",
+    "issue": "#578",
+    "output_sha256": "8c3a2dfd890448f2cf2893cc0abffe7930fb4562f7b8b7d26f4cddb4ada4c3e0"
   }
 ]

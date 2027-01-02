@@ -1,0 +1,57 @@
+# Lists: which are sorted, the order of labels, and repeated entries.
+cxx_library(
+    name = "labels",
+    srcs = ["z.cpp", "B.cpp", "a10.cpp", "a2.cpp", "a.cpp"],
+    compiler_flags = ["-z", "-a"],
+    deps = [
+        "@cell//x:x",
+        ":local",
+        "cell//y:y",
+        "//b:b",
+        "//a:z",
+        "//a",
+        "//a:a",
+        "//b:b",
+    ],
+)
+
+genrule(
+    name = "not_sorted",
+    srcs = ["z", "a"],
+)
+
+cxx_library(
+    name = "sum",
+    deps = ["//z:z", "//a:a"] + select({
+        "DEFAULT": ["//d:d", "//c:c"],
+        "//config:x": ["//f:f", "//e:e"],
+    }) + extra,
+)
+
+cxx_library(
+    name = "comments",
+    deps = [
+        # group one
+        "//z:z",
+        "//y:y",  # why y
+
+        # group two
+        "//b:b",
+        "//a:a",
+    ],
+)
+
+cxx_library(
+    name = "asked",
+    # do not sort
+    deps = ["//z:z", "//a:a"],
+)
+
+# keep sorted
+NAMES = [
+    "c",
+    "a",
+    "b",
+]
+
+OTHER = ["c", "a", "b"]

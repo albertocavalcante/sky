@@ -1,0 +1,18 @@
+# Directives: a region that is left alone, and a list with its own sort key.
+# fmt: off
+table(
+  z = 1,   a = [3,1],
+)
+# fmt: on
+
+thing(name="after",srcs=["b","a"])
+
+some_rule(
+    name = "keyed",
+    # starlark-fmt: sort-by = {"first_of": ["string", {"tuple_item": 0}]}
+    items = [
+        ("z", True),
+        "m",
+        ("a", False),
+    ],
+)

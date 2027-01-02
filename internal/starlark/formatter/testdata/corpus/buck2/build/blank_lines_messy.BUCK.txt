@@ -1,0 +1,20 @@
+"""About this file."""
+load("//a:a.bzl", "a")
+a(name = "one")
+a(name = "two")
+
+
+
+a(name = "three")
+X = 1
+Y = 2
+# A comment before a call.
+a(name = "four")
+
+# A comment on its own.
+
+a(
+    name = "five",
+
+    deps = [],
+)

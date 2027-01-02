@@ -1,0 +1,16 @@
+# Strings: quotes, escapes, joining and long text.
+A = 'single'
+B = 'has "double" inside'
+C = 'it\'s'
+D = "it's"
+E = r'raw\d'
+F = '''triple'''
+G = "one" + "two"
+thing(
+    name = 'n',
+    cmd = '$(exe :tool) --in "$SRCS"',
+    text = """
+  keep   this
+text
+""",
+)
