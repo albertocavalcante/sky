@@ -149,7 +149,7 @@ func openRegularFile(path string) (*os.File, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("path %q is not a regular file", path)
 	}
-	f, err := os.Open(path)
+	f, err := openReadOnlyNonBlock(path)
 	if err != nil {
 		return nil, err
 	}
@@ -518,9 +518,15 @@ func (s *Store) installFromURL(ctx context.Context, name, url, expectedSHA, vers
 		if err != nil {
 			return Plugin{}, fmt.Errorf("open plugin: %w", err)
 		}
-		defer func() { _ = src.Close() }()
-		if err := copyLimited(writer, contextReader{ctx, src}, limit); err != nil {
-			return Plugin{}, fmt.Errorf("copy plugin: %w", err)
+		copyErr := copyLimited(writer, contextReader{ctx, src}, limit)
+		// Close src before commitInstall so reinstalling from the live
+		// destination path succeeds on Windows.
+		closeErr := src.Close()
+		if copyErr != nil {
+			return Plugin{}, fmt.Errorf("copy plugin: %w", copyErr)
+		}
+		if closeErr != nil {
+			return Plugin{}, fmt.Errorf("close plugin: %w", closeErr)
 		}
 	}
 
