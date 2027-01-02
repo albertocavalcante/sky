@@ -558,7 +558,7 @@ func scopeOfUse(names *fileNames, rest string, start int) *completionScope {
 func missingClosers(content string) string {
 	var closers []byte // outermost first
 	for i := 0; i < len(content); {
-		if next, _, trivia := skipCompletionTrivia(content, i, len(content)); trivia {
+		if next, _, trivia := skipStringOrComment(content, i, len(content)); trivia {
 			i = next
 			continue
 		}

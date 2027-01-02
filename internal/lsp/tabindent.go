@@ -195,6 +195,7 @@ func parseableSource(src []byte) []byte {
 // part in indentation.
 func indentLines(src []byte) []indentLine {
 	var lines []indentLine
+	text := string(src)
 	n := len(src)
 	depth, lineNo := 0, 0
 	atStart := true
@@ -241,9 +242,9 @@ func indentLines(src []byte) []indentLine {
 				i++
 			}
 		case '"', '\'':
-			var newlines int
-			i, newlines = skipString(src, i)
-			lineNo += newlines
+			end, _, _ := skipStringOrComment(text, i, n)
+			lineNo += strings.Count(text[i:end], "\n")
+			i = end
 		case '(', '[', '{':
 			depth++
 			i++
@@ -257,44 +258,4 @@ func indentLines(src []byte) []indentLine {
 		}
 	}
 	return lines
-}
-
-// skipString returns the offset just past the string literal that opens at
-// src[i] and the number of line breaks inside it. An unterminated
-// single-quoted string ends at the line break; it is not consumed.
-func skipString(src []byte, i int) (end, newlines int) {
-	q := src[i]
-	triple := i+2 < len(src) && src[i+1] == q && src[i+2] == q
-	if triple {
-		i += 3
-	} else {
-		i++
-	}
-	for i < len(src) {
-		switch c := src[i]; {
-		case c == '\\' && i+1 < len(src):
-			if src[i+1] == '\r' && i+2 < len(src) && src[i+2] == '\n' {
-				newlines++
-				i += 3
-				continue
-			}
-			if src[i+1] == '\n' {
-				newlines++
-			}
-			i += 2
-		case c == '\n':
-			if !triple {
-				return i, newlines
-			}
-			newlines++
-			i++
-		case c == q && !triple:
-			return i + 1, newlines
-		case c == q && i+2 < len(src) && src[i+1] == q && src[i+2] == q:
-			return i + 3, newlines
-		default:
-			i++
-		}
-	}
-	return len(src), newlines
 }

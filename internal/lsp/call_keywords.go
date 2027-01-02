@@ -117,7 +117,7 @@ func laterKeywords(text string, start int) ([]string, bool) {
 	var stack []byte
 	lambda := false
 	for i := start; i < len(text); {
-		if next, _, trivia := skipCompletionTrivia(text, i, len(text)); trivia {
+		if next, _, trivia := skipStringOrComment(text, i, len(text)); trivia {
 			i = next
 			continue
 		}
