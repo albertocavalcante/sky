@@ -1,11 +1,31 @@
 package ci
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+type errWriter struct{ err error }
+
+func (w errWriter) Write([]byte) (int, error) {
+	return 0, w.err
+}
+
+func TestGitHubWriteErrorsPropagate(t *testing.T) {
+	wantErr := errors.New("disk full")
+	h := &GitHubHandler{Config: Config{Coverage: 85.0}}
+	r := &TestResults{Passed: 1, Total: 1}
+
+	if err := h.writeSummaryTo(errWriter{err: wantErr}, r); !errors.Is(err, wantErr) {
+		t.Errorf("writeSummaryTo error = %v, want %v", err, wantErr)
+	}
+	if err := h.writeOutputsTo(errWriter{err: wantErr}, r); !errors.Is(err, wantErr) {
+		t.Errorf("writeOutputsTo error = %v, want %v", err, wantErr)
+	}
+}
 
 func TestSummaryFenceSurvivesBackticksInFailureMessage(t *testing.T) {
 	summary := filepath.Join(t.TempDir(), "summary.md")
