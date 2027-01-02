@@ -616,6 +616,13 @@ the configuration above, a caller in `app` opens `vendor/sub/BUCK`. A caller
 in the root cell opens `tools/sub/BUCK`. Both `lib//sub:thing` and
 `@lib//sub:thing` work. A file named `thing` does not take precedence.
 
+Without a cell, `"//sub:thing"` is in the cell of the current file. `":thing"`
+is in the current package, and works only in a build file.
+
+In a `.bzl` file, Sky assumes the cell of that file for `"//sub:thing"`. Buck2
+does so for attribute defaults. A label that a macro passes to a rule is in the
+cell of the `BUCK` file that calls the macro, so the jump can open another target.
+
 Sky looks for a single top-level call such as `emit(name = "thing")`,
 including unsaved edits. If no literal name matches, Sky opens the start
 of the package file. A macro may create the target at build time. This
@@ -631,7 +638,7 @@ name = TARGETS,BUCK
 
 Sky uses the first available name, defaulting to `BUCK` when the setting
 is absent. The same local configuration limits apply to the destination
-cell. Use explicit cell names, a colon and a target name. Sky supports
+cell. Labels need a colon and a target name. Sky supports
 letters A–Z and a–z, digits, dots, underscores and hyphens in each
 component. A list with an unsupported filename or more than 32 entries
 disables target navigation for that cell. Sky skips paths through symlinks,

@@ -161,3 +161,85 @@ func TestTargetDefinitionFileOrder(t *testing.T) {
 	openDoc(s, strings.Replace(pathToURI(target), "file://", "file://localhost", 1), call)
 	checkTarget(t, s, p, "", protocol.Position{}, protocol.Position{})
 }
+
+func TestTargetDefinitionWithoutCell(t *testing.T) {
+	s, root := mappedProject(t)
+	writeFiles(t, root, map[string]string{
+		"BUCK":               "\nemit(name = \"thing\")\n",
+		"sub/BUCK":           "\nemit(name = \"thing\")\n",
+		"tools/BUCK":         "\nemit(name = \"thing\")\n",
+		"tools/sub/BUCK":     "\nemit(name = \"thing\")\n",
+		"vendor/.buckconfig": "[buildfile]\nname = TARGETS,BUCK\n",
+		"vendor/sub/TARGETS": "\nemit(name = \"thing\")\n",
+		"vendor/deep/BUCK":   "",
+		"app/.buckconfig":    "[buildfile]\nname = TARGETS\n",
+		"app/sub/TARGETS":    "\nemit(name = \"thing\")\n",
+	})
+	for _, tc := range []struct{ file, label, dest string }{
+		{"case/BUCK", "//sub:thing", "sub/BUCK"},
+		{"case/BUCK", "//:thing", "BUCK"},
+		{"tools/sub/BUCK", "//sub:thing", "tools/sub/BUCK"},
+		{"tools/sub/BUCK", "//:thing", "tools/BUCK"},
+		{"tools/sub/defs.bzl", "//sub:thing", "tools/sub/BUCK"},
+		{"vendor/deep/BUCK", "//sub:thing", "vendor/sub/TARGETS"},
+		{"BUCK", ":thing", "BUCK"},
+		{"sub/BUCK", ":thing", "sub/BUCK"},
+		{"tools/BUCK", ":thing", "tools/BUCK"},
+		{"tools/sub/BUCK", ":thing", "tools/sub/BUCK"},
+		{"vendor/sub/BUCK", ":thing", "vendor/sub/TARGETS"},
+		// The package of an extension is that of its caller, which is not known.
+		{"tools/sub/defs.bzl", ":thing", ""},
+		// Not a build file in this cell.
+		{"app/sub/BUCK", ":thing", ""},
+		// The root cell does not own the folder of another cell.
+		{"case/BUCK", "//tools/sub:thing", ""},
+		{"case/BUCK", "//sub/../sub:thing", ""},
+		{"case/BUCK", "///sub:thing", ""},
+		{"case/BUCK", "//sub", ""},
+		{"case/BUCK", "thing", ""},
+		{"sub/BUCK", "::thing", ""},
+		{"sub/BUCK", ":", ""},
+		{"sub/BUCK", ":thing[abc]", ""},
+	} {
+		t.Run(tc.file+" "+tc.label, func(t *testing.T) {
+			// Keep the declaration on its line in case the caller is the destination.
+			src := "x = \"" + tc.label + "\"          \nemit(name = \"thing\")\n"
+			p := targetRequest(t, s, filepath.Join(root, tc.file), src)
+			// On the first character of the label.
+			p.Position.Character = 5
+			if tc.dest == "" {
+				checkTarget(t, s, p, "", protocol.Position{}, protocol.Position{})
+				return
+			}
+			checkTarget(t, s, p, filepath.Join(root, tc.dest), protocol.Position{Line: 1}, protocol.Position{Line: 1, Character: 20})
+		})
+	}
+	// A name that no call has opens the package file, as with an explicit cell.
+	p := targetRequest(t, s, filepath.Join(root, "case/BUCK"), "x = \"//sub:ghost\"\n")
+	p.Position.Character = 5
+	checkTarget(t, s, p, filepath.Join(root, "sub/BUCK"), protocol.Position{}, protocol.Position{})
+}
+
+func TestTargetDefinitionWithoutCellInNestedProject(t *testing.T) {
+	s, root := mappedProject(t)
+	const call = "emit(name = \"thing\")\n"
+	writeFiles(t, root, map[string]string{
+		"nested/.buckroot":    "",
+		"nested/.buckconfig":  "[cells]\nmain = .\nalso = .\nlib = lib\n",
+		"nested/sub/BUCK":     call,
+		"nested/lib/sub/BUCK": call,
+		"sub/BUCK":            call,
+	})
+	for _, tc := range []struct{ file, label, dest string }{
+		{"nested/sub/BUCK", ":thing", "nested/sub/BUCK"},
+		{"nested/BUCK", "//sub:thing", "nested/sub/BUCK"},
+		{"nested/lib/sub/BUCK", ":thing", "nested/lib/sub/BUCK"},
+		{"nested/lib/BUCK", "//sub:thing", "nested/lib/sub/BUCK"},
+	} {
+		t.Run(tc.file+" "+tc.label, func(t *testing.T) {
+			p := targetRequest(t, s, filepath.Join(root, tc.file), call+"x = \""+tc.label+"\"\n")
+			p.Position = protocol.Position{Line: 1, Character: 5}
+			checkTarget(t, s, p, filepath.Join(root, tc.dest), protocol.Position{}, protocol.Position{Character: 20})
+		})
+	}
+}

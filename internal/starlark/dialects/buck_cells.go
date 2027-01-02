@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -76,6 +77,8 @@ const (
 
 type buckCellMap struct {
 	lookup         func(name, dir string) (string, bool)
+	importer       string // directory of the importing cell, relative to the workspace
+	importerName   string // one of the names of that cell
 	importerConfig buckConfig
 }
 
@@ -217,7 +220,36 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) *buckCellM
 		}
 		return cell, true
 	}
-	return &buckCellMap{lookup: lookup, importerConfig: local}
+	var importerName string
+	for name, cell := range cfg.cells {
+		if cell == importer && (importerName == "" || name < importerName) {
+			importerName = name
+		}
+	}
+	return &buckCellMap{lookup: lookup, importer: importer, importerName: importerName, importerConfig: local}
+}
+
+// explicitLabel adds the cell, and the package if that is missing too, to a label
+// in the file from. "//pkg:name" is in the cell of the file. In an extension that
+// is an assumption: Buck2 reads a label that a macro passes to a rule in the cell of
+// the calling build file. ":name" is in the package of a build file, and is not
+// resolved in an extension. Other labels are returned as they are.
+// https://github.com/facebook/buck2/blob/2027-01-01/docs/concepts/build_target.md#cell-relative-build-targets
+func (m *buckCellMap) explicitLabel(workspace, from, label string) string {
+	if strings.HasPrefix(label, "//") {
+		return m.importerName + label
+	}
+	if !strings.HasPrefix(label, ":") || !slices.Contains(m.importerConfig.buildFiles(), filepath.Base(from)) {
+		return label
+	}
+	pkg, err := filepath.Rel(filepath.Join(workspace, m.importer), filepath.Dir(from))
+	if err != nil {
+		return label
+	}
+	if pkg == "." {
+		pkg = ""
+	}
+	return m.importerName + "//" + filepath.ToSlash(pkg) + label
 }
 
 // buckProject selects the outermost .buckconfig at or below the last
@@ -271,7 +303,7 @@ func buckName(s string) bool {
 
 type buckConfig struct{ cells, aliases, external, buildfile map[string]string }
 
-// TargetFiles resolves explicit Buck2 labels, and for Bazel the labels of the
+// TargetFiles resolves Buck2 labels, and for Bazel the labels of the
 // main repository, without evaluating a package.
 // For Buck2 the destination cell chooses the search order, independently of the caller.
 // https://github.com/meta/buck2/blob/1bcce3f0aa0bb54131e76c282b3aed7026f757ac/app/buck2_common/src/buildfiles.rs#L30-L58
@@ -279,7 +311,14 @@ func (provider) TargetFiles(dialect, workspace, from, literal string) ([]string,
 	if strings.EqualFold(dialect, "bazel") {
 		return bazelTargetFiles(workspace, from, literal)
 	}
-	name, pkg, target, ok := buckLabel(literal)
+	if !strings.Contains(literal, "//") && !strings.HasPrefix(literal, ":") {
+		return nil, "", "" // not a label: do not read the configuration
+	}
+	cells := buckCells(dialect, workspace, from, importerAliases)
+	if cells == nil {
+		return nil, "", ""
+	}
+	name, pkg, target, ok := buckLabel(cells.explicitLabel(workspace, from, literal))
 	if !ok || !buckName(target) {
 		return nil, "", ""
 	}
@@ -287,10 +326,6 @@ func (provider) TargetFiles(dialect, workspace, from, literal string) ([]string,
 		if pkg != "" && !buckName(part) {
 			return nil, "", ""
 		}
-	}
-	cells := buckCells(dialect, workspace, from, importerAliases)
-	if cells == nil {
-		return nil, "", ""
 	}
 	cell, _ := cells.lookup(name, pkg)
 	if cell == "" {
