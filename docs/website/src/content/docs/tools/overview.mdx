@@ -53,14 +53,14 @@ Ask whether Bazel, Buck2 or another host can stop with an error because of the c
 | `"cups: " + ["tea"]` | Fails when the line runs | skycheck |
 | A name that is not defined, even in a function that nobody calls | Bazel rejects the file | skycheck |
 | A variable that is never used | Runs | skylint |
-| A file without a docstring | Runs | skylint |
+| A `.bzl` file without a docstring | Runs | skylint |
 
 If you know Python tools, skycheck is closer to ty or mypy, and skylint to Ruff. Unlike
 Ruff, skylint does not report undefined names. Run both: each finds problems that the other
 does not.
 
-When skycheck cannot be sure, it reports a warning, not an error. The first two rows are
-warnings in a `.bzl` file, so do not hide them with `--quiet`. See
+Some code that fails is only a warning in skycheck. The first two rows are warnings in a
+`.bzl` file, so do not hide them with `--quiet`. See
 [Warning severity](/sky/tools/skycheck/#warning-severity).
 
 Some findings do not follow this line yet:
