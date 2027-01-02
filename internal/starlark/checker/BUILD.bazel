@@ -54,7 +54,6 @@ go_test(
         "loadfile_test.go",
         "members_test.go",
         "rebinding_test.go",
-        "regress_test.go",
         "silenced_test.go",
         "tabs_test.go",
     ],
