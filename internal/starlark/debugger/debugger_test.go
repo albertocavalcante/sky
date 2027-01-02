@@ -2091,3 +2091,182 @@ func TestDebugFilesWithAByteOrderMark(t *testing.T) {
 		t.Errorf("exit code %d, output %v", code, output)
 	}
 }
+
+func TestDebugTrustedFixtures(t *testing.T) {
+	root := t.TempDir()
+	writeStarFile(t, root, "sky.toml", "")
+	writeStarFile(t, root, "conftest.star", "def fixture_port(): return 1\ndef fixture_nearest(): return -1\ndef fixture_top(): return 4\n")
+	suite := filepath.Join(root, "suite")
+	if err := os.Mkdir(suite, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeStarFile(t, suite, "helper.star", "BASE = 3\n")
+	conftest := writeStarFile(t, suite, "conftest.star", `load(":helper.star", "BASE")
+__fixture_config__ = {"shared": "file"}
+def fixture_port(): return 2
+def fixture_nearest(): return BASE
+def fixture_shared():
+    print("FILE FIXTURE")
+    return []
+def fixture_single():
+    print("TEST FIXTURE")
+    return []
+`)
+	source := `__test_meta__ = {"test_skip": {"skip": "later"}}
+def fixture_port(): return 9
+def test_a(port = 80, *, nearest, top, shared, single, mock):
+    assert.eq([port, nearest, top], [9, 3, 4])
+    assert.eq(single, [])
+    single.append(1)
+    shared.append(1)
+    wrapped = mock.wrap(len)
+    assert.eq(wrapped([0]), 1)
+    shared.append(wrapped)
+def test_b(shared, single, mock):
+    assert.eq(shared[0], 1)
+    assert.eq(single, [])
+    assert.eq(mock.call_count(shared[1]), 0)
+def test_skip(missing):
+    fail("SKIPPED BODY")
+`
+	prog := writeStarFile(t, suite, "a_test.star", source)
+	ref, err := tester.New(tester.DefaultOptions()).RunFile(prog, []byte(source))
+	if err != nil || ref.HasFailures() {
+		t.Fatalf("skytest: %v %+v", err, ref)
+	}
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "mode": "test", "useTestFixtures": true})
+	pending := c.SetBreakpoints(t, conftest, dap.SourceBreakpoint{Line: 6}).Body.Breakpoints[0]
+	c.ConfigurationDone(t)
+	if bp := daptest.ExpectType[*dap.BreakpointEvent](t, c).Body.Breakpoint; bp.Id != pending.Id || !bp.Verified {
+		t.Fatalf("fixture breakpoint was not verified: %+v", bp)
+	}
+	stopped, _ := c.DrainUntilStopped(t)
+	frame := c.StackTrace(t, stopped.Body.ThreadId).Body.StackFrames[0]
+	if frame.Name != "fixture_shared" || frame.Line != 6 {
+		t.Fatalf("fixture breakpoint: %+v", frame)
+	}
+	c.Continue(t, stopped.Body.ThreadId)
+	exit, events := c.DrainUntilTerminated(t)
+	var output strings.Builder
+	for _, e := range events {
+		output.WriteString(e.Output)
+	}
+	if exit != 0 || strings.Count(output.String(), "FILE FIXTURE") != 1 || strings.Count(output.String(), "TEST FIXTURE") != 2 || !strings.Contains(output.String(), "2 passed, 0 failed, 1 skipped") {
+		t.Errorf("exit %d, output %q", exit, output.String())
+	}
+	c.Disconnect(t, false)
+}
+
+func TestDebugTrustedFixtureFailure(t *testing.T) {
+	dir := t.TempDir()
+	writeStarFile(t, dir, "sky.toml", "")
+	prog := writeStarFile(t, dir, "a_test.star", `__test_meta__ = {"test_a": {"xfail": True}, "test_b": {"xfail": True}, "test_case": {"xfail": True}}
+__test_params__ = {"test_case": [{"name": "first"}]}
+def setup(): print("SETUP")
+def teardown(): print("TEARDOWN")
+def fixture_bad(): fail("fixture error")
+def test_a(bad): print("WRONG BODY")
+def test_b(): fail("expected body failure")
+def test_case(case = None): print("WRONG BODY")
+`)
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	args, err := json.Marshal(map[string]any{"program": prog, "mode": "run", "useTestFixtures": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq := c.Send(t, &dap.LaunchRequest{Request: dap.Request{Command: "launch"}, Arguments: args})
+	c.ExpectErrorFor(t, seq, "launch", true)
+	c.Launch(t, map[string]any{"program": prog, "mode": "test", "useTestFixtures": true})
+	c.ConfigurationDone(t)
+	exit, events := c.DrainUntilTerminated(t)
+	var output strings.Builder
+	for _, e := range events {
+		output.WriteString(e.Output)
+	}
+	got := output.String()
+	if exit != 1 || !strings.Contains(got, "FAIL test_a (fixture)") || !strings.Contains(got, "fixture error") || !strings.Contains(got, "XFAIL test_b") || !strings.Contains(got, "FAIL test_case: parameterized cases") || strings.Contains(got, "WRONG BODY") || strings.Count(got, "TEARDOWN") != 2 {
+		t.Errorf("exit %d, output %q", exit, got)
+	}
+	c.Disconnect(t, false)
+}
+
+func TestDebugTrustedFixturePaths(t *testing.T) {
+	for _, scenario := range []string{"mapped cwd and linked test", "linked conftest", "external unmarked test"} {
+		t.Run(scenario, func(t *testing.T) {
+			base := t.TempDir()
+			project := filepath.Join(base, "suite")
+			if err := os.Mkdir(project, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			prog := writeStarFile(t, base, "selected.star", "def test_a(x): assert.eq(x, 42)\n")
+			client := filepath.Join(base, "client")
+			args := map[string]any{"program": "selected.star", "cwd": client, "mode": "test", "useTestFixtures": true,
+				"substitutePath": []map[string]string{{"from": client, "to": project}}}
+			link := func(from, to string) {
+				t.Helper()
+				if err := os.Symlink(from, to); err != nil {
+					t.Skipf("symlink unavailable: %v", err)
+				}
+			}
+			want, code := "PASS test_a", 0
+			switch scenario {
+			case "mapped cwd and linked test":
+				writeStarFile(t, base, "conftest.star", "fail('OUTSIDE EXECUTED')\n")
+				writeStarFile(t, project, "conftest.star", "def fixture_x(): return 42\n")
+				link(prog, filepath.Join(project, "selected.star"))
+			case "linked conftest":
+				link(prog, filepath.Join(project, "selected.star"))
+				outside := writeStarFile(t, base, "outside.star", "fail('OUTSIDE EXECUTED')\n")
+				link(outside, filepath.Join(project, "conftest.star"))
+				want, code = "reading conftest", 1
+			case "external unmarked test":
+				writeStarFile(t, base, "conftest.star", "fail('OUTSIDE EXECUTED')\n")
+				args["program"] = prog
+				want, code = "set cwd to the test project", 1
+			}
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, args)
+			c.ConfigurationDone(t)
+			exit, events := c.DrainUntilTerminated(t)
+			var output strings.Builder
+			for _, e := range events {
+				output.WriteString(e.Output)
+			}
+			if got := output.String(); exit != code || !strings.Contains(got, want) || strings.Contains(got, "OUTSIDE EXECUTED") {
+				t.Fatalf("exit %d, output %q", exit, got)
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}
+
+func TestDebugTrustedFixtureTerminate(t *testing.T) {
+	dir := t.TempDir()
+	conftest := writeStarFile(t, dir, "conftest.star", "def fixture_value():\n    return 42\n")
+	prog := writeStarFile(t, dir, "a_test.star", "def test_a(value): print('BODY RAN')\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "cwd": dir, "mode": "test", "useTestFixtures": true})
+	c.SetBreakpoints(t, conftest, dap.SourceBreakpoint{Line: 2})
+	c.ConfigurationDone(t)
+	daptest.ExpectType[*dap.BreakpointEvent](t, c)
+	stop, _ := c.DrainUntilStopped(t)
+	if f := c.StackTrace(t, stop.Body.ThreadId).Body.StackFrames[0]; f.Name != "fixture_value" {
+		t.Fatalf("expected fixture frame, got %+v", f)
+	}
+	c.Send(t, &dap.TerminateRequest{Request: dap.Request{Command: "terminate"}})
+	daptest.ExpectType[*dap.TerminateResponse](t, c)
+	code, outputs := c.DrainUntilTerminated(t)
+	if code != 1 || slices.ContainsFunc(outputs, func(o dap.OutputEventBody) bool { return strings.Contains(o.Output, "BODY RAN") }) {
+		t.Fatalf("exit %d, output %+v", code, outputs)
+	}
+	c.Disconnect(t, false)
+}

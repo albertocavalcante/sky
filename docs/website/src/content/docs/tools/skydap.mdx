@@ -293,22 +293,62 @@ the tests run. A file cannot use `while`, have `for` or `if` at the top level, o
 global twice. Loaded functions are not tests of the file. `recursion: true` still allows
 recursion, and `math`, `time` and `breakpoint` exist only in the debugger.
 
-For tests without required parameters, the `skip` and `xfail` marks in
+The `skip` and `xfail` marks in
 [`__test_meta__`](/sky/tools/skytest/#test-metadata) work as in `skytest`. A skipped test
 still runs if `testName` names it.
-
-Use `skytest` for fixture tests. For example, if `fixture_port` returns
-`9090`, `skytest` calls `test_port(port = 80)` with `9090`. The debugger
-cannot inject that value, so it stops before running the test. It also stops
-for a defaulted `mock` parameter or when it finds a `conftest.star` that
-could supply fixtures for a test with defaults. It does not run that file
-to check which names it provides, even with `useTestConfig` enabled.
-Tests with ordinary defaults still run when no fixture can override them.
 
 `assert.snapshot` uses the same [baselines as skytest](/sky/tools/skytest/#fixtures-parameters-and-snapshots).
 Debugging creates a missing baseline next to the test file. If a value
 changes, the test fails with a diff and leaves the baseline intact.
 Review the change before running `skytest -u` to accept it.
+
+### Debug a test with fixtures
+
+In a trusted project, save this as `conftest.star` beside `port_test.star`.
+
+```python
+def fixture_port():
+    return 9090
+```
+
+In `port_test.star`, set a breakpoint on the assertion.
+
+```python
+def test_port(port = 80):
+    assert.eq(port, 9090)
+```
+
+Open the test file and start this launch configuration.
+
+```json
+{
+  "type": "sky-starlark",
+  "request": "launch",
+  "name": "Debug port with fixtures",
+  "program": "${file}",
+  "cwd": "${workspaceFolder}",
+  "mode": "test",
+  "testName": "test_port",
+  "useTestFixtures": true
+}
+```
+
+At the breakpoint, `port` is `9090`. A fixture in the test file takes
+precedence over one in `conftest.star`. Among ancestor files, the nearest
+fixture wins. If no fixture supplies an optional parameter, the test uses
+its default. See [fixture scopes and discovery](/sky/tools/skytest/#fixtures).
+
+Enable `useTestFixtures` only if you trust the project. It executes discovered
+`conftest.star` files before the test file. The option defaults to `false`,
+even when `useTestConfig` is enabled. Without it, the debugger stops if a
+test requires arguments or a fixture could override a default. Use
+`skytest` for parameterized cases.
+
+Discovery stops at the nearest [project marker](/sky/tools/skytest/#shared-fixtures).
+If there is no marker, set `cwd` to a directory containing the test. The
+debugger refuses to search outside that directory in a marker-free project.
+Linked `conftest.star` files must resolve inside the discovery root. Imports
+still follow the normal test loader rules.
 
 ### Tests with host stubs
 

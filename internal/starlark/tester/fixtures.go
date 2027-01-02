@@ -186,7 +186,12 @@ func resolveFunctionArgs(thread *starlark.Thread, fn *starlark.Function, registr
 // FindFixtures extracts fixture functions from globals.
 func FindFixtures(globals starlark.StringDict) *FixtureRegistry {
 	registry := NewFixtureRegistry()
+	registry.addGlobals(globals)
+	return registry
+}
 
+// addGlobals overlays fixtures from a nearer conftest or the test file.
+func (registry *FixtureRegistry) addGlobals(globals starlark.StringDict) {
 	for name, val := range globals {
 		fn, ok := val.(*starlark.Function)
 		if !ok {
@@ -222,8 +227,30 @@ func FindFixtures(globals starlark.StringDict) *FixtureRegistry {
 			Scope: scope,
 		})
 	}
+}
 
-	return registry
+// StartFile overlays file-local fixtures and installs the built-in mock fixture.
+func (r *FixtureRegistry) StartFile(globals starlark.StringDict, mock *MockManager) {
+	r.addGlobals(globals)
+	r.mock = mock
+	r.RegisterBuiltin("mock", NewMockFixture(mock))
+	mock.startFile()
+}
+
+// ResolveArgs resolves test defaults and fixtures, including keyword-only values.
+func (r *FixtureRegistry) ResolveArgs(thread *starlark.Thread, fn *starlark.Function) (starlark.Tuple, []starlark.Tuple, error) {
+	return resolveFunctionArgs(thread, fn, r, 0)
+}
+
+// FinishTest discards per-test values and resets mock state. A placeholder
+// misuse can also taint a cached file-scoped fixture.
+func (r *FixtureRegistry) FinishTest(stubMisuse bool) {
+	if stubMisuse {
+		clear(r.cache)
+	} else {
+		r.ClearTestCache()
+	}
+	r.mock.Reset()
 }
 
 // ResolveTestArgs resolves positional fixture arguments for a test function.

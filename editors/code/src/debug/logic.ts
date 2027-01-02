@@ -11,6 +11,7 @@ export interface StarlarkDebugConfig {
   stubs?: string[];
   preludes?: string[];
   useTestConfig?: boolean;
+  useTestFixtures?: boolean;
   backend?: "skydap" | "buck2";
   buck2Args?: string[];
   host?: string;

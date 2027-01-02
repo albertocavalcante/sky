@@ -57,6 +57,7 @@ describe("resolveLaunchConfiguration", () => {
       stubs: ["a.star", "b.star"],
       preludes: ["one.star", "two.star"],
       useTestConfig: true,
+      useTestFixtures: true,
     };
     expect(resolveLaunchConfiguration(config, undefined, "/repo")).toEqual({
       ...config,

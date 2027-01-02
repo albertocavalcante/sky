@@ -50,7 +50,7 @@ vi.mock("vscode", () => {
     },
   };
 });
-import { debugTest, isExpiredTestLaunch } from "./testDebug";
+import { checkFixtureTrust, debugTest, isExpiredTestLaunch } from "./testDebug";
 const uri = { fsPath: "/workspace/test.star" } as unknown as vscode.Uri;
 const run = {} as vscode.TestRun;
 function session(config: vscode.DebugConfiguration): vscode.DebugSession {
@@ -78,6 +78,23 @@ beforeEach(() => {
   mock.stop.mockReset().mockResolvedValue(undefined);
 });
 describe("debugTest", () => {
+  it("checks trust before allowing fixture execution in a manual launch", () => {
+    mock.trusted = false;
+    expect(() => {
+      checkFixtureTrust(true);
+    }).toThrow("Trust");
+    expect(() => {
+      checkFixtureTrust(false);
+    }).not.toThrow();
+    expect(() => {
+      checkFixtureTrust(undefined);
+    }).not.toThrow();
+    mock.trusted = true;
+    expect(() => {
+      checkFixtureTrust(true);
+    }).not.toThrow();
+  });
+
   it.each([0, 1])("returns DAP exit code %i and ignores other sessions", async (code) => {
     const result = debugTest(uri, "test_a", new AbortController().signal, run);
     const [, config, options] = mock.start.mock.calls[0] as [
@@ -91,6 +108,7 @@ describe("debugTest", () => {
       testName: "test_a",
       useTestConfig: true,
     });
+    expect(config).not.toHaveProperty("useTestFixtures");
     expect(isExpiredTestLaunch(config)).toBe(false);
     expect(options).toEqual({ testRun: run });
     mock.ends[0]?.(session({ ...config, skyTestRunToken: "other" }));

@@ -12,6 +12,10 @@ const manifest = JSON.parse(readFileSync(join(__dirname, "../package.json"), "ut
   publisher: string;
   repository: { type: string; url: string };
   contributes: {
+    debuggers: {
+      type: string;
+      configurationAttributes: { launch: { properties: Record<string, Setting> } };
+    }[];
     menus?: { commandPalette: { command: string; when: string }[] };
     configuration: { properties: Record<string, Setting> };
   };
@@ -26,6 +30,14 @@ function selectsExecutable([key, setting]: [string, Setting]): boolean {
 }
 
 describe("package.json settings", () => {
+  it("keeps execution of test fixtures opt-in and explains what runs", () => {
+    const adapter = manifest.contributes.debuggers.find((item) => item.type === "sky-starlark");
+    const fixtures = adapter?.configurationAttributes.launch.properties["useTestFixtures"];
+    expect(fixtures).toMatchObject({ type: "boolean", default: false });
+    expect(fixtures?.description).toContain("conftest.star");
+    expect(fixtures?.description).toContain("trusted");
+  });
+
   const settings = Object.entries(manifest.contributes.configuration.properties).filter(
     selectsExecutable
   );
