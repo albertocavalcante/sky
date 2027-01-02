@@ -13,6 +13,8 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/hirhost"
+	"github.com/albertocavalcante/sky/internal/starlark/lexical"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
 	"github.com/albertocavalcante/starlark-cst-go/parser"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
 	hir "github.com/albertocavalcante/starlark-hir-go"
@@ -239,7 +241,11 @@ func closesBracket(text string) bool {
 		case ' ', '\t', '\f', '\r', '\n', '\\':
 			i++
 		case '#':
-			i = triviaEnd(text, i)
+			n := strings.IndexByte(text[i:], '\n')
+			if n < 0 {
+				return false
+			}
+			i += n
 		default:
 			return text[i] == ']'
 		}
@@ -247,24 +253,24 @@ func closesBracket(text string) bool {
 	return false
 }
 
-// lexicalTokens scans content once. It emits keywords, comments, strings and
-// standalone integers.
+// lexicalTokens returns the keywords, comments, strings and numbers of content,
+// in order. Columns and lengths are rune counts.
 func lexicalTokens(content string) []SemanticToken {
 	var tokens []SemanticToken
-	line, col := 0, 0
-	advance := func(text string) {
-		for _, r := range text {
-			switch r {
-			case '\n':
-				line++
-				col = 0
-			default:
-				col++
-			}
+	line, col, offset := 0, 0, 0
+	advance := func(end int) {
+		text := content[offset:end]
+		if n := strings.LastIndexByte(text, '\n'); n >= 0 {
+			line += strings.Count(text, "\n")
+			col = 0
+			text = text[n+1:]
 		}
+		col += utf8.RuneCountInString(text)
+		offset = end
 	}
-	emit := func(text string, typ uint32) {
-		for n, part := range strings.Split(text, "\n") {
+	emit := func(span syntax.Span, typ uint32) {
+		advance(span.Start)
+		for n, part := range strings.Split(content[span.Start:span.End], "\n") {
 			part = strings.TrimSuffix(part, "\r")
 			start := 0
 			if n == 0 {
@@ -274,105 +280,24 @@ func lexicalTokens(content string) []SemanticToken {
 				tokens = append(tokens, SemanticToken{Line: uint32(line + n), StartChar: uint32(start), Length: uint32(size), Type: typ})
 			}
 		}
+		advance(span.End)
 	}
-	for i := 0; i < len(content); {
-		if next := triviaEnd(content, i); next > i {
-			kind := TokenString
-			if content[i] == '#' {
-				kind = TokenComment
-			}
-			emit(content[i:next], kind)
-			advance(content[i:next])
-			i = next
-			continue
+	for _, token := range lexical.Tokens([]byte(content)) {
+		for comment := range lexical.Comments(token) {
+			emit(comment, TokenComment)
 		}
-		r, size := utf8.DecodeRuneInString(content[i:])
-		if r >= '0' && r <= '9' {
-			end := i + size
-			for end < len(content) && content[end] >= '0' && content[end] <= '9' {
-				end++
+		switch token.Kind {
+		case syntax.KindString, syntax.KindBytes, syntax.KindFString:
+			emit(token.Span, TokenString)
+		case syntax.KindInteger, syntax.KindFloat:
+			emit(token.Span, TokenNumber)
+		default:
+			if source.IsReservedWord(token.Text) {
+				emit(token.Span, TokenKeyword)
 			}
-			// Emit only complete standalone decimal integers. A digit run
-			// after '.', an identifier, or an exponent sign is part of a
-			// larger numeric lexeme and must not be highlighted in isolation.
-			standalone := true
-			if i > 0 {
-				prev, _ := utf8.DecodeLastRuneInString(content[:i])
-				if prev == '.' || isIdentRune(prev) {
-					standalone = false
-				}
-				if (prev == '+' || prev == '-') && i >= 2 && (content[i-2] == 'e' || content[i-2] == 'E') {
-					standalone = false
-				}
-			}
-			if end < len(content) {
-				next, _ := utf8.DecodeRuneInString(content[end:])
-				if next == '.' || isIdentRune(next) {
-					standalone = false
-				}
-			}
-			if standalone {
-				emit(content[i:end], TokenNumber)
-			}
-			advance(content[i:end])
-			i = end
-			continue
 		}
-		if isIdentRune(r) {
-			end := i + size
-			for end < len(content) {
-				rr, n := utf8.DecodeRuneInString(content[end:])
-				if !isIdentRune(rr) {
-					break
-				}
-				end += n
-			}
-			word := content[i:end]
-			if isKeyword(word) && word != "True" && word != "False" && word != "None" {
-				emit(word, TokenKeyword)
-			}
-			advance(word)
-			i = end
-			continue
-		}
-		advance(content[i : i+size])
-		i += size
 	}
 	return tokens
-}
-
-// triviaEnd returns the end of the comment or quoted string that starts at i,
-// or i if there is none. As in buildtools, only a newline ends a comment or an
-// unclosed single-line string. A bare carriage return does not.
-func triviaEnd(content string, i int) int {
-	quote := content[i]
-	if quote == '#' {
-		if n := strings.IndexByte(content[i:], '\n'); n >= 0 {
-			return i + n
-		}
-		return len(content)
-	}
-	if quote != '\'' && quote != '"' {
-		return i
-	}
-	closing := content[i : i+1]
-	if triple := strings.Repeat(closing, 3); strings.HasPrefix(content[i:], triple) {
-		closing = triple
-	}
-	for i += len(closing); i < len(content); i++ {
-		switch {
-		case strings.HasPrefix(content[i:], closing):
-			return i + len(closing)
-		case content[i] == '\n' && len(closing) == 1:
-			return i
-		case content[i] == '\\':
-			i++
-			if strings.HasPrefix(content[i:], "\r\n") {
-				i++
-			}
-		}
-	}
-	return len(content)
 }
 
 // tokensToUTF16 converts token columns and lengths from rune counts (as

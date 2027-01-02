@@ -3,6 +3,8 @@ package lexical
 
 import (
 	"bytes"
+	"iter"
+	"slices"
 
 	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	"github.com/albertocavalcante/starlark-cst-go/syntax"
@@ -14,25 +16,21 @@ import (
 //
 // src can be incomplete or wrong, but it must not start inside of a string.
 func Scan(src []byte) (comments, literals []syntax.Span) {
-	tokens, _ := lexer.Lex(withoutLoneReturns(src))
-	for _, token := range tokens {
-		start := token.Span.Start
-		for _, piece := range token.Leading {
-			start -= len(piece.Text())
-		}
-		for _, piece := range token.Leading {
-			end := start + len(piece.Text())
-			if piece.Kind() == syntax.TriviaComment {
-				comments = append(comments, syntax.Span{Start: start, End: end})
-			}
-			start = end
-		}
+	for _, token := range Tokens(src) {
+		comments = slices.AppendSeq(comments, Comments(token))
 		switch token.Kind {
 		case syntax.KindString, syntax.KindBytes, syntax.KindFString:
 			literals = append(literals, token.Span)
 		}
 	}
 	return comments, literals
+}
+
+// Tokens returns the tokens of src. Use their spans for the text: in Text, a
+// carriage return that is not part of a CRLF is a space.
+func Tokens(src []byte) []lexer.Token {
+	tokens, _ := lexer.Lex(withoutLoneReturns(src))
+	return tokens
 }
 
 // withoutLoneReturns returns src with a space for each carriage return that is
@@ -50,4 +48,21 @@ func withoutLoneReturns(src []byte) []byte {
 		out[i] = ' '
 	}
 	return out
+}
+
+// Comments yields where the comments between token and the one before it are.
+func Comments(token lexer.Token) iter.Seq[syntax.Span] {
+	return func(yield func(syntax.Span) bool) {
+		start := token.Span.Start
+		for _, piece := range token.Leading {
+			start -= len(piece.Text())
+		}
+		for _, piece := range token.Leading {
+			end := start + len(piece.Text())
+			if piece.Kind() == syntax.TriviaComment && !yield(syntax.Span{Start: start, End: end}) {
+				return
+			}
+			start = end
+		}
+	}
 }

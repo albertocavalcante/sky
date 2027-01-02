@@ -69,6 +69,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skyquery compare`** and the `--buck2-label` flag of **`skydap`** accept
   target names such as `sub/file.txt` and `a=b`, and `compare` also accepts
   `a+b`. They refused them as invalid labels.
+- **skyls** keeps the color of numbers such as `1.5` and `0x25` while the file
+  has a syntax error.
 - **`skylint --list-rules`** no longer warns that the rules of the project are
   not listed because a comment in `config.sky` has the word `"ban"`. It now
   warns for `dict(ban = [...])`, which it missed.
