@@ -88,6 +88,7 @@ go_test(
         "@com_github_albertocavalcante_starlark_cst_go//syntax",
         "@com_github_bazel_contrib_buildtools_v10//build",
         "@com_github_bazel_contrib_buildtools_v10//tables",
+        "@com_github_google_go_cmp//cmp",
         "@net_starlark_go//starlark",
         "@net_starlark_go//syntax",
     ],
