@@ -21,11 +21,18 @@ import (
 type Store struct {
 	Root string
 
-	mu                  sync.Mutex
-	cachedPlugins       []Plugin
-	pluginsModTime      time.Time
-	cachedMarketplaces  []Marketplace
-	marketplacesModTime time.Time
+	mu                 sync.Mutex
+	cachedPlugins      []Plugin
+	pluginsInfo        os.FileInfo
+	cachedMarketplaces []Marketplace
+	marketplacesInfo   os.FileInfo
+}
+
+func sameCatalogFile(prev, cur os.FileInfo) bool {
+	return prev != nil && cur != nil &&
+		os.SameFile(prev, cur) &&
+		prev.Size() == cur.Size() &&
+		prev.ModTime().Equal(cur.ModTime())
 }
 
 // NewStore creates a store rooted at the provided path.
@@ -175,12 +182,14 @@ func (s *Store) loadPluginsNL() ([]Plugin, error) {
 	info, err := os.Stat(s.PluginsFile())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			s.cachedPlugins = nil
+			s.pluginsInfo = nil
 			return []Plugin{}, nil
 		}
 		return nil, fmt.Errorf("load plugins: %w", err)
 	}
 
-	if s.cachedPlugins != nil && info.ModTime().Equal(s.pluginsModTime) {
+	if s.cachedPlugins != nil && sameCatalogFile(s.pluginsInfo, info) {
 		return clonePlugins(s.cachedPlugins), nil
 	}
 
@@ -208,7 +217,7 @@ func (s *Store) loadPluginsNL() ([]Plugin, error) {
 	})
 
 	s.cachedPlugins = plugins
-	s.pluginsModTime = info.ModTime()
+	s.pluginsInfo = info
 	return clonePlugins(plugins), nil
 }
 
@@ -241,7 +250,7 @@ func (s *Store) savePlugins(plugins []Plugin) error {
 	}
 	s.mu.Lock()
 	s.cachedPlugins = nil
-	s.pluginsModTime = time.Time{}
+	s.pluginsInfo = nil
 	s.mu.Unlock()
 	return nil
 }
@@ -358,12 +367,14 @@ func (s *Store) loadMarketplacesNL() ([]Marketplace, error) {
 	info, err := os.Stat(s.MarketplacesFile())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			s.cachedMarketplaces = nil
+			s.marketplacesInfo = nil
 			return []Marketplace{}, nil
 		}
 		return nil, fmt.Errorf("load marketplaces: %w", err)
 	}
 
-	if s.cachedMarketplaces != nil && info.ModTime().Equal(s.marketplacesModTime) {
+	if s.cachedMarketplaces != nil && sameCatalogFile(s.marketplacesInfo, info) {
 		return cloneMarketplaces(s.cachedMarketplaces), nil
 	}
 
@@ -379,7 +390,7 @@ func (s *Store) loadMarketplacesNL() ([]Marketplace, error) {
 	})
 
 	s.cachedMarketplaces = marketplaces
-	s.marketplacesModTime = info.ModTime()
+	s.marketplacesInfo = info
 	return cloneMarketplaces(marketplaces), nil
 }
 
@@ -393,7 +404,7 @@ func (s *Store) saveMarketplaces(marketplaces []Marketplace) error {
 	}
 	s.mu.Lock()
 	s.cachedMarketplaces = nil
-	s.marketplacesModTime = time.Time{}
+	s.marketplacesInfo = nil
 	s.mu.Unlock()
 	return nil
 }

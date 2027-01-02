@@ -566,3 +566,45 @@ func TestCatalogSaveMode(t *testing.T) {
 		t.Errorf("symlink target = %q, %v; want it untouched", got, err)
 	}
 }
+
+func TestStoreCacheInvalidatesOnSameMtimeReplacement(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(dir)
+	if err := store.UpsertPlugin(Plugin{Name: "alpha", Version: "1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Prime cache and capture original mtime.
+	first, err := store.LoadPlugins()
+	if err != nil || len(first) != 1 || first[0].Version != "1.0.0" {
+		t.Fatalf("first LoadPlugins = %+v, err=%v", first, err)
+	}
+	origInfo, err := os.Stat(store.PluginsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Atomically replace plugins.json from another Store with the exact same mtime.
+	other := NewStore(dir)
+	if err := other.UpsertPlugin(Plugin{Name: "alpha", Version: "2.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(store.PluginsFile(), origInfo.ModTime(), origInfo.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := store.LoadPlugins()
+	if err != nil || len(second) != 1 || second[0].Version != "2.0.0" {
+		t.Fatalf("second LoadPlugins = %+v, err=%v; want version 2.0.0", second, err)
+	}
+
+	// Removing plugins.json clears the cache so a recreated file with the same
+	// mtime does not return stale cached data.
+	if err := os.Remove(store.PluginsFile()); err != nil {
+		t.Fatal(err)
+	}
+	empty, err := store.LoadPlugins()
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("after remove LoadPlugins = %+v, err=%v; want empty", empty, err)
+	}
+}
