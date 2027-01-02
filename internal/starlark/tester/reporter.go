@@ -309,15 +309,10 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 
 // MarkdownReporter outputs results in GitHub-flavored Markdown format.
 // Suitable for $GITHUB_STEP_SUMMARY.
-type MarkdownReporter struct {
-	// fileResults stores file results for summary output.
-	fileResults []*FileResult
-}
+type MarkdownReporter struct{}
 
-// Report implements Reporter (accumulates for summary).
-func (r *MarkdownReporter) Report(_ io.Writer, result *FileResult) error {
-	// Accumulate file results for the summary
-	r.fileResults = append(r.fileResults, result)
+// Report implements Reporter (summary-only; individual files are rendered in ReportSummary).
+func (r *MarkdownReporter) Report(_ io.Writer, _ *FileResult) error {
 	return nil
 }
 

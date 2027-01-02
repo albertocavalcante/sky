@@ -718,7 +718,12 @@ func TestPollDeletionOfTestDependencyInEitherOrder(t *testing.T) {
 		t.Run(fmt.Sprint("poll-first=", pollFirst), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "test_dep.star")
 			writeFile(t, path, "original")
-			w := &Watcher{testFiles: map[string]bool{path: true}, dependencies: map[string]map[string]bool{path: {"dependent": true}}, loads: map[string][]string{}, gone: map[string]bool{}, polled: map[string]fileState{path: statState(path)}}
+			w := &Watcher{
+				testFiles:    map[string]bool{path: true},
+				dependencies: map[string]map[string]bool{path: {"dependent": true}},
+				gone:         map[string]bool{},
+				polled:       map[string]fileState{path: statState(path)},
+			}
 			if err := os.Remove(path); err != nil {
 				t.Fatal(err)
 			}

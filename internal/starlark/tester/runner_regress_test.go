@@ -113,11 +113,11 @@ func TestTeardownAfterFixtureFailureAndTimeout(t *testing.T) {
 			test := globals["test_case"].(*starlark.Function)
 			setup := globals["setup"].(*starlark.Function)
 			teardown := globals["teardown"].(*starlark.Function)
+			var caseDict *starlark.Dict
 			if tc.param {
-				r.runParametrizedTest(nil, tc.name, "test.star", test, setup, teardown, nil, NewFixtureRegistry(), starlark.NewDict(0))
-			} else {
-				r.runSingleTest(nil, tc.name, "test.star", test, setup, teardown, nil, NewFixtureRegistry())
+				caseDict = starlark.NewDict(0)
 			}
+			r.runTest(tc.name, "test.star", test, setup, teardown, NewFixtureRegistry(), caseDict)
 			if !called {
 				t.Fatal("teardown did not run")
 			}

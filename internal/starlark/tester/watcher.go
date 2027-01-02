@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -60,9 +61,6 @@ type Watcher struct {
 	// dependencies maps a file to the files that depend on it (reverse deps).
 	// If "helper.star" is loaded by "test_foo.star", then dependencies["helper.star"] contains "test_foo.star"
 	dependencies map[string]map[string]bool
-
-	// loads maps a test file to the files it loads (forward deps).
-	loads map[string][]string
 
 	// gone remembers test files that disappeared, so that an atomic save
 	// (remove or rename, then create) re-adds the file instead of losing it.
@@ -182,7 +180,6 @@ func newWatcher(rootDir string, pollInterval time.Duration) (*Watcher, error) {
 		testStates:   make(map[string]fileState),
 		watchIDs:     make(map[string]watchIdentity),
 		dependencies: make(map[string]map[string]bool),
-		loads:        make(map[string][]string),
 		gone:         make(map[string]bool),
 		polled:       make(map[string]fileState),
 		parsed:       make(map[string]parsedLoads),
@@ -279,7 +276,6 @@ func (w *Watcher) trackTest(testFile string) error {
 	if err != nil {
 		return err
 	}
-	w.loads[testFile] = deps
 	w.trackModules(deps, testFile, testFile, testFile, paths, map[string]bool{testFile: true})
 	return nil
 }
@@ -501,7 +497,6 @@ func (w *Watcher) Remove(testFile string) error {
 	for dep := range w.dependencies {
 		delete(w.dependencies[dep], absPath)
 	}
-	delete(w.loads, absPath)
 	delete(w.parsed, absPath)
 	w.mu.Unlock()
 	return w.fsWatcher.Remove(absPath)
@@ -840,7 +835,6 @@ func (w *Watcher) forgetTest(abs string) {
 	delete(w.testFiles, abs)
 	delete(w.testStates, abs)
 	delete(w.watchIDs, abs)
-	delete(w.loads, abs)
 	delete(w.parsed, abs)
 	for _, set := range w.dependencies {
 		delete(set, abs)
@@ -889,15 +883,7 @@ func (w *Watcher) collectAffected(absPath string) []string {
 	// Find all test files that depend on this file
 	if deps, ok := w.dependencies[absPath]; ok {
 		for testFile := range deps {
-			// Avoid duplicates
-			found := false
-			for _, a := range affected {
-				if a == testFile {
-					found = true
-					break
-				}
-			}
-			if !found {
+			if !slices.Contains(affected, testFile) {
 				affected = append(affected, testFile)
 			}
 		}
@@ -959,6 +945,5 @@ func (w *Watcher) retrack(t string) error {
 	for _, set := range w.dependencies {
 		delete(set, t)
 	}
-	delete(w.loads, t)
 	return w.trackTest(t)
 }
