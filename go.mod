@@ -49,7 +49,7 @@ require (
 // The fork adds statement markers and execution/function hooks for skytest
 // coverage and skydap debugging, DebugFrame.Local cell unwrapping, and
 // TypesParseOnly syntax support used by skyls. Remove once upstream covers them.
-replace go.starlark.net => github.com/albertocavalcante/starlark-go-x v0.0.0-20261228092018-efacc2fe1f17
+replace go.starlark.net => github.com/albertocavalcante/starlark-go-x v0.0.0-20270102125920-4f6cc84840f2
 
 // The fork takes linear time on long expression and elif chains. Remove this
 // once upstream does.

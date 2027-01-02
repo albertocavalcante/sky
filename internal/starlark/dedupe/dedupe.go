@@ -24,7 +24,7 @@ func Merge(diagnostics []checker.Diagnostic, findings []linter.Finding) ([]check
 	for _, d := range diagnostics {
 		// Other resolve errors can be at the place of a finding that says
 		// something else, such as a private name that is also unused.
-		if d.Code == "resolve-error" && strings.HasPrefix(d.Message, "cannot reassign ") {
+		if d.Kind == checker.Reassigned {
 			boundTwice[position{int(d.Pos.Line), int(d.Pos.Col)}] = true
 		}
 	}
@@ -49,8 +49,9 @@ func Merge(diagnostics []checker.Diagnostic, findings []linter.Finding) ([]check
 		switch {
 		case d.Code == "unused":
 			return unused[at]
-		case d.Code == typeinfo.CodeTypeError && strings.HasSuffix(d.Message, " is not iterable"):
+		case d.Kind == checker.NotIterable:
 			return advice[at] == "string-iteration"
+		// The type checker does not give the operator and the types in another way.
 		case d.Code == typeinfo.CodeTypeError && strings.HasPrefix(d.Message, `operator "+" not supported for types "dict[`):
 			return advice[at] == "dict-concatenation"
 		}

@@ -48,12 +48,25 @@ type Diagnostic struct {
 	// Code is a unique identifier for this diagnostic type.
 	Code string
 
+	// Kind tells apart the diagnostics of one code.
+	Kind Kind
+
 	// Message is a human-readable description of the issue.
 	Message string
 
 	// Unbound is the name that is not defined, if that is the issue.
 	Unbound string
 }
+
+// Kind is what a diagnostic is about, where callers treat some in their own way.
+type Kind uint8
+
+const (
+	OtherKind   Kind = iota
+	Reassigned       // a top-level name is bound again
+	PrivateLoad      // a load statement names a symbol that starts with "_"
+	NotIterable      // a value has no elements to loop over or assign
+)
 
 // RelatedLocation is an exclusive source range with a human-readable label.
 type RelatedLocation struct {
@@ -469,7 +482,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 				if ignored[e.Pos] {
 					continue
 				}
-				if c.opts.RebindGlobals && strings.HasPrefix(e.Msg, "cannot reassign ") {
+				if c.opts.RebindGlobals && e.Kind == resolve.Reassigned {
 					continue // the resolver goes on with the first binding
 				}
 				d := Diagnostic{
@@ -477,10 +490,11 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 					End:      e.Pos,
 					Severity: SeverityError,
 					Code:     "resolve-error",
+					Kind:     kindOf(e.Kind),
 					// "declared at" names this file again, perhaps with its directories.
 					Message: strings.Replace(e.Msg, " declared at "+e.Pos.Filename()+":", " declared at ", 1),
 				}
-				if u, ok := unbound[e.Pos]; ok && isUndefinedNameError(e.Msg, u.name) {
+				if u, ok := unbound[e.Pos]; ok && e.Kind == resolve.UndefinedName {
 					d.Code = "undefined"
 					d.Unbound = u.name
 					d.End = u.end
@@ -488,7 +502,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 						candidates = c.knownNames(f)
 					}
 					d.Message = "undefined: " + u.name
-					local := resolverHint(e.Msg, u.name)
+					local := e.Hint
 					if local != "" && !u.scope.contains(local) {
 						local = ""
 					}
@@ -625,6 +639,7 @@ func duplicateLoadNames(f *syntax.File) []Diagnostic {
 					End:      end,
 					Severity: SeverityError,
 					Code:     "resolve-error",
+					Kind:     Reassigned,
 					Message:  "cannot reassign top-level " + id.Name,
 				})
 			}
@@ -795,14 +810,14 @@ func (c *Checker) knownNames(f *syntax.File) []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// resolverHint extracts an unverified candidate from an undefined-name error.
-func resolverHint(msg, name string) string {
-	rest, _ := strings.CutPrefix(msg, "undefined: "+name)
-	hint, ok := strings.CutPrefix(rest, " (did you mean ")
-	if !ok {
-		return ""
+func kindOf(k resolve.ErrorKind) Kind {
+	switch k {
+	case resolve.Reassigned:
+		return Reassigned
+	case resolve.PrivateLoad:
+		return PrivateLoad
 	}
-	return strings.TrimSuffix(hint, "?)")
+	return OtherKind
 }
 
 // maxHintWork bounds the work for suggestions in a file, in pairs of letters that are
@@ -864,13 +879,6 @@ func editDistance(a, b []rune) int {
 		}
 	}
 	return row[len(b)]
-}
-
-// isUndefinedNameError reports whether a resolver message is the
-// "undefined: name" error, with or without a "did you mean" hint.
-func isUndefinedNameError(msg, name string) bool {
-	rest, ok := strings.CutPrefix(msg, "undefined: "+name)
-	return ok && (rest == "" || strings.HasPrefix(rest, " ("))
 }
 
 // findUnusedBindings walks the AST to find unused variable bindings.

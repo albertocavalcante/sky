@@ -47,6 +47,8 @@ func TestMerge(t *testing.T) {
 		{"name loaded twice", "a.bzl", twice, "load", []string{"2:20 resolve-error"}, []string{"2:20 load"}, []string{"2:20 resolve-error"}, nil},
 		{"name loaded twice and unused", "a.bzl", strings.TrimSuffix(twice, "f()\n"), "load", []string{"2:20 resolve-error"}, []string{"1:20 load", "2:20 load"}, []string{"2:20 resolve-error"}, []string{"1:20 load"}},
 
+		{"name loaded twice by one statement", "BUILD", "load(\"//a:b.bzl\", \"f\", f = \"g\")\nf()\n", "load", []string{"1:24 resolve-error"}, []string{"1:24 load"}, []string{"1:24 resolve-error"}, nil},
+
 		// An operation that fails and that skylint gives advice about: the advice stays.
 		{"loop over a string", "a.bzl", "def f():\n    for _ in \"é\":\n        pass\n", "string-iteration", []string{"2:14 type-error"}, []string{"2:14 string-iteration"}, nil, []string{"2:14 string-iteration"}},
 		{"loop over a string, rule is off", "a.bzl", "def f():\n    for _ in \"a\":\n        pass\n", "load", []string{"2:14 type-error"}, nil, []string{"2:14 type-error"}, nil},
@@ -54,6 +56,8 @@ func TestMerge(t *testing.T) {
 
 		// Two problems at one place: both stay.
 		{"sum of a string and a number in a loop", "a.bzl", "def f():\n    for _ in \"a\" + 1:\n        pass\n", "string-iteration", []string{"2:14 type-error"}, []string{"2:14 string-iteration"}, []string{"2:14 type-error"}, []string{"2:14 string-iteration"}},
+		{"other operator at a sum of dictionaries", "a.bzl", "A = {} - 1 + 2\n", "dict-concatenation", []string{"1:5 type-error"}, []string{"1:5 dict-concatenation"}, []string{"1:5 type-error"}, []string{"1:5 dict-concatenation"}},
+		{"sum of a number and a dictionary", "a.bzl", "A = 1 + {}\n", "dict-concatenation", []string{"1:5 type-error"}, []string{"1:5 dict-concatenation"}, []string{"1:5 type-error"}, []string{"1:5 dict-concatenation"}},
 		{"other advice about a global set twice", "a.bzl", "A = [1]\nA += [2]\n", "list-append", []string{"2:1 resolve-error"}, []string{"2:1 list-append"}, []string{"2:1 resolve-error"}, []string{"2:1 list-append"}},
 		{"private name that is also unused", "a.bzl", "load(\"//a:b.bzl\", \"_f\")\n", "load", []string{"1:20 resolve-error"}, []string{"1:20 load"}, []string{"1:20 resolve-error"}, []string{"1:20 load"}},
 	} {

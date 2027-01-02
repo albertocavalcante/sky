@@ -182,9 +182,7 @@ func Merge(single, ws []checker.Diagnostic) []checker.Diagnostic {
 	}
 	merged := make([]checker.Diagnostic, 0, len(single)+len(ws))
 	for _, d := range single {
-		if d.Code == "resolve-error" &&
-			strings.HasPrefix(d.Message, "load: names with leading underscores are not exported:") &&
-			privateLoads[pos{d.Pos.Line, d.Pos.Col}] {
+		if d.Kind == checker.PrivateLoad && privateLoads[pos{d.Pos.Line, d.Pos.Col}] {
 			continue
 		}
 		merged = append(merged, d)
