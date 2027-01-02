@@ -297,6 +297,14 @@ For tests without required parameters, the `skip` and `xfail` marks in
 [`__test_meta__`](/sky/tools/skytest/#test-metadata) work as in `skytest`. A skipped test
 still runs if `testName` names it.
 
+Use `skytest` for fixture tests. For example, if `fixture_port` returns
+`9090`, `skytest` calls `test_port(port = 80)` with `9090`. The debugger
+cannot inject that value, so it stops before running the test. It also stops
+for a defaulted `mock` parameter or when it finds a `conftest.star` that
+could supply fixtures for a test with defaults. It does not run that file
+to check which names it provides, even with `useTestConfig` enabled.
+Tests with ordinary defaults still run when no fixture can override them.
+
 `assert.snapshot` uses the same [baselines as skytest](/sky/tools/skytest/#fixtures-parameters-and-snapshots).
 Debugging creates a missing baseline next to the test file. If a value
 changes, the test fails with a diff and leaves the baseline intact.

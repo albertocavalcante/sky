@@ -51,6 +51,10 @@ type LaunchArgs struct {
 	NoDebug        bool           `json:"noDebug,omitempty"`
 	Recursion      bool           `json:"recursion,omitempty"`
 	SubstitutePath []pathmap.Rule `json:"substitutePath,omitempty"`
+
+	// skytest searches beside the selected file, even when it is a symlink.
+	// Program is canonicalized separately for breakpoints and source identity.
+	fixtureProgram, fixtureCwd string
 }
 
 type stepKind int
@@ -332,6 +336,8 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		a.pathMapper.Add(r.Client, r.Server)
 	}
 	args.Program = program
+	args.fixtureProgram = mappedProgram
+	args.fixtureCwd = candidateMapper.ToServer(args.Cwd)
 	a.launch = args
 	a.configPending = args.UseTestConfig
 	a.launched = true

@@ -822,6 +822,137 @@ func TestDebugTestModeSnapshotsMatchSkytest(t *testing.T) {
 	runSkytest(changedSecond, true)
 }
 
+func TestDebugTestModeDefaultFixtureSafety(t *testing.T) {
+	for _, tc := range []struct {
+		name, conftest, source string
+		exit                   int
+		want                   string
+	}{
+		{"ordinary default", "", "def test_a(port = 80):\n    assert.eq(port, 80)\n", 0, "PASS test_a"},
+		{"builtin mock", "", "def test_a(mock = None):\n    assert.ne(mock, None)\n", 1, "use skytest"},
+		{"unrelated file fixture", "", "def fixture_other():\n    return 1\ndef test_a(port = 80):\n    assert.eq(port, 80)\n", 0, "PASS test_a"},
+		{"file fixture", "", "def fixture_port():\n    return 9090\ndef test_a(port = 80):\n    assert.eq(port, 9090)\n", 1, "use skytest"},
+		{"keyword-only fixture", "", "def fixture_port():\n    return 9090\ndef test_a(*, port = 80):\n    assert.eq(port, 9090)\n", 1, "use skytest"},
+		{"unrelated conftest", "def fixture_other():\n    return 1\n", "def test_a(port = 80):\n    assert.eq(port, 80)\n", 1, "conftest.star may override test defaults"},
+		{"keyword-only conftest fixture", "def fixture_port():\n    return 9090\n", "def test_a(*, port = 80):\n    assert.eq(port, 9090)\n", 1, "conftest.star may override test defaults"},
+		{"conftest fixture", "def fixture_port():\n    return 9090\n", "def test_a(port = 80):\n    assert.eq(port, 9090)\n", 1, "use skytest"},
+		{"file overrides conftest", "def fixture_port():\n    return 1\n", "def fixture_port():\n    return 9090\ndef test_a(port = 80):\n    assert.eq(port, 9090)\n", 1, "use skytest"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeStarFile(t, dir, "sky.toml", "")
+			if tc.conftest != "" {
+				writeStarFile(t, dir, "conftest.star", tc.conftest)
+			}
+			prog := writeStarFile(t, dir, "a_test.star", tc.source)
+			result, err := tester.New(tester.DefaultOptions()).RunFile(prog, []byte(tc.source))
+			if err != nil || result.HasFailures() {
+				t.Fatalf("skytest: %v, result %+v", err, result)
+			}
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, map[string]any{"program": prog, "mode": "test"})
+			c.ConfigurationDone(t)
+			exit, events := c.DrainUntilTerminated(t)
+			var output strings.Builder
+			for _, e := range events {
+				output.WriteString(e.Output)
+			}
+			if exit != tc.exit || !strings.Contains(output.String(), tc.want) {
+				t.Errorf("exit %d output %q; want %d and %q", exit, output.String(), tc.exit, tc.want)
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}
+
+// The debugger must not execute conftest to decide whether a default is safe.
+func TestDebugTestModeDoesNotExecuteConftest(t *testing.T) {
+	dir := t.TempDir()
+	writeStarFile(t, dir, "sky.toml", "")
+	writeStarFile(t, dir, "conftest.star", "fail(\"conftest executed\")\n")
+	prog := writeStarFile(t, dir, "a_test.star", "def test_a(port = 80):\n    assert.eq(port, 80)\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": prog, "mode": "test", "useTestConfig": true, "cwd": dir})
+	c.ConfigurationDone(t)
+	exit, events := c.DrainUntilTerminated(t)
+	var output strings.Builder
+	for _, event := range events {
+		output.WriteString(event.Output)
+	}
+	if exit != 1 || !strings.Contains(output.String(), "conftest.star may override test defaults") || strings.Contains(output.String(), "conftest executed") {
+		t.Errorf("exit %d, output %q", exit, output.String())
+	}
+	c.Disconnect(t, false)
+}
+
+// The launch cwd bounds conftest discovery when there is no project marker.
+func TestDebugTestModeConftestLaunchCwd(t *testing.T) {
+	base := t.TempDir()
+	writeStarFile(t, base, "conftest.star", "fail(\"outside boundary\")\n")
+	project := filepath.Join(base, "project")
+	if err := os.Mkdir(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeStarFile(t, project, "a_test.star", "def test_a(port = 80):\n    pass\n")
+	t.Chdir(project)
+	client := filepath.Join(base, "client")
+	for _, args := range []map[string]any{
+		{"program": "a_test.star", "mode": "test", "cwd": "."},
+		{
+			"program": filepath.Join(client, "a_test.star"), "mode": "test", "cwd": client,
+			"substitutePath": []map[string]string{{"from": client, "to": project}},
+		},
+	} {
+		c := daptest.StartPipe(t, debugger.NewAdapter())
+		c.Initialize(t)
+		c.ExpectInitialized(t)
+		c.Launch(t, args)
+		c.ConfigurationDone(t)
+		exit, events := c.DrainUntilTerminated(t)
+		var output strings.Builder
+		for _, event := range events {
+			output.WriteString(event.Output)
+		}
+		if exit != 0 || !strings.Contains(output.String(), "PASS test_a") {
+			t.Errorf("cwd %q: exit %d, output %q", args["cwd"], exit, output.String())
+		}
+		c.Disconnect(t, false)
+	}
+}
+
+func TestDebugTestModeConftestBesideLink(t *testing.T) {
+	base := t.TempDir()
+	writeStarFile(t, base, "sky.toml", "")
+	target := writeStarFile(t, base, "a_test.star", "def test_a(port = 80):\n    assert.eq(port, 80)\n")
+	dir := filepath.Join(base, "suite")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "a_test.star")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	writeStarFile(t, dir, "conftest.star", "def fixture_port():\n    return 9090\n")
+	c := daptest.StartPipe(t, debugger.NewAdapter())
+	c.Initialize(t)
+	c.ExpectInitialized(t)
+	c.Launch(t, map[string]any{"program": "a_test.star", "mode": "test", "cwd": dir})
+	c.ConfigurationDone(t)
+	exit, events := c.DrainUntilTerminated(t)
+	var output strings.Builder
+	for _, event := range events {
+		output.WriteString(event.Output)
+	}
+	if exit != 1 || !strings.Contains(output.String(), "conftest.star may override test defaults") {
+		t.Errorf("exit %d, output %q", exit, output.String())
+	}
+	c.Disconnect(t, false)
+}
+
 // The skip and xfail marks must give the same result as in skytest.
 func TestDebugTestModeHonoursTestMeta(t *testing.T) {
 	const skip = "__test_meta__ = {'test_a': {'skip': 'later'}}\ndef test_a():\n    fail('ran')\n"

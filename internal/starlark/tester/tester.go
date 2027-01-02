@@ -647,6 +647,35 @@ func (r *Runner) findConftestFiles(filename string) []string {
 	return paths
 }
 
+// HasConftest reports whether fixture discovery would find a conftest, without
+// executing it. Cwd sets the fallback boundary; empty uses the process cwd.
+// An inaccessible candidate is an error rather than proof of absence.
+func HasConftest(filename, cwd string) (bool, error) {
+	// Keep the caller's path spelling on both sides of the boundary check.
+	// Resolving symlinks could hide a conftest beside a linked test file.
+	cwd, err := filepath.Abs(cwd)
+	if err != nil {
+		return false, err
+	}
+	filename, err = filepath.Abs(filename)
+	if err != nil {
+		return false, err
+	}
+	for _, path := range conftestCandidates(filename, cwd) {
+		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if info.Mode().IsRegular() {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // conftestCandidates returns existing and missing paths within the same
 // boundary used by execution, so watchers notice creation as well as edits.
 func conftestCandidates(filename, cwd string) []string {
