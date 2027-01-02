@@ -14,6 +14,8 @@ import (
 	"github.com/albertocavalcante/sky/internal/skyconfig/pathpattern"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
+	"github.com/albertocavalcante/sky/internal/starlark/source"
+	"go.starlark.net/syntax"
 )
 
 // jsonName is the file that takes precedence over the unified configuration.
@@ -168,15 +170,79 @@ func Shadowed(dir string) string {
 	return path
 }
 
-// policyWords finds a ban, requirement or check in the text of either format.
-// A list tells checks from the [check] table of skycheck.
+// policyWords finds a ban, requirement or check in a file that is not Starlark,
+// such as TOML with a syntax error. A list tells checks from the [check] table of skycheck.
 var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require|check)\b|["'](ban|require)["']|(?m:^\s*(ban|require)\s*=)|["']check["']\s*[:=]\s*\[|(?m:^\s*check\s*=\s*\[)`)
 
-// MentionsPolicies reports whether the text of a configuration names bans or
-// requirements, for a file that cannot be read without running it or at all.
+// MentionsPolicies reports whether a configuration seems to have bans,
+// requirements or checks, for a file that cannot be read without running it or at
+// all. A Starlark file with a syntax error counts, because nobody can tell.
 func MentionsPolicies(path string) bool {
 	data, err := filekind.ReadConfigFile(path)
-	return err == nil && policyWords.Match(data)
+	if err != nil {
+		return false
+	}
+	if ext := filepath.Ext(path); ext != ".sky" && ext != ".star" {
+		return policyWords.Match(data)
+	}
+	file, err := syntax.LegacyFileOptions().Parse(path, source.WithoutBOM(data), 0)
+	if err != nil {
+		return true
+	}
+	found := false
+	syntax.Walk(file, func(n syntax.Node) bool {
+		found = found || mentionsPolicy(n)
+		return !found
+	})
+	return found
+}
+
+// mentionsPolicy reports whether n names a ban, requirement or check as a setting.
+func mentionsPolicy(n syntax.Node) bool {
+	switch n := n.(type) {
+	case *syntax.Literal:
+		return n.Value == "ban" || n.Value == "require"
+	case *syntax.DictEntry:
+		return isCheck(n.Key) && !isDict(n.Value)
+	case *syntax.AssignStmt:
+		index, ok := n.LHS.(*syntax.IndexExpr)
+		return ok && isCheck(index.Y) && !isDict(n.RHS)
+	case *syntax.CallExpr:
+		for _, arg := range n.Args {
+			arg, ok := arg.(*syntax.BinaryExpr)
+			if !ok || arg.Op != syntax.EQ {
+				continue
+			}
+			switch arg.X.(*syntax.Ident).Name {
+			case "ban", "require":
+				return true
+			case "check":
+				if !isDict(arg.Y) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isCheck(e syntax.Expr) bool {
+	literal, ok := e.(*syntax.Literal)
+	return ok && literal.Value == "check"
+}
+
+// isDict tells the "check" table of skycheck from the checks of skylint, a list.
+// It is false for a value that only running the file can tell, such as a name.
+func isDict(e syntax.Expr) bool {
+	if paren, ok := e.(*syntax.ParenExpr); ok {
+		return isDict(paren.X)
+	}
+	if call, ok := e.(*syntax.CallExpr); ok {
+		name, ok := call.Fn.(*syntax.Ident)
+		return ok && name.Name == "dict"
+	}
+	_, ok := e.(*syntax.DictExpr)
+	return ok
 }
 
 // IsConfigName reports whether a file of this name can configure skylint.
