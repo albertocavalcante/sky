@@ -1013,12 +1013,14 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func writeProject(name string) error {
+func writeProject(name string) (err error) {
 	dir, err := os.OpenRoot(name)
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func() {
+		err = errors.Join(err, dir.Close())
+	}()
 	// Pin both writes to the same directory and refuse a substituted symlink.
 	info, err := dir.Stat(".")
 	if err != nil {
