@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/albertocavalcante/sky/internal/atomicdir"
 	"github.com/albertocavalcante/sky/internal/plugins"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -983,18 +984,28 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	name := args[0]
-	if err := os.Mkdir(name, 0755); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			writef(stderr, "sky: %q already exists. Choose a new directory name.\n", name)
-		} else {
-			writef(stderr, "sky: %v\n", err)
-		}
+	// Refuse common conflicts before staging. Only the final exclusive rename
+	// can decide whether the name is still available.
+	if _, err := os.Lstat(name); err == nil {
+		writef(stderr, "sky: %q already exists. Choose a new directory name.\n", name)
+		return 1
+	} else if !errors.Is(err, os.ErrNotExist) {
+		writef(stderr, "sky: %v\n", err)
 		return 1
 	}
-	if err := writeProject(name); err != nil {
-		// Another process may already have added files. Never remove the tree.
-		writef(stderr, "sky: could not finish %q: %v\n", name, err)
-		writeln(stderr, "Check the partial project before retrying with another name.")
+	stage, err := os.MkdirTemp(".", ".sky-new-*")
+	if err != nil {
+		writef(stderr, "sky: %v\n", err)
+		return 1
+	}
+	if err = writeProject(stage); err == nil {
+		err = atomicdir.Publish(stage, name)
+	}
+	if err != nil {
+		// Other writers may have added files. Never remove a directory tree
+		// after losing the race to publish it.
+		writef(stderr, "sky: could not create %q: %v\n", name, err)
+		writef(stderr, "Check %s for staged files before retrying.\n", stage)
 		return 1
 	}
 	writef(stdout, "Created %s/hello.star and %s/hello_test.star\n\n", name, name)
@@ -1107,7 +1118,7 @@ func runPluginInit(args []string, stdout, stderr io.Writer) int {
 		writeln(stdout, "  go build -o plugin")
 		writef(stdout, "  sky plugin install --path ./plugin %s\n", name)
 	}
-	writef(stdout, "  sky %s\n", name)
+	writef(stdout, "  sky plugin run %s\n", name)
 
 	return 0
 }
@@ -1151,7 +1162,7 @@ const (
 func main() {
 	// Verify we're running as a Sky plugin
 	if os.Getenv("SKY_PLUGIN") != "1" {
-		fmt.Fprintf(os.Stderr, "This is a Sky plugin. Run it with: sky %%s\n", pluginName)
+		fmt.Fprintf(os.Stderr, "This is a Sky plugin. Run it with sky plugin run %%s\n", pluginName)
 		os.Exit(1)
 	}
 
@@ -1235,7 +1246,7 @@ const (
 func main() {
 	// Verify we're running as a Sky plugin
 	if os.Getenv("SKY_PLUGIN") != "1" {
-		fmt.Fprintf(os.Stderr, "This is a Sky plugin. Run it with: sky %%s\n", pluginName)
+		fmt.Fprintf(os.Stderr, "This is a Sky plugin. Run it with sky plugin run %%s\n", pluginName)
 		os.Exit(1)
 	}
 
@@ -1323,7 +1334,7 @@ A Sky WASM plugin.
 
 ## Usage
 
-`+"```bash\nsky %s\n```"+`
+`+"```bash\nsky plugin run %s\n```"+`
 
 ## WASI Limitations
 
@@ -1363,7 +1374,7 @@ A Sky plugin.
 
 ## Usage
 
-`+"```bash\nsky %s\n```"+`
+`+"```bash\nsky plugin run %s\n```"+`
 
 ## Environment Variables
 

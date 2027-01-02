@@ -37,6 +37,7 @@ go_library(
     importpath = "github.com/albertocavalcante/sky/cmd/sky",
     visibility = ["//visibility:private"],
     deps = [
+        "//internal/atomicdir",
         "//internal/plugins",
         "//internal/version",
     ],
@@ -53,6 +54,7 @@ go_test(
     srcs = ["main_test.go"],
     embed = [":sky_lib"],
     deps = [
+        "//internal/atomicdir",
         "//internal/cmd/skylint",
         "//internal/plugins",
     ],
@@ -68,7 +70,7 @@ go_library(
     ],
     importpath = "github.com/albertocavalcante/sky/cmd/sky",
     visibility = ["//visibility:private"],
-    deps = _COMMON_DEPS + _EMBEDDED_TOOL_DEPS,
+    deps = _COMMON_DEPS + _EMBEDDED_TOOL_DEPS + ["//internal/atomicdir"],
 )
 
 go_binary(
@@ -82,6 +84,7 @@ go_test(
     srcs = ["main_test.go"],
     embed = [":sky_full_lib"],
     deps = [
+        "//internal/atomicdir",
         "//internal/cmd/skylint",
         "//internal/plugins",
     ],

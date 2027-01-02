@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/albertocavalcante/sky/internal/atomicdir"
 	"github.com/albertocavalcante/sky/internal/cmd/skylint"
 	"github.com/albertocavalcante/sky/internal/plugins"
 )
@@ -611,5 +612,40 @@ func TestWriteProjectPreservesCompetingFile(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "hello.star")); err != nil {
 		t.Fatalf("expected a partial project: %v", err)
+	}
+}
+
+func TestNewPluginInstructions(t *testing.T) {
+	for _, args := range [][]string{{"plugin", "init", "new"}, {"plugin", "init", "--wasm", "new"}} {
+		t.Chdir(t.TempDir())
+		var out, stderr bytes.Buffer
+		if code := run(args, &out, &stderr); code != 0 || !strings.Contains(out.String(), "sky plugin run new") {
+			t.Fatalf("%v: %d stdout=%q stderr=%q", args, code, out.String(), stderr.String())
+		}
+		for path, want := range map[string]string{"README.md": "sky plugin run new", "main.go": "sky plugin run %s"} {
+			got, err := os.ReadFile(filepath.Join("new", path))
+			if err != nil || !strings.Contains(string(got), want) {
+				t.Errorf("%v: %s missing %q (read error %v)", args, path, want, err)
+			}
+		}
+	}
+}
+
+func TestNewProjectDestinationAppears(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("staged", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeProject("staged"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir("taken", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicdir.Publish("staged", "taken"); err == nil {
+		t.Fatal("replaced a competing empty directory")
+	}
+	if entries, err := os.ReadDir("taken"); err != nil || len(entries) != 0 {
+		t.Fatalf("competing directory changed: %v, %v", entries, err)
 	}
 }
