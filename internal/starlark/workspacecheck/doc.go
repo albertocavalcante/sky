@@ -1,5 +1,5 @@
 // Package workspacecheck performs cross-file and Bzlmod graph static analysis
-// for Bazel Starlark files.
+// for Bazel Starlark files, and checks loads between Buck2 files.
 //
 // It is designed to be shared by both the skycheck CLI and the skyls language
 // server without duplicating repository discovery, MODULE.bazel parsing, or

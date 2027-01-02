@@ -34,6 +34,12 @@ type Options struct {
 	// disk, such as a new file in an editor. It may be nil.
 	FileExists func(path string) bool
 
+	// BuckLoads returns a lookup for the loads in the Buck2 file at the absolute path
+	// from, or nil. The lookup returns the absolute path that a load names, which need
+	// not exist, or "" if that is not certain. It is the same for all files of a
+	// folder. Without BuckLoads, CheckBuckFile finds nothing.
+	BuckLoads func(from string) func(module string) string
+
 	// AssumeUnchanged keeps cached results without comparing them with the files on
 	// disk, and assumes that the working directory stays the same. It is for a single run over many files.
 	AssumeUnchanged bool
@@ -46,6 +52,7 @@ type Options struct {
 type Checker struct {
 	read            func(path string) ([]byte, error)
 	isOverlay       func(path string) bool
+	buckLoads       func(from string) func(module string) string
 	assumeUnchanged bool
 	dir             workdir.Dir // if assumeUnchanged
 
@@ -53,6 +60,7 @@ type Checker struct {
 	generation uint64 // changes whenever an in-flight cache fill might be stale
 	repoCache  map[string]*repoState
 	bzlCache   map[string]*bzlFileInfo
+	buckCache  map[string]*buckModule
 }
 
 type repoState struct {
@@ -72,9 +80,11 @@ func New(opts Options) *Checker {
 	return &Checker{
 		read:            rf,
 		isOverlay:       opts.FileExists,
+		buckLoads:       opts.BuckLoads,
 		assumeUnchanged: opts.AssumeUnchanged,
 		repoCache:       make(map[string]*repoState),
 		bzlCache:        make(map[string]*bzlFileInfo),
+		buckCache:       make(map[string]*buckModule),
 	}
 }
 
@@ -85,6 +95,7 @@ func (c *Checker) Reset() {
 	c.generation++
 	clear(c.repoCache)
 	clear(c.bzlCache)
+	clear(c.buckCache)
 }
 
 // Invalidate drops cached metadata for the given file paths. If any path is a
@@ -104,6 +115,7 @@ func (c *Checker) Invalidate(paths ...string) {
 			abs = filepath.Clean(p)
 		}
 		delete(c.bzlCache, abs)
+		delete(c.buckCache, abs)
 		base := filepath.Base(abs)
 		if base == ".bazelignore" || base == "MODULE.bazel" || strings.HasSuffix(base, "MODULE.bazel") ||
 			base == "WORKSPACE" || base == "WORKSPACE.bazel" || base == "BUILD" || base == "BUILD.bazel" {
@@ -148,7 +160,12 @@ func (c *Checker) CheckFile(filename string, src []byte) []checker.Diagnostic {
 		absPath = filepath.Clean(filename)
 	}
 
-	diags := c.newCheck().checkParsedFile(absPath, kind, file)
+	return inSourceOrder(c.newCheck().checkParsedFile(absPath, kind, file), hasBOM)
+}
+
+// inSourceOrder sorts diags, and moves those on the first line past a byte order mark
+// that was removed before parsing.
+func inSourceOrder(diags []checker.Diagnostic, hasBOM bool) []checker.Diagnostic {
 	if hasBOM {
 		for i := range diags {
 			if diags[i].Pos.Line == 1 && diags[i].Pos.Col > 0 {

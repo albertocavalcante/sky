@@ -273,12 +273,14 @@ func (s *Server) withWorkspaceDiagnostics(ctx context.Context, result *fileResul
 	path := uriToPath(uri)
 	findings, checkerDiags := result.findings, result.checks
 
-	// Run cross-file and Bzlmod workspace checks for Bazel files only.
+	// Other dialects have no cross-file checks.
 	if s.wsChecker != nil && strings.HasPrefix(uri, "file://") && s.isBazelDialect(path) {
 		checkerDiags = s.wsChecker.WithoutPreludeNames(path, checkerDiags)
 		if wsDiags := s.wsChecker.CheckFile(path, []byte(content)); len(wsDiags) > 0 {
 			checkerDiags = workspacecheck.Merge(checkerDiags, wsDiags)
 		}
+	} else if s.wsChecker != nil && strings.HasPrefix(uri, "file://") && s.isBuckDialect(path) {
+		checkerDiags = workspacecheck.Merge(checkerDiags, s.wsChecker.CheckBuckFile(path, []byte(content)))
 	}
 
 	if ctx.Err() != nil {
@@ -303,10 +305,33 @@ func (s *Server) withWorkspaceDiagnostics(ctx context.Context, result *fileResul
 // isBazelDialect reports whether path resolves to the built-in Bazel dialect
 // (excluding user-defined custom dialects, Buck2, and plain Starlark).
 func (s *Server) isBazelDialect(path string) bool {
+	return s.isBuiltinDialect(path, "bazel")
+}
+
+// isBuckDialect reports whether path resolves to the built-in Buck2 dialect.
+func (s *Server) isBuckDialect(path string) bool {
+	return s.isBuiltinDialect(path, "buck2")
+}
+
+func (s *Server) isBuiltinDialect(path, dialect string) bool {
 	if _, ok := s.definedDialect(path); ok {
 		return false
 	}
-	return classify(s.classifier, path).Dialect == "bazel"
+	return classify(s.classifier, path).Dialect == dialect
+}
+
+// buckLoads resolves loads in the Buck2 file at path, in the nearest open folder.
+func (s *Server) buckLoads(path string) func(module string) string {
+	provider, ok := s.builtins.(builtins.CellLoadProvider)
+	workspace := s.ensureWorkspace()
+	if !ok || workspace == nil {
+		return nil
+	}
+	roots := workspace.containing(path)
+	if len(roots) == 0 {
+		return nil
+	}
+	return provider.CellLoads("buck2", roots[0], path)
 }
 
 // workspaceCheckReadFile reads path from open editor buffers first, falling
@@ -360,9 +385,9 @@ func (s *Server) removeOpenURILocked(uri string) {
 	s.openURIs[path] = uris
 }
 
-// isBazelWorkspaceFile reports whether changes to path can affect cross-file
-// or Bzlmod workspacecheck results for other Bazel files.
-func isBazelWorkspaceFile(path string) bool {
+// isWorkspaceFile reports whether changes to path can affect workspacecheck results
+// for other files.
+func isWorkspaceFile(path string) bool {
 	base := filepath.Base(path)
 	return strings.HasSuffix(base, ".bzl") ||
 		strings.HasSuffix(base, ".scl") ||
@@ -372,7 +397,9 @@ func isBazelWorkspaceFile(path string) bool {
 		base == "WORKSPACE" ||
 		base == "WORKSPACE.bazel" ||
 		base == "prelude_bazel" ||
-		base == ".bazelignore"
+		base == ".bazelignore" ||
+		base == ".buckroot" ||
+		strings.HasPrefix(base, ".buckconfig")
 }
 
 // onlyExistenceMatters reports whether other files depend on the file at path only
@@ -418,7 +445,7 @@ func (s *Server) invalidateWatchedWorkspaceCheck(params json.RawMessage) bool {
 		}
 		path := filepath.Clean(uriToPath(change.URI))
 		paths = append(paths, path)
-		if isBazelWorkspaceFile(path) {
+		if isWorkspaceFile(path) {
 			relevant = true
 		} else if change.Type == deleted && filepath.Ext(filepath.Base(path)) == "" {
 			// A deleted directory may contain BUILD/MODULE/.bzl files without
@@ -436,12 +463,12 @@ func (s *Server) invalidateWatchedWorkspaceCheck(params json.RawMessage) bool {
 }
 
 // otherOpenDocumentsLocked returns open documents other than changedURI when a
-// Bazel workspace file changed and diagnostic notifications are active.
+// workspace file changed and diagnostic notifications are active.
 func (s *Server) otherOpenDocumentsLocked(changedURI string) []*Document {
 	if s.wsChecker == nil || s.shutdown || s.exited || s.getConn() == nil {
 		return nil
 	}
-	if !strings.HasPrefix(changedURI, "file://") || !isBazelWorkspaceFile(uriToPath(changedURI)) {
+	if !strings.HasPrefix(changedURI, "file://") || !isWorkspaceFile(uriToPath(changedURI)) {
 		return nil
 	}
 	if len(s.documents) == 0 {
@@ -456,31 +483,32 @@ func (s *Server) otherOpenDocumentsLocked(changedURI string) []*Document {
 	return others
 }
 
-// rescheduleBazelDiagnostics calls schedule for the open Bazel documents among
-// docs, with s.mu held. It classifies them before it takes s.mu, because that can
-// read files. A document that was a Bazel file at its last check counts too: another
-// check may already have noticed a new marker file such as .buckconfig.
-func (s *Server) rescheduleBazelDiagnostics(ctx context.Context, docs []*Document, schedule func(context.Context, *Document)) {
+// rescheduleWorkspaceDiagnostics calls schedule for the open Bazel and Buck2
+// documents among docs, with s.mu held. It classifies them before it takes s.mu,
+// because that can read files. A document that was one at its last check counts too:
+// another check may already have noticed a new marker file such as .buckconfig.
+func (s *Server) rescheduleWorkspaceDiagnostics(ctx context.Context, docs []*Document, schedule func(context.Context, *Document)) {
 	if len(docs) == 0 {
 		return
 	}
-	bazel := make([]bool, len(docs))
+	checked := make([]bool, len(docs))
 	for i, doc := range docs {
-		bazel[i] = strings.HasPrefix(doc.URI, "file://") && s.isBazelDialect(uriToPath(doc.URI))
+		path := uriToPath(doc.URI)
+		checked[i] = strings.HasPrefix(doc.URI, "file://") && (s.isBazelDialect(path) || s.isBuckDialect(path))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, doc := range docs {
 		if result := s.fileResults[doc.URI]; result != nil && strings.HasPrefix(doc.URI, "file://") {
-			bazel[i] = bazel[i] || result.config.dialect == "bazel"
+			checked[i] = checked[i] || result.config.dialect == "bazel" || result.config.dialect == "buck2"
 		}
-		if bazel[i] && s.documents[doc.URI] == doc {
+		if checked[i] && s.documents[doc.URI] == doc {
 			schedule(ctx, doc)
 		}
 	}
 }
 
-func (s *Server) refreshOpenBazelDiagnostics(ctx context.Context) {
+func (s *Server) refreshOpenWorkspaceDiagnostics(ctx context.Context) {
 	s.mu.RLock()
 	if s.shutdown || s.exited || s.getConn() == nil || len(s.documents) == 0 {
 		s.mu.RUnlock()
@@ -491,7 +519,7 @@ func (s *Server) refreshOpenBazelDiagnostics(ctx context.Context) {
 		docs = append(docs, doc)
 	}
 	s.mu.RUnlock()
-	s.rescheduleBazelDiagnostics(ctx, docs, s.scheduleDiagnosticsLocked)
+	s.rescheduleWorkspaceDiagnostics(ctx, docs, s.scheduleDiagnosticsLocked)
 }
 
 func sortDiagnostics(diagnostics []protocol.Diagnostic) {

@@ -256,16 +256,12 @@ func (c *check) checkParsedFile(absFile string, kind filekind.Kind, file *syntax
 				continue
 			}
 			start, end := from.Span()
-			msg := fmt.Sprintf("file %q does not export symbol %q", modStr, from.Name)
-			if hint := nearestSymbol(from.Name, targetInfo.sortedExps); hint != "" {
-				msg += fmt.Sprintf(" (did you mean %q?)", hint)
-			}
 			diags = append(diags, checker.Diagnostic{
 				Pos:      start,
 				End:      end,
 				Severity: checker.SeverityError,
 				Code:     CodeLoadMissingSymbol,
-				Message:  msg,
+				Message:  missingSymbolMessage(modStr, from.Name, targetInfo.sortedExps),
 			})
 		}
 	}
@@ -488,6 +484,14 @@ func isExcludedDevDepBasename(base string) bool {
 		}
 	}
 	return false
+}
+
+func missingSymbolMessage(module, name string, exports []string) string {
+	msg := fmt.Sprintf("file %q does not export symbol %q", module, name)
+	if hint := nearestSymbol(name, exports); hint != "" {
+		msg += fmt.Sprintf(" (did you mean %q?)", hint)
+	}
+	return msg
 }
 
 // nearestSymbol returns the closest candidate to name (ignoring case and
