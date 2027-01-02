@@ -53,6 +53,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
   and provider fields added through loops such as `enumerate([attrs])` or
   a dictionary literal's `.items()`.
+- **`skyls`** opens the target of Buck2 labels without a cell, such as
+  `//lib:hello`, and of `:hello` in a build file.
 - **`skydap`** directs you to `skytest` for tests with declared parameter cases.
   Previously, it could report a pass using the default argument without running a case.
 - **`skydap`** stops when a fixture could override a test parameter's default
