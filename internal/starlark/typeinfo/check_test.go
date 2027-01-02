@@ -148,3 +148,38 @@ func TestCheckOpaque(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckTypeNames(t *testing.T) {
+	buck2 := builtins.Environment{Names: []string{"Artifact", "Label", "Provider"}, TypeNames: []string{"Artifact", "Label"}}
+	const label = `argument of type "Label" cannot be assigned to parameter of type "Artifact"`
+	for _, tt := range []struct{ name, src, want string }{
+		{"language value", "def f() -> Artifact:\n  return 'a'", `expression of type "Literal["a"]" cannot be returned from a function with result type "Artifact"`},
+		{"default", "def f(x: Artifact = None):\n  pass", `default of type "None" cannot be assigned to parameter of type "Artifact"`},
+		{"other type", "def f(x: Artifact):\n  pass\ndef g(x: Label):\n  f(x)", label},
+		{"for a language type", "def f(x: Artifact) -> str:\n  return x", `expression of type "Artifact" cannot be returned from a function with result type "string"`},
+		{"list of a name that is not known", "def f() -> list[Provider]:\n  return 1", `expression of type "Literal[1]" cannot be returned from a function with result type "list[Unknown]"`},
+
+		{name: "same type", src: "def f(x: Artifact) -> list[Artifact]:\n  return [x]"},
+		{name: "one of two", src: "def f(x: Artifact) -> Artifact | None:\n  return x"},
+		{name: "operations", src: "def f(x: Artifact, y):\n  for a in x:\n    pass\n  return [x[y], x[1:], x.a.b, x(y), x + x, -x, y in x, x % y, x < x]"},
+		{name: "name that is not known", src: "def f(x: Provider) -> Provider:\n  return 1"},
+		{name: "element that is not known", src: "def f() -> list[Provider]:\n  return [1]"},
+		{name: "name of the file", src: "Artifact = record(a = int)\ndef f() -> Artifact:\n  return 1"},
+		{name: "loaded name", src: "load('a', 'Artifact')\ndef f() -> Artifact:\n  return 1"},
+		{name: "name that the host lacks", src: "def f() -> File:\n  return 1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := open(t, tt.src, buck2).Check(t.Context(), "a.bzl", []byte(tt.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var text string
+			for _, d := range got {
+				text += d.Message
+			}
+			if text != tt.want {
+				t.Errorf("%q, want %q", text, tt.want)
+			}
+		})
+	}
+}

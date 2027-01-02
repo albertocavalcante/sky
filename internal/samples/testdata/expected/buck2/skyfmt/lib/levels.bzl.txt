@@ -27,3 +27,10 @@ def each(ports: list[str], show: typing.Callable[[str], None]) -> None:
     """Calls a function for each port."""
     for port in ports:
         show(port)
+
+def chart(ctx: AnalysisContext, tool: Dependency) -> list[Provider]:
+    """Draws the levels of a port."""
+    image = ctx.actions.declare_output("levels.svg")
+    if RunInfo in tool:
+        ctx.actions.run(cmd_args(tool[RunInfo], image.as_output()), category = "chart")
+    return [DefaultInfo(default_output = image)]

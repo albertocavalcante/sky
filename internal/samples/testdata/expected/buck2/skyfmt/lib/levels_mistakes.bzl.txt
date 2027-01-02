@@ -14,3 +14,8 @@ def show(centimeters: int, *, unit: str = "cm") -> None:
 def evening() -> None:
     limit: int = "high"
     show(meters("4 m"), unit = limit)
+
+def station(ctx: AnalysisContext, label: Label) -> list[Provider]:
+    if label.name == "harbor":
+        return "harbor"
+    return station(label, ctx)

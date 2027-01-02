@@ -312,6 +312,11 @@ type Environment struct {
 	// Types says which type annotations the host accepts. go.starlark.net
 	// rejects them.
 	Types TypeSyntax
+
+	// TypeNames are predeclared names that stand for a type in an annotation. A value
+	// of one fits no other of them and no type of the language, so a name that takes
+	// several is not in the list. Callers treat the slice as read-only.
+	TypeNames []string
 }
 
 // EscapeSyntax says which extra escapes in string literals a host accepts

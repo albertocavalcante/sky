@@ -280,3 +280,25 @@ func TestOpaqueConstructors(t *testing.T) {
 		}
 	}
 }
+
+// A type that takes the values of another must not be in the list, or right code gets
+// a warning.
+func TestTypeNames(t *testing.T) {
+	env, _ := Provider{}.Environment("buck2", filekind.KindBzl)
+	for name, want := range map[string]bool{
+		"AnalysisContext": true, "Artifact": true, "DefaultInfo": true, "Dependency": true,
+		"Label": true, "OutputArtifact": true, "cmd_args": true,
+		"CmdArgsLike": false, "ConfiguredProvidersLabel": false, "Provider": false, "Select": false, "provider": false,
+	} {
+		if got := slices.Contains(env.TypeNames, name); got != want {
+			t.Errorf("%s stands for a type: %v, want %v", name, got, want)
+		}
+		if !slices.Contains(env.Names, name) {
+			t.Errorf("Buck2 has no %s", name)
+		}
+	}
+	// The names of the types of Bazel differ between versions.
+	if env, _ := (Provider{}).Environment("bazel", filekind.KindBzl); len(env.TypeNames) != 0 {
+		t.Errorf("types of Bazel: %v", env.TypeNames)
+	}
+}

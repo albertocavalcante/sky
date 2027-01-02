@@ -54,6 +54,16 @@ func (h host) Builtin(name string) (types.Type, bool) {
 	return h.Standard.Builtin(name)
 }
 
+// Type returns a type that only values of the same name fit. What else a value can do
+// is not known, so every operation on it is right. Another name of the host stands for
+// Unknown, which still makes `list[Provider]` a list.
+func (h host) Type(name string) (types.Type, bool) {
+	if slices.Contains(h.env.TypeNames, name) {
+		return types.NewNamed(&types.Definition{ID: "host " + name, Name: name}), true
+	}
+	return types.Unknown, slices.Contains(h.env.Names, name)
+}
+
 // Variable returns the type of the variable whose name is at span, and whether that
 // is its only definition. The type is nil if it is not known. The only error is that
 // of ctx.

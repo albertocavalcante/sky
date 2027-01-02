@@ -486,8 +486,21 @@ def sign(grams: int = "500") -> str:  # default of type Literal["500"] for an in
     return loaves("1 kg")             # an int for a str, and a string for an int
 ```
 
+In Buck2 files, it also knows Buck2's own types, such as `Artifact` and `Label`:
+
+```starlark
+def publish(file: Artifact) -> list[Provider]:
+    return "done"          # a string for a list
+
+def main(label: Label) -> list[Provider]:
+    return publish(label)  # a Label for an Artifact
+```
+
 It stays silent where it is not sure:
 
+- **Types that take several others**, such as `Provider` and `CmdArgsLike`, and what you do
+  with a value of a Buck2 type, as in `dep[DefaultInfo]`.
+- **Types of Bazel**, such as `File`. Their names differ between versions.
 - **Loaded functions**, whose types it does not know yet, and builtins.
 - **Values with several possible types.** One that fits is enough: for `x: str | None`,
   `return x` is right in a function `-> str`. Bazel's own check is stricter.
@@ -582,7 +595,8 @@ defines.
   check cleanly.
 - Buck2's own names are what the release of 2026-12-15 lists in its global
   `__buck2_builtins__`. `gen_buck2_names.go` in the same directory runs a Buck2
-  binary and writes them to `buck2_names.go`. `data.go` adds the few that the
+  binary and writes them to `buck2_names.go`, with the types among them that take no
+  value of another. `data.go` adds the few that the
   release does not list, such as `soft_error`, which older releases have.
 
 ## Output Formats
