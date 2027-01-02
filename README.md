@@ -28,12 +28,12 @@ brew install albertocavalcante/tap/sky
 sky repl -e '[x * x for x in range(5)]'
 ```
 
-Expect `[0, 1, 4, 9, 16]`. Homebrew includes the command-line tools,
-language server and debugger.
+Expect `[0, 1, 4, 9, 16]`. All the terminal examples below use `sky`.
+Homebrew also includes the [standalone tools](#which-tool-do-i-need) for VS Code.
 
 **Windows or no Homebrew?** [Download Sky for your computer](https://albertocavalcante.github.io/sky/getting-started/installation/#release-binaries)
-and [add it to your PATH](https://albertocavalcante.github.io/sky/getting-started/installation/#keep-sky-on-path)
-to use the commands below. Neither method requires Go.
+and [add it to your PATH](https://albertocavalcante.github.io/sky/getting-started/installation/#keep-sky-on-path).
+The bundle includes every command in one executable. Neither method requires Go.
 
 [Building from source](https://albertocavalcante.github.io/sky/getting-started/installation/#build-from-source)
 requires access to private modules for some tools.
@@ -52,8 +52,12 @@ def image_ref(repo, tag = "latest"):
     return "%s:%s" % (repo, tag)
 ```
 
-[`skycheck`](https://albertocavalcante.github.io/sky/tools/skycheck/) catches
-the undefined name `tga` without running the function.
+Save the helper as `image.star`. Run [`sky check`](https://albertocavalcante.github.io/sky/tools/skycheck/)
+in the same folder to catch undefined names without running the function.
+
+```bash
+sky check image.star
+```
 
 ```text
 image.star:5:43: error: undefined: tga [undefined]
@@ -61,25 +65,14 @@ image.star:5:43: error: undefined: tga [undefined]
 Found 1 error(s) and 0 warning(s) in 1 file(s)
 ```
 
-Save the helper as `image.star` and check it in the same folder.
-
-```bash
-sky check image.star
-```
-
-The first check reports `undefined: tga` and exits with code 1. Change `tga`
-to `tag` on line 5 and run the check again. You should see
-`Checked 1 file(s), no issues found`.
-
-Next, [test the helper](#test-an-image-tag-helper).
-The separate command `skycheck image.star` runs the same check. VS Code needs
-the separate tools included in the Homebrew package or the `sky-tools` archive.
+The check exits with code 1. Change `tga` to `tag` on line 5 and run it again.
+You should see `Checked 1 file(s), no issues found`.
 
 ## Test an image tag helper
 
 Use the [helper above](#catch-a-typo-in-an-error-message) with `tag` on line 5.
 To try one input, preload the file in
-[`skyrepl`](https://albertocavalcante.github.io/sky/tools/skyrepl/).
+[`sky repl`](https://albertocavalcante.github.io/sky/tools/skyrepl/).
 For an interactive prompt, omit `-e` and the expression that follows it.
 
 ```bash
@@ -90,7 +83,7 @@ This prints `"team/api:v2"`. Keep the single quotes around the two strings
 so Windows PowerShell 5.1 passes them through to Starlark.
 
 To catch a change to the default, save a test beside the helper.
-[`skytest`](https://albertocavalcante.github.io/sky/tools/skytest/) discovers
+[`sky test`](https://albertocavalcante.github.io/sky/tools/skytest/) discovers
 the test by its `test_` prefix.
 
 ```starlark
@@ -143,17 +136,13 @@ def test_empty_repo():
     assert.fails(lambda: image_ref(""), "no repository for tag latest")
 ```
 
-Both tests pass. [`skycov`](https://albertocavalcante.github.io/sky/tools/skycov/)
+Both tests pass. [`sky cov`](https://albertocavalcante.github.io/sky/tools/skycov/)
 now reports `100.0% (9/9 lines)`, including the test file. That measures lines
 executed. Neither test checks an explicit tag like `v2`.
 
 To rerun tests while editing, use `sky test --watch .`. Use [fixtures](https://albertocavalcante.github.io/sky/tools/skytest/#fixtures) to
 share setup, parameterized tests for a matrix of versions, and snapshots for
 large expected outputs. Mocks can record calls to a dependency.
-
-The remaining examples use the [standalone commands](#which-tool-do-i-need).
-Use the corresponding `sky` subcommand from the table as an alternative. For
-example, `skyquery` becomes `sky query`.
 
 ## What your application adds
 
@@ -167,7 +156,7 @@ load("image.star", "image_ref")
 deploy(image_ref("team/api"))
 ```
 
-By default, `skycheck` treats this `.star` file as plain Starlark. The
+By default, `sky check` treats this `.star` file as plain Starlark. The
 `load` statement introduces `image_ref`, but nothing in the file defines `deploy`.
 Describe that function in a [dialect file](https://albertocavalcante.github.io/sky/reference/dialect-files/)
 called `deploy.pyi`.
@@ -179,15 +168,25 @@ dialect(name = "deploy")
 def deploy(image: str): ...
 ```
 
-```console
-$ skycheck app.star
+Run the check without the dialect file first.
+
+```bash
+sky check app.star
+```
+
+```text
 app.star:4:1: error: undefined: deploy [undefined]
 
 Found 1 error(s) and 0 warning(s) in 1 file(s)
-$ skycheck --dialect=./deploy.pyi app.star
-Checked 1 file(s), no issues found
 ```
 
+Now tell Sky about `deploy`.
+
+```bash
+sky check --dialect=./deploy.pyi app.star
+```
+
+You should see `Checked 1 file(s), no issues found`.
 Change `deploy` to `deply` in `app.star` and rerun the second command.
 Sky suggests `deploy`. The dialect file tells Sky which names to expect.
 Only your application can perform the deployment.
@@ -195,16 +194,20 @@ Only your application can perform the deployment.
 See the [Tilt and Copybara descriptions](dialects/) for larger examples.
 For Bazel and Buck2, Sky already knows about project files. A `.bzl` file
 can belong to either host. Sky looks for markers such as `.buckconfig`,
-or you can select one explicitly with `skycheck --dialect=buck2 file.bzl`.
+or you can select one explicitly with `sky check --dialect=buck2 file.bzl`.
 
 ## Work in your editor
 
-Install the [VS Code extension](editors/code/README.md#installation) (preview)
-and put the separate tools on `PATH`, or set their paths in your user settings.
-Open the folder with [the two tests](#test-an-image-tag-helper) in a trusted workspace.
+The [VS Code extension](editors/code/README.md#installation) (preview) needs
+three standalone executables for this example. Homebrew includes `skyls`,
+`skytest` and `skydap`. If you downloaded the single `sky` executable, get the
+[separate tools](https://albertocavalcante.github.io/sky/getting-started/installation/#separate-tools)
+and put them on `PATH` or set their paths in VS Code.
 
-1. In `image_test.star`, click the play button in the gutter beside `test_default_tag` to run just that test with `skytest`.
-2. In `image.star`, set a breakpoint on [the `return` statement at line 6](docs/images/sky-debug.png). Back in `image_test.star`, right-click the gutter icon and choose **Debug Test**, which uses [`skydap`](https://albertocavalcante.github.io/sky/tools/skydap/).
+Install the extension and open the folder with [the two tests](#test-an-image-tag-helper) in a trusted workspace.
+
+1. In `image_test.star`, click the play button in the gutter beside `test_default_tag` to run just that test.
+2. In `image.star`, set a breakpoint on [the `return` statement at line 6](docs/images/sky-debug.png). Back in `image_test.star`, right-click the gutter icon and choose **Debug Test**, which starts the [debugger](https://albertocavalcante.github.io/sky/tools/skydap/).
 3. Look under **Locals**. The caller passed only `"team/api"`, so `tag` has its default value, `"latest"`.
 
 <picture>
@@ -215,13 +218,13 @@ Open the folder with [the two tests](#test-an-image-tag-helper) in a trusted wor
 The screenshots show the [VS Code example](editors/code/README.md#debug-a-test),
 which calls the same helper in `image.bzl` and uses module docstrings.
 
-[`skyls`](https://albertocavalcante.github.io/sky/lsp/) provides completion, hover,
+[Sky’s language server](https://albertocavalcante.github.io/sky/lsp/) provides completion, hover,
 signature help, diagnostics, formatting, references and rename. Try completing
 a name inside `load()`, then jump to its definition. In Buck2 you can follow
 labels across local cells.
 
 Sky debugs scripts in its own interpreter. To debug a live build, use
-`skydap --attach-buck2` for Buck2 or [Bazel for VS Code](https://github.com/bazel-contrib/vscode-bazel) for Bazel.
+`sky dap --attach-buck2` for Buck2 or [Bazel for VS Code](https://github.com/bazel-contrib/vscode-bazel) for Bazel.
 
 ## Find callers before a rename
 
@@ -242,14 +245,20 @@ load("//lib:image.bzl", "image_tag")
 REF = image_tag("team/api")
 ```
 
-Run [`skyquery`](https://albertocavalcante.github.io/sky/tools/skyquery/)
-from the directory containing `MODULE.bazel`. The first query finds files
-that import the library. The second points to the call on line 2.
+From the directory containing `MODULE.bazel`, use
+[`sky query`](https://albertocavalcante.github.io/sky/tools/skyquery/) to find importers.
 
-```console
-$ skyquery 'loadedby("//lib:image.bzl")'
-app/defs.bzl
-$ skyquery --output=location 'calls(image_tag, //...)'
+```bash
+sky query 'loadedby("//lib:image.bzl")'
+```
+
+The result is `app/defs.bzl`. Now find calls to `image_tag` across the project.
+
+```bash
+sky query --output=location 'calls(image_tag, //...)'
+```
+
+```text
 app/defs.bzl:2: image_tag
 ```
 
@@ -261,11 +270,11 @@ If `facade/exports.bzl` re-exports the helper as `make`, follow that file’s
 importers and search for the name they use.
 
 ```bash
-skyquery 'loadedby("//facade:exports.bzl")'
-skyquery --output=location 'calls(make, //app/...)'
+sky query 'loadedby("//facade:exports.bzl")'
+sky query --output=location 'calls(make, //app/...)'
 ```
 
-For the other direction, `skyquery 'allloads(//app/...)'` lists what
+For the other direction, `sky query 'allloads(//app/...)'` lists what
 `app` loads directly or indirectly.
 
 </details>
@@ -277,17 +286,20 @@ For the other direction, `skyquery 'allloads(//app/...)'` lists what
 > Older ones can report a clean file even with this broken import.
 > Only local Bazel files get this check. Buck2 files skip it.
 
-Run `skycheck .` and confirm all five files pass. Rename `image_tag` to
+Run `sky check .` and confirm all five files pass. Rename `image_tag` to
 `image_ref` in **`lib/image.bzl` only**. Check the caller again.
 
-```console
-$ skycheck app/defs.bzl
+```bash
+sky check app/defs.bzl
+```
+
+```text
 app/defs.bzl:1:26: error: file "//lib:image.bzl" does not export symbol "image_tag" (did you mean "image_ref"?) [load-missing-symbol]
 
 Found 1 error(s) and 0 warning(s) in 1 file(s)
 ```
 
-In `app/defs.bzl`, change both occurrences of `image_tag` to `image_ref` and run `skycheck .`.
+In `app/defs.bzl`, change both occurrences of `image_tag` to `image_ref` and run `sky check .`.
 All five files should pass again.
 
 Sky checks local Bazel loads for missing files, package boundaries,
@@ -297,23 +309,27 @@ not fetch external repositories to verify their exports.
 
 ## Which tool do I need?
 
-The [release](https://github.com/albertocavalcante/sky/releases) has all of these tools.
-Use the `sky` commands with either the single executable or the separate tools.
+Start with the `sky` bundle. It runs every command in the table.
 
-| Task                                   | Tool                                                     | Bundle      |
-| -------------------------------------- | -------------------------------------------------------- | ----------- |
-| Catch undefined names                  | [`skycheck`](#catch-a-typo-in-an-error-message)          | `sky check` |
-| Test a helper                          | [`skytest`](#test-an-image-tag-helper)                   | `sky test`  |
-| Find untested lines                    | [`skycov`](#test-an-image-tag-helper)                    | `sky cov`   |
-| Try an expression                      | [`skyrepl`](#test-an-image-tag-helper)                   | `sky repl`  |
-| Follow definitions and get completions | [`skyls`](#work-in-your-editor)                          | `sky ls`    |
-| Step through a script or test          | [`skydap`](#work-in-your-editor)                         | `sky dap`   |
-| Preview lint fixes                     | [`skylint`](#review-a-patch)                             | `sky lint`  |
-| Check formatting                       | [`skyfmt`](#review-a-patch)                              | `sky fmt`   |
-| Generate library docs                  | [`skydoc`](#document-a-library)                          | `sky doc`   |
-| Report failures and enforce coverage   | [`sky-ci`](#report-test-results-in-ci)                   | `sky ci`    |
-| Find callers and importers             | [`skyquery`](#find-callers-before-a-rename)              | `sky query` |
-| Check local Bazel imports              | [`skycheck`](#check-for-broken-imports-after-the-rename) | `sky check` |
+**Only need one command?** Each tool also ships as a smaller standalone
+executable. For example, if a CI job only checks Starlark files, copy just
+`skycheck` from the [`sky-tools` archive](https://albertocavalcante.github.io/sky/getting-started/installation/#separate-tools)
+into the image. It runs the same checks as `sky check`.
+
+| Task                                                                    | Command     | Standalone |
+| ----------------------------------------------------------------------- | ----------- | ---------- |
+| [Catch undefined names](#catch-a-typo-in-an-error-message)              | `sky check` | `skycheck` |
+| [Test a helper](#test-an-image-tag-helper)                              | `sky test`  | `skytest`  |
+| [Find untested lines](#test-an-image-tag-helper)                        | `sky cov`   | `skycov`   |
+| [Try an expression](#test-an-image-tag-helper)                          | `sky repl`  | `skyrepl`  |
+| [Follow definitions and get completions](#work-in-your-editor)          | `sky ls`    | `skyls`    |
+| [Step through a script or test](#work-in-your-editor)                   | `sky dap`   | `skydap`   |
+| [Preview lint fixes](#review-a-patch)                                   | `sky lint`  | `skylint`  |
+| [Check formatting](#review-a-patch)                                     | `sky fmt`   | `skyfmt`   |
+| [Generate library docs](#document-a-library)                            | `sky doc`   | `skydoc`   |
+| [Report failures and enforce coverage](#report-test-results-in-ci)      | `sky ci`    | `sky-ci`   |
+| [Find callers and importers](#find-callers-before-a-rename)             | `sky query` | `skyquery` |
+| [Check local Bazel imports](#check-for-broken-imports-after-the-rename) | `sky check` | `skycheck` |
 
 ### Try features on main
 
@@ -330,12 +346,12 @@ Apple silicon, run these commands in the extracted directory.
 ```bash
 shasum -a 256 -c checksums-darwin-arm64.txt &&
   mkdir -p "$HOME/.local/bin" &&
-  install -m 0755 skycheck-darwin-arm64 "$HOME/.local/bin/skycheck"
+  install -m 0755 sky_full-darwin-arm64 "$HOME/.local/bin/sky"
 ```
 
-Put `$HOME/.local/bin` on your `PATH` and repeat the install step for each
-tool you need. For the bundle, install `sky_full-<os>-<arch>` as `sky`.
-The snapshot’s `sky-<os>-<arch>` is only a launcher. On Windows, keep `.exe`.
+Put `$HOME/.local/bin` on your `PATH`. Choose `sky_full-<os>-<arch>` for the
+bundle. The snapshot’s `sky-<os>-<arch>` is only a launcher for the standalone
+tools. On Windows, keep `.exe`.
 
 ## Working alongside Bazel tools
 
@@ -356,46 +372,46 @@ registers, run it in Bazel. [Sky’s interpreter can behave differently](https:/
 
 ## Review a patch
 
-- **[`skylint`](https://albertocavalcante.github.io/sky/tools/skylint/)** applies
+- **[`sky lint`](https://albertocavalcante.github.io/sky/tools/skylint/)** applies
   Buildifier warnings for Bazel files and a smaller set for other dialects.
-  After the typo fix, `skylint image.star` still warns about
+  After the typo fix, `sky lint image.star` still warns about
   the missing module docstring. The existing docstring describes the function.
-  Preview available fixes with `skylint --fix --diff image.star`. This warning
+  Preview available fixes with `sky lint --fix --diff image.star`. This warning
   needs a description from you.
-- **[`skyfmt`](https://albertocavalcante.github.io/sky/tools/skyfmt/)** prints
-  formatted code by default. Use `skyfmt -d image.star` for a diff, `-w` to write
+- **[`sky fmt`](https://albertocavalcante.github.io/sky/tools/skyfmt/)** prints
+  formatted code by default. Use `sky fmt -d image.star` for a diff, `-w` to write
   or `--check` in CI. The default uses Buildtools. Try `-engine=compare` to
   compare it with Sky’s experimental formatter without writing changes.
   Projects that require exact Buildifier output should check the
   [formatting differences](https://albertocavalcante.github.io/sky/tools/skyfmt/#compatibility-with-buildifier).
 
-Both `skycheck` and `skylint` support JSON and SARIF reports for automation.
+Both `sky check` and `sky lint` support JSON and SARIF reports for automation.
 They overlap on unused names. Only the linter offers automatic fixes.
 
 ## Document a library
 
-**[`skydoc`](https://albertocavalcante.github.io/sky/tools/skydoc/)** reads one
-file at a time. Run `skydoc image.star` for Markdown with the function signature,
-default tag and docstring, or use `skydoc -format json image.star` for a custom site.
+**[`sky doc`](https://albertocavalcante.github.io/sky/tools/skydoc/)** reads one
+file at a time. Run `sky doc image.star` for Markdown with the function signature,
+default tag and docstring, or use `sky doc -format json image.star` for a custom site.
 
 ## Report test results in CI
 
-**[`sky-ci`](https://albertocavalcante.github.io/sky/tools/sky-ci/)** turns
+**[`sky ci`](https://albertocavalcante.github.io/sky/tools/sky-ci/)** turns
 test results into annotations and summaries. To enforce a line coverage
 threshold, run this in Bash beside [`image_test.star`](#test-an-image-tag-helper).
 
 ```bash
 set -o pipefail
-skytest -json -coverage -coverprofile cov.json . |
-  sky-ci -coverage-file cov.json -coverage-threshold 90
+sky test -json -coverage -coverprofile cov.json . |
+  sky ci -coverage-file cov.json -coverage-threshold 90
 ```
 
 The [coverage breakdown](#test-an-image-tag-helper) includes the tests.
 With just the first test, 85.7% fails the 90% threshold. With both tests,
 all nine lines run and the check passes.
 
-`pipefail` keeps a failure in either command visible. For GitHub annotations without `sky-ci`,
-use `skytest -github .`. For JUnit XML, use `skytest -junit .`. See the
+`pipefail` keeps a failure in either command visible. To emit GitHub annotations
+directly, use `sky test -github .`. For JUnit XML, use `sky test -junit .`. See the
 [Sky test action](sky-action/README.md).
 
 ## Further reading
