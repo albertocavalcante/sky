@@ -79,11 +79,19 @@ func (f *File) Check(ctx context.Context, filename string, src []byte) ([]checke
 				End:      annotation.PositionAt(filename, src, bom+at.End),
 				Severity: checker.SeverityWarning,
 				Code:     CodeTypeError,
+				Kind:     kindOf(m.Kind),
 				Message:  lowerFirst(m.Text),
 			})
 		}
 	}
 	return problems, nil
+}
+
+func kindOf(k infer.Kind) checker.Kind {
+	if k == infer.NotIterable {
+		return checker.NotIterable
+	}
+	return checker.OtherKind
 }
 
 func lowerFirst(s string) string {
