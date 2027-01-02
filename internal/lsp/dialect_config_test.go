@@ -623,7 +623,7 @@ func TestDialectConfigInvalid(t *testing.T) {
 	s, out := projectServer(t)
 	told := 0
 	for _, step := range []struct{ config, want, message string }{
-		{"[dialect]\ndefault = \"buck3\"\n", "bazel", "goes by the file names. config"},
+		{"[dialect]\ndefault = \"buck3\"\n", "bazel", "until this is fixed. config"},
 		{buck2Table, "buck2", ""},
 		{"[dialect", "buck2", "keeps the last valid ones"},
 		{"[[dialect.rules]]\npaths = [\"BUCK\"]\nuse = \"bazel\"\n", "buck2", "would do nothing"},

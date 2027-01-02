@@ -295,7 +295,10 @@ func (f fileStates) changed() bool {
 type inputError struct {
 	error
 	inputs fileStates
-	kinds  *choice.Classifier // it says how to format files all the same, or is nil
+	kinds  *choice.Classifier // what is known without the names, or nil
 }
+
+// formats reports whether enough is known to format files all the same.
+func (e *inputError) formats() bool { return e.kinds != nil && !e.kinds.Unread() }
 
 func (e *inputError) Unwrap() error { return e.error }

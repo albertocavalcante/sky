@@ -230,12 +230,42 @@ func TestDefinedDialectReplacesCoreNames(t *testing.T) {
 	}
 }
 
-// Formatting does not need the names, so a mistake in a dialect file does not stop it.
+// A dialect file that cannot be read can say that a file is not one of Bazel, so the
+// editor must not sort it. The last valid content of the file applies, if there was any.
+func TestFormatWithUnreadDialectFile(t *testing.T) {
+	const good = "dialect(name = \"deploy\", files = [\"BUILD\"])\n"
+	t.Setenv("SKY_CONFIG", "")
+	for _, broken := range []string{"x", ""} { // the second file is missing
+		base := t.TempDir()
+		createTestFile(t, base, "sky.toml", deployTable)
+		if broken != "" {
+			createTestFile(t, base, "deploy.pyi", broken)
+		}
+		s, _ := projectServer(t)
+		uri := pathToURI(filepath.Join(base, "BUILD"))
+		if got := editorFormat(t, s, uri, dialectBuildSource); got != dialectBuildSource {
+			t.Errorf("%q: formatted as\n%s", broken, got)
+		}
+		// A long message loses its end, so this comes before the error with its paths.
+		problem := s.dialects.lookup(base).problem
+		if before, _, ok := strings.Cut(problem, "formats no files"); !ok || strings.Count(before, base) != 1 {
+			t.Errorf("%q: %s", broken, problem)
+		}
+		for _, content := range []string{good, "x = 1"} {
+			createTestFile(t, base, "deploy.pyi", content)
+			if _, kind, err := s.formatRule(uri); err != nil || kind != filekind.KindStarlark {
+				t.Errorf("%q after %q: %q, %v", content, broken, kind, err)
+			}
+		}
+	}
+}
+
+// Formatting does not need the names, so a mistake in them does not stop it.
 func TestFormatWithBrokenDialectFile(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
 	createTestFile(t, base, "sky.toml", deployTable+"[[dialect.rules]]\npaths = [\"lib\"]\nuse = \"deploy\"\n")
-	createTestFile(t, base, "deploy.pyi", "x")
+	createTestFile(t, base, "deploy.pyi", "dialect(name = \"deploy\")\nx: Optional[str]\n")
 	s, _ := projectServer(t)
 	for name, want := range map[string]filekind.Kind{"BUILD": filekind.KindBUILD, "lib/BUILD": filekind.KindStarlark} {
 		if _, got, err := s.formatRule(pathToURI(filepath.Join(base, filepath.FromSlash(name)))); err != nil || got != want {
@@ -313,7 +343,7 @@ func TestDefinedDialectAndMarkers(t *testing.T) {
 // a dialect file has a mistake or the configuration is in Starlark.
 func TestMarkersBesideOtherConfigs(t *testing.T) {
 	for name, files := range map[string]map[string]string{
-		"broken dialect file": {"sky.toml": deployTable, "deploy.pyi": "x"},
+		"broken dialect file": {"sky.toml": deployTable, "deploy.pyi": "dialect(name = \"deploy\")\nx: Optional[str]\n"},
 		"config.sky":          {"config.sky": "def configure():\n    return {}\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
