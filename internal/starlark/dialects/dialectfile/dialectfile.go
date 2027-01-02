@@ -51,6 +51,8 @@ type File struct {
 	LoadSuffix string
 	// RootFiles are the names of files that mark a directory as the one that "//" means.
 	RootFiles []string
+	// LoadFunctions are the names of functions whose first argument is a path as in load().
+	LoadFunctions []string
 	// FormatStyle is the name of the formatter to match, or "" for the style of Sky.
 	FormatStyle string
 	Doc         string
@@ -155,6 +157,11 @@ func checkLoadSuffix(suffix string) string {
 		return "it contains a control character"
 	}
 	return ""
+}
+
+func isIdentifier(name string) bool {
+	return name != "" && (name[0] < '0' || name[0] > '9') &&
+		strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == ""
 }
 
 // checkRootFile returns what is wrong with a name in root_files, or "".

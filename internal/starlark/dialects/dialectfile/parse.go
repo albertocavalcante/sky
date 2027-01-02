@@ -23,7 +23,9 @@ const (
 	// maxRootFiles is the limit for root_files. The editor looks for each of them in
 	// every directory above a file.
 	maxRootFiles = 10
-	maxPattern   = 255
+	// maxLoadFunctions is the limit for load_functions.
+	maxLoadFunctions = 10
+	maxPattern       = 255
 
 	// maxBrackets bounds nested brackets, for which the parser calls itself.
 	maxBrackets = 32
@@ -165,7 +167,7 @@ func (p *parser) file(name string) (*File, error) {
 }
 
 // settings are the arguments of dialect(...).
-var settings = []string{"format", "name", "extends", "files", "implementation", "syntax", "load_suffix", "root_files", "format_style"}
+var settings = []string{"format", "name", "extends", "files", "implementation", "syntax", "load_suffix", "root_files", "load_functions", "format_style"}
 
 // header reads dialect(...). It stops at a newer format before it looks at what
 // that format may have added.
@@ -254,6 +256,17 @@ func (p *parser) header(f *File) error {
 					return p.failAt(item, "more than %d root files", maxRootFiles)
 				}
 				f.RootFiles = append(f.RootFiles, item.value)
+				return nil
+			})
+		case "load_functions":
+			err = p.texts(func(item token) error {
+				if !isIdentifier(item.value) {
+					return p.failAt(item, "load function %q: it must be the name of a global function", shorten(item.value))
+				}
+				if len(f.LoadFunctions) == maxLoadFunctions {
+					return p.failAt(item, "more than %d load functions", maxLoadFunctions)
+				}
+				f.LoadFunctions = append(f.LoadFunctions, item.value)
 				return nil
 			})
 		case "format_style":

@@ -56,14 +56,9 @@ func (s *Server) definition(params json.RawMessage, snap *definitionSnapshot) (a
 
 	file, lines := names.file, doc.lineIndex()
 	// A load path is a string, so it can include punctuation and whitespace.
-	for _, stmt := range file.Stmt {
-		load, ok := stmt.(*build.LoadStmt)
-		if !ok {
-			continue
-		}
-		r := definitionRange(lines, load.Module)
-		if p.Position != r.End && rangesIntersect(r, protocol.Range{Start: p.Position, End: p.Position}) {
-			return s.moduleDefinition(load.Module.Value, path, snap)
+	for _, module := range append(loadPaths(file, lines), s.calledPaths(doc, path)...) {
+		if module.contains(p.Position) {
+			return s.moduleDefinition(module.name, path, snap)
 		}
 	}
 
@@ -383,6 +378,12 @@ func (s *Server) recoveredDefinition(doc *Document, path string, pos protocol.Po
 		}
 		if pos != r.End && rangesIntersect(r, protocol.Range{Start: pos, End: pos}) {
 			return s.moduleDefinition(module, path, snap)
+		}
+	}
+
+	for _, module := range s.calledPaths(doc, path) {
+		if module.contains(pos) {
+			return s.moduleDefinition(module.name, path, snap)
 		}
 	}
 
