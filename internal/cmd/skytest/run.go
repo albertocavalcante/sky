@@ -60,6 +60,11 @@ func Run(args []string) int {
 
 // RunWithIO allows custom IO for embedding/testing.
 func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	report := cli.NewReport(stdout)
+	return report.Exit("skytest", run(ctx, args, report, stderr), exitError, stderr)
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var (
 		jsonFlag            bool
 		junitFlag           bool

@@ -26,6 +26,7 @@ go_test(
         "ci_test.go",
         "github_summary_test.go",
         "input_test.go",
+        "output_error_test.go",
     ],
     embed = [":ci"],
     deps = ["//internal/cmd/skytest"],

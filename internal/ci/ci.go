@@ -58,6 +58,11 @@ type Config struct {
 
 // Run executes the CI reporter with the given arguments.
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	report := cli.NewReport(stdout)
+	return report.Exit("sky-ci", run(args, stdin, report, stderr), exitError, stderr)
+}
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg := Config{
 		Annotations: true,
 		Summary:     true,

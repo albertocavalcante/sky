@@ -45,6 +45,11 @@ func Run(args []string) int {
 
 // RunWithIO allows custom IO for embedding/testing.
 func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	report := cli.NewReport(stdout)
+	return report.Exit("skyfmt", run(ctx, args, stdin, report, stderr), exitError, stderr)
+}
+
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var (
 		writeFlag   bool
 		diffFlag    bool

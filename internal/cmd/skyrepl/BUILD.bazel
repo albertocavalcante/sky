@@ -29,6 +29,7 @@ go_test(
         "interrupt_test.go",
         "loader_test.go",
         "loader_unix_test.go",
+        "output_error_test.go",
         "run_test.go",
     ],
     embed = [":skyrepl"],
