@@ -1,0 +1,19 @@
+# Dicts: keys are sorted, unless a comment says otherwise.
+thing(
+    name = "dicts",
+    env = {"Z": "1", "A": "2", "M": {"y": 1, "x": 2}},
+    mixed = {"z": 1, KEY: 2, "a": 3},
+)
+
+# @unsorted-dict-items
+ORDERED = {
+    "critical": 1,
+    "low": 3,
+    "high": 2,
+}
+
+SORTED = {
+    # about z
+    "z": 1,
+    "a": 2,  # about a
+}

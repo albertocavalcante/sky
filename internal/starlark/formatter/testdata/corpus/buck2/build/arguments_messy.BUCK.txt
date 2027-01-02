@@ -1,0 +1,28 @@
+# Arguments: some names go first, such as name, and some last, such as deps.
+# The others go between them, sorted by name.
+cxx_library(
+    visibility = ["PUBLIC"],
+    deps = ["//a:a"],
+    zebra = 1,
+    exported_deps = ["//b:b"],
+    srcs = ["a.cpp"],
+    apple = 2,
+    headers = ["a.h"],
+    name = "args",
+)
+
+# Sorting changes the order of these calls.
+cxx_library(name = "calls", b = first(), a = second())
+
+cxx_library("positional", deps = [], compiler_flags = [], name = "p")
+
+cxx_library(
+    # About the dependencies.
+    deps = ["//a:a"],
+    # About the name.
+    name = "comments",  # after the name
+)
+
+outer(z = inner(z = 1, name = "i"), name = "nested")
+
+cxx_library(name = "spread", z = 1, **common)
