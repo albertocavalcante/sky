@@ -326,7 +326,7 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 	snapshots := tester.NewSnapshotManager(false)
 	thread.SetLocal(tester.SnapshotManagerKey, snapshots)
 
-	guard := defaultFixtureGuard{globals: globals, program: launch.fixtureProgram, cwd: launch.Cwd}
+	guard := defaultFixtureGuard{globals: globals, program: launch.fixtureProgram, cwd: launch.fixtureCwd}
 	passed := 0
 	failed := 0
 	skipped := 0

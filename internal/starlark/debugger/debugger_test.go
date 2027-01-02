@@ -899,20 +899,29 @@ func TestDebugTestModeConftestLaunchCwd(t *testing.T) {
 	}
 	writeStarFile(t, project, "a_test.star", "def test_a(port = 80):\n    pass\n")
 	t.Chdir(project)
-	c := daptest.StartPipe(t, debugger.NewAdapter())
-	c.Initialize(t)
-	c.ExpectInitialized(t)
-	c.Launch(t, map[string]any{"program": "a_test.star", "mode": "test", "cwd": "."})
-	c.ConfigurationDone(t)
-	exit, events := c.DrainUntilTerminated(t)
-	var output strings.Builder
-	for _, event := range events {
-		output.WriteString(event.Output)
+	client := filepath.Join(base, "client")
+	for _, args := range []map[string]any{
+		{"program": "a_test.star", "mode": "test", "cwd": "."},
+		{
+			"program": filepath.Join(client, "a_test.star"), "mode": "test", "cwd": client,
+			"substitutePath": []map[string]string{{"from": client, "to": project}},
+		},
+	} {
+		c := daptest.StartPipe(t, debugger.NewAdapter())
+		c.Initialize(t)
+		c.ExpectInitialized(t)
+		c.Launch(t, args)
+		c.ConfigurationDone(t)
+		exit, events := c.DrainUntilTerminated(t)
+		var output strings.Builder
+		for _, event := range events {
+			output.WriteString(event.Output)
+		}
+		if exit != 0 || !strings.Contains(output.String(), "PASS test_a") {
+			t.Errorf("cwd %q: exit %d, output %q", args["cwd"], exit, output.String())
+		}
+		c.Disconnect(t, false)
 	}
-	if exit != 0 || !strings.Contains(output.String(), "PASS test_a") {
-		t.Errorf("exit %d, output %q", exit, output.String())
-	}
-	c.Disconnect(t, false)
 }
 
 func TestDebugTestModeConftestBesideLink(t *testing.T) {

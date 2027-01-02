@@ -54,7 +54,7 @@ type LaunchArgs struct {
 
 	// skytest searches beside the selected file, even when it is a symlink.
 	// Program is canonicalized separately for breakpoints and source identity.
-	fixtureProgram string
+	fixtureProgram, fixtureCwd string
 }
 
 type stepKind int
@@ -337,6 +337,7 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 	}
 	args.Program = program
 	args.fixtureProgram = mappedProgram
+	args.fixtureCwd = candidateMapper.ToServer(args.Cwd)
 	a.launch = args
 	a.configPending = args.UseTestConfig
 	a.launched = true
