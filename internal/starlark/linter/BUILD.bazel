@@ -33,6 +33,7 @@ go_library(
         "//internal/starlark/annotation",
         "//internal/starlark/classifier",
         "//internal/starlark/filekind",
+        "//internal/starlark/lexical",
         "//internal/starlark/parsecompat",
         "//internal/starlark/source",
         "//internal/starlark/validator",

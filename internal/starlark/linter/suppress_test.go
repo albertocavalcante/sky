@@ -651,7 +651,7 @@ func TestSuppressionParser_OwnLineCoversCompoundStatements(t *testing.T) {
 }
 
 func TestCommentStartsCRLFContinuedString(t *testing.T) {
-	starts := findCommentStarts(strings.Split("x = \"text\\\r\n# skylint: disable=rule\r\nend\"\r\n", "\n"))
+	starts := commentStarts([]byte("x = \"text\\\r\n# skylint: disable=rule\r\nend\"\r\n"))
 	if starts[1] != -1 {
 		t.Errorf("comment inside continued string at %d", starts[1])
 	}
