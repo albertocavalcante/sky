@@ -122,6 +122,15 @@ func TestDialectFileFormatStyle(t *testing.T) {
 			t.Errorf("%q: code %d, stderr %q, got\n%s", tc.args, code, stderr, stdout)
 		}
 	}
+	enter(t, map[string]string{"d.pyi": "dialect(name = \"old\", format_style = \"buildifier@10.2\")\n", "a.star": comma})
+	if code, stdout, stderr := skyfmt("", "--dialect=./d.pyi", "a.star"); code != exitOK || stdout != tight {
+		t.Errorf("buildifier@10.2: code %d, stderr %q, got\n%s", code, stderr, stdout)
+	}
+	enter(t, map[string]string{
+		"sky.toml": "[dialect]\ndefinitions = [\"d.pyi\"]\n",
+		"d.pyi":    "dialect(name = \"luci\", files = [\"*.cfg\"], format_style = \"lucicfg\")\n",
+		"a.cfg":    comma,
+	})
 	// Both engines have the style, so they agree.
 	if code, _, stderr := skyfmt("", "-engine=compare", "a.cfg"); code != exitOK {
 		t.Errorf("compare: code %d, %s", code, stderr)

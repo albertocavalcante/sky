@@ -22,6 +22,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - A [dialect file](https://albertocavalcante.github.io/sky/reference/dialect-files/#format-style)
   can set `format_style = "lucicfg"`. **skyfmt** and the editor then match
   the brackets of `lucicfg fmt`, so the two no longer undo each other.
+  `format_style = "buildifier@10.2"` does this for buildifier 10.1 and 10.2, and
+  for 8.5 unless a comment stands before the `)` of a `def`.
 
 ### Changed
 

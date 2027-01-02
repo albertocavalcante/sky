@@ -103,7 +103,7 @@ it, a version of Sky that is too old for your file can say so.
 | `implementation` | The Starlark interpreter that the tool uses: `go` (the default), `java` or `rust` |
 | `load_suffix` | Optional file suffix (such as `.ext`) that the host appends to `load()` module paths when omitted |
 | `syntax` | What the tool switches on, see below |
-| `format_style` | The tool's own formatter, if `skyfmt` and the editor should match it. The only value now is `lucicfg`, see [below](#format-style) |
+| `format_style` | The tool's own formatter, if `skyfmt` and the editor should match it: `lucicfg` or `buildifier@10.2`, see [below](#format-style) |
 
 ### Syntax
 
@@ -145,14 +145,20 @@ October 2022, for LUCI configuration:
 dialect(format = 1, name = "lucicfg", files = ["*.star"], format_style = "lucicfg")
 ```
 
-It changes two things:
+`format_style = "buildifier@10.2"` is for a tool whose files you format with buildifier
+8.5 to 10.2. Version 10.3.0 changed the brackets, and Sky follows it without a setting.
+A dialect file cannot describe Bazel, so there is no setting yet for your `BUILD` and
+`.bzl` files.
+
+Both change two things:
 
 - In a call over several lines, there is no comma after a final `*args` or `**kwargs`.
 - In a `def` over several lines, `):` follows the last parameter, without a comma.
 
 If a comment stands between the last parameter of a `def` and the `)`, both stay on
-their lines. `lucicfg fmt` moves the comment. Sky does not read the formatting rules that a project
-can set with `pkg.options.fmt_rules` in `PACKAGE.star`.
+their lines. Buildifier 10.1 and 10.2 do the same, but `lucicfg fmt` and buildifier 8.5
+move the comment behind `):`. Sky does not read the formatting rules that a project can
+set with `pkg.options.fmt_rules` in `PACKAGE.star`.
 
 An older Sky does not know this setting, and reports it as a mistake in the file.
 
