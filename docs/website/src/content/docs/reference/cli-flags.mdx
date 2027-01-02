@@ -193,6 +193,8 @@ Formats Starlark files. With no paths, reads from stdin and writes to stdout.
 Flags:
   -check
         exit with non-zero status if files need formatting
+  -compare string
+        show how two styles differ, as in default,lucicfg, and write no file
   -d    display diff instead of formatted output
   -dialect dialect
         dialect of files whose name does not settle it, such as .bzl: bazel, buck2, starlark, the path of a dialect file, or a name that the [dialect] config defines. A dialect file applies to each file you name, and in a directory to those that its patterns match (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
@@ -200,6 +202,8 @@ Flags:
         format engine: buildtools (default), cst, or compare
   -exclude string
         comma-separated directory names to skip during recursive discovery
+  -style string
+        write this style instead of the default: default, buildifier@10.2, lucicfg
   -type string
         file type: build, bzl, workspace, module, default
   -version

@@ -26,6 +26,9 @@ Sky is a pre-release: commands, flags and output can still change.
   the brackets of `lucicfg fmt`, so the two no longer undo each other.
   `format_style = "buildifier@10.2"` does this for buildifier 10.1 and 10.2, and
   for 8.5 unless a comment stands before the `)` of a `def`.
+- **`skyfmt --style=NAME`** writes one of these styles without a dialect file, also
+  for Bazel files. **`skyfmt --compare=A,B`** shows how two styles differ on your
+  files and writes nothing.
 - A dialect file can name the files that mark a project root with `root_files`.
   **skyls** then finds `load("//...")` from the nearest one, also in nested projects.
   With `load_functions`, it also opens the paths in calls such as `exec("//a.star")`.

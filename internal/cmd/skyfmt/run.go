@@ -27,7 +27,7 @@ import (
 // Exit codes
 const (
 	exitOK          = 0
-	exitNeedsFormat = 1 // --check mode: files need formatting; --engine=compare: engines disagree
+	exitNeedsFormat = 1 // --check mode: files need formatting; compare modes: the results differ
 	exitError       = 2 // error occurred
 )
 
@@ -60,6 +60,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		engineFlag  string
 		excludeFlag string
 		dialectFlag string
+		styleFlag   string
+		compareFlag string
 	)
 
 	fs := flag.NewFlagSet("skyfmt", flag.ContinueOnError)
@@ -70,6 +72,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	fs.StringVar(&typeFlag, "type", "", "file type: build, bzl, workspace, module, default")
 	fs.BoolVar(&versionFlag, "version", false, "print version and exit")
 	fs.StringVar(&engineFlag, "engine", "", "format engine: buildtools (default), cst, or compare")
+	fs.StringVar(&styleFlag, "style", "", "write this style instead of the default: "+styleNames())
+	fs.StringVar(&compareFlag, "compare", "", "show how two styles differ, as in default,lucicfg, and write no file")
 	fs.StringVar(&excludeFlag, "exclude", "", "comma-separated directory names to skip during recursive discovery")
 	fs.Func("dialect", choice.FlagHelp, func(value string) error {
 		dialectFlag = value
@@ -135,6 +139,27 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		cli.Writeln(stderr, "skyfmt: -engine=compare cannot be combined with -w (compare writes neither output)")
 		return exitError
 	}
+	style, err := findStyle(styleFlag)
+	if err != nil {
+		cli.Writef(stderr, "skyfmt: %v\n", err)
+		return exitError
+	}
+	var compared comparison
+	if isCompare {
+		compared = compareEngines()
+	}
+	if compareFlag != "" {
+		if writeFlag || styleFlag != "" || isCompare {
+			cli.Writeln(stderr, "skyfmt: --compare cannot be combined with -w, --style or -engine=compare")
+			return exitError
+		}
+		a, b, err := findStyles(compareFlag)
+		if err != nil {
+			cli.Writef(stderr, "skyfmt: %v\n", err)
+			return exitError
+		}
+		compared, isCompare = compareStyles(engine, a, b), true
+	}
 	kind, err := parseTypeFlag(typeFlag)
 	if err != nil {
 		cli.Writef(stderr, "skyfmt: %v\n", err)
@@ -157,14 +182,17 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return exitError
 	}
 
-	// Compare mode runs both engines and reports divergence regardless of
+	dialectRule := ruleOf
+	ruleOf = func(path string) rule { return style.apply(dialectRule(path)) }
+
+	// Compare mode formats in both ways and reports divergence regardless of
 	// the other flags; it never writes formatted output to stdout (the
 	// divergence report goes to stdout instead).
 	if isCompare {
 		if len(paths) == 0 {
-			return compareStdin(ctx, stdin, stdout, stderr, ruleOf(stdinName))
+			return compared.compareStdin(ctx, stdin, stdout, stderr, ruleOf(stdinName))
 		}
-		return comparePaths(ctx, paths, stdout, stderr, ruleOf, isSource, excludes...)
+		return compared.comparePaths(ctx, paths, stdout, stderr, ruleOf, isSource, excludes...)
 	}
 
 	// No paths: read from stdin
