@@ -180,6 +180,10 @@ search for **Sky - Starlark** to work with the active file instead.
 | **Debug Current File**      | Runs the active Starlark file as a script. It won’t call test functions automatically. |
 | **Restart Language Server** | Restarts `skyls` after a configuration change or startup failure.                      |
 
+The **Run Test** and **Debug Test** commands in the palette require a trusted
+workspace and a saved `*_test.star` or `test_*.star` file. Sky saves changes to
+the selected test file before starting.
+
 In a trusted local workspace, **Debug Test** looks for test stubs and
 preludes from the workspace folder, like **Run Test**. Check `SKY_CONFIG`
 and parent directories up to the Git root (or filesystem root outside Git).

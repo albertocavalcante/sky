@@ -302,6 +302,18 @@
           "description": "How much of the communication with the language server to trace. Only takes effect while the log level of the Sky - Starlark output is Trace; that level also turns 'off' into 'messages'."
         }
       }
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "sky-starlark.runTest",
+          "when": "resourceScheme == file && resourceFilename =~ /^(test_.*|.*_test)\\.star$/"
+        },
+        {
+          "command": "sky-starlark.debugTest",
+          "when": "resourceScheme == file && resourceFilename =~ /^(test_.*|.*_test)\\.star$/"
+        }
+      ]
     }
   },
   "scripts": {
