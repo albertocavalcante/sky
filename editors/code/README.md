@@ -167,6 +167,9 @@ after reading it. A regular run does not request coverage.
 When you select several tests in the Testing view, Sky starts `skytest`
 once per file. Tests in that file share file-scoped fixtures. Running a
 single test from the gutter still selects just that function.
+If a file's selected tests miss the configured coverage threshold, the output
+labels that percentage as a selection result. The Testing view combines the
+selected files' coverage; use the CLI for the full suite's threshold result.
 
 Try **Debug Test** on `test_empty_repo` with the same breakpoint. The
 test passes without reaching `return` because `assert.fails` catches the

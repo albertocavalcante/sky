@@ -20,6 +20,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- VS Code preserves test outcomes when selected coverage misses a threshold,
+  and labels the threshold diagnostic with its selection scope.
 - VS Code’s **Run Test** and **Debug Test** commands reject non-test
   targets before saving the file or launching a process.
 - Running tests in VS Code leaves the coverage report configured in
