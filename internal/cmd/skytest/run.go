@@ -102,7 +102,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.BoolVar(&recursiveFlag, "r", false, "search directories recursively")
 	fs.StringVar(&prefixFlag, "prefix", "", "test function prefix (default: from config or test_)")
 	fs.BoolVar(&durationFlag, "duration", false, "show test durations")
-	fs.BoolVar(&allowEmptyFlag, "allow-empty", false, "do not fail when -k/-m matches no test (for example in a CI shard)")
+	fs.BoolVar(&allowEmptyFlag, "allow-empty", false, "do not fail when -k/-m matches no test, or when one of several paths has no test file (for example in a CI shard)")
 	fs.StringVar(&filterFlag, "k", "", "filter tests by name pattern (supports 'not' prefix)")
 	fs.StringVar(&markerFilter, "m", "", "filter tests by marker (supports 'not' prefix, e.g., '-m slow', '-m \"not slow\"')")
 	fs.Var(&stubsFlags, "stubs", "Starlark `FILE` with stand-ins for host functions, visible in tests and in loaded files (can be specified multiple times)")
@@ -410,6 +410,16 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if len(files) == 0 {
 		cli.Writeln(stderr, "skytest: no test files found")
 		return exitError
+	}
+
+	// A path that matches nothing is probably a typo or needs -r. In watch mode,
+	// files can still appear there.
+	if watchFlag {
+		for _, path := range selection.emptyPaths() {
+			writeRunError(stderr, errors.New(selection.emptyPathMessage(path)))
+		}
+	} else {
+		selection.Empty = selection.emptyPaths()
 	}
 
 	// Create base options for runners

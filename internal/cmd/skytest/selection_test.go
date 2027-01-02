@@ -168,6 +168,41 @@ func TestRun_EmptyDirectoryIsAnError(t *testing.T) {
 	}
 }
 
+// A path without test files must not hide behind one that has some.
+func TestRun_EveryPathNeedsTestFiles(t *testing.T) {
+	dir, _ := writeSelectionFile(t)
+	t.Chdir(dir)
+	if err := os.MkdirAll(filepath.Join("integration", "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("integration", "deep", "deep_test.star"), []byte(selectionTestFile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		want string // in stderr; empty: stderr must be empty
+	}{
+		{"directory", []string{".", "integration"}, exitError, "no test files found in integration; only the directory itself was searched, use -r"},
+		{"first path", []string{"integration", "."}, exitError, "no test files found in integration"},
+		{"glob", []string{".", "nothing*.star"}, exitError, "no test files found in nothing*.star"},
+		{"with a selector", []string{"test_sel.star::test_one", "integration"}, exitError, "no test files found in integration"},
+		{"allowed", []string{"-allow-empty", ".", "integration"}, exitOK, "(allowed by -allow-empty)"},
+		{"recursive", []string{"-r", ".", "integration"}, exitOK, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stdout, stderr := runSkytest(t, tc.args...)
+			if code != tc.code || !strings.Contains(stderr, tc.want) || tc.want == "" && stderr != "" {
+				t.Errorf("exit = %d, want %d; stderr = %q, want %q", code, tc.code, stderr, tc.want)
+			}
+			if !strings.Contains(stdout, "passed") {
+				t.Errorf("the other tests did not run:\n%s", stdout)
+			}
+		})
+	}
+}
+
 func TestRun_UnwritableCoverageReportFails(t *testing.T) {
 	_, file := writeSelectionFile(t)
 	bad := filepath.Join(t.TempDir(), "missing-dir", "c.json")

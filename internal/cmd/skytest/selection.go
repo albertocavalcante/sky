@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
@@ -51,10 +52,11 @@ type selectionInput struct {
 	Selectors    []selector
 	Matches      map[string][]string // files discovered by each argument's path
 	Names        testNames
-	Filter       string // -k
-	Marker       string // -m
-	Recursive    bool   // -r
-	AllowEmpty   bool   // -allow-empty: a -k/-m filter matching nothing is fine
+	Filter       string   // -k
+	Marker       string   // -m
+	Recursive    bool     // -r
+	AllowEmpty   bool     // -allow-empty: a -k/-m filter or a path matching nothing is fine
+	Empty        []string // emptyPaths of a run that is not watching
 	Prefix       string
 	PrefixConfig string // config supplying Prefix, empty for a CLI override
 }
@@ -93,10 +95,34 @@ func (in *selectionInput) discover(onSkip func(string)) ([]string, error) {
 	return files, nil
 }
 
+// emptyPaths returns the plain path arguments that matched no test file.
+func (in *selectionInput) emptyPaths() []string {
+	var empty []string
+	for _, s := range in.Selectors {
+		if s.name == "" && len(in.Matches[s.path]) == 0 && !slices.Contains(empty, s.path) {
+			empty = append(empty, s.path)
+		}
+	}
+	return empty
+}
+
+// emptyPathMessage says that path matched no test file.
+func (in *selectionInput) emptyPathMessage(path string) string {
+	return fmt.Sprintf("no test files found in %s", path) + in.recursiveHint(path)
+}
+
+// recursiveHint suggests -r for a directory whose subdirectories were not searched.
+func (in *selectionInput) recursiveHint(path string) string {
+	if info, err := os.Stat(path); err == nil && info.IsDir() && !in.Recursive {
+		return "; only the directory itself was searched, use -r to include subdirectories"
+	}
+	return ""
+}
+
 // checkSelection returns one message for every requested selection that ran
 // no test, and whether the run is an error. A run with neither a filter nor a
 // selector may legitimately contain no tests (a file without test functions
-// passes). A selector is only judged when every file it covers actually ran:
+// passes), but every path of a run must match a test file. A selector is only judged when every file it covers actually ran:
 // fail-fast may have stopped before reaching them.
 func checkSelection(result *tester.RunResult, in selectionInput) (problems, notes []string) {
 	hasNamed := false
@@ -117,10 +143,14 @@ func checkSelection(result *tester.RunResult, in selectionInput) (problems, note
 		if in.Filter != "" || in.Marker != "" {
 			msg += " (the -k/-m filter also applies and may have excluded it)"
 		}
-		if info, err := os.Stat(s.path); err == nil && info.IsDir() && !in.Recursive {
-			msg += "; only the directory itself was searched, use -r to include subdirectories"
+		problems = append(problems, msg+in.recursiveHint(s.path))
+	}
+	for _, path := range in.Empty {
+		if in.AllowEmpty {
+			notes = append(notes, in.emptyPathMessage(path)+" (allowed by -allow-empty)")
+		} else {
+			problems = append(problems, in.emptyPathMessage(path))
 		}
-		problems = append(problems, msg)
 	}
 	if (in.Filter != "" || in.Marker != "") && !hasNamed && countTests(result) == 0 {
 		if in.AllowEmpty {

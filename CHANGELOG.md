@@ -33,6 +33,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skyls** finds references in the workspace files that load the symbol, also
   under an alias. It used to list only those in the current file.
+- **`skytest unit integration`** exits 2 if it finds no test file in one of the
+  paths. It used to ignore that path. Add `-r` to search subdirectories, or
+  `-allow-empty` to accept it.
 - **`skytest -github`** names the right file when a test file has a syntax
   error or an undefined name, so GitHub can show the error on its line.
   `-json` now has the `line` for these errors too.

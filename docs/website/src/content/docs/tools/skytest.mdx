@@ -310,7 +310,7 @@ source.
 | `-update-snapshots`, `-u` | Update snapshots instead of comparing against existing ones |
 | `-config` | Explicit configuration file path (`config.sky`, `sky.star`, or `sky.toml`) |
 | `-config-timeout` | Execution timeout when loading an explicit Starlark config (default: `5s`) |
-| `-allow-empty` | Do not fail when `-k` / `-m` match no test (for CI shards) |
+| `-allow-empty` | Do not fail when `-k` / `-m` match no test, or when one of several paths has no test file (for CI shards) |
 | `-version` | Print version and exit |
 
 ### Select and run tests
@@ -792,9 +792,11 @@ skycov coverage.json
 | 2 | Error occurred (file not found, parse error, no test files found, etc.) |
 
 A selection that matches nothing is an error (exit 2), not a pass. That applies to
-a [`::name` selector](#usage) naming a test that does not exist, and to `-k` or
-`-m` filters that match no test. Pass `-allow-empty` to accept an empty filter
-result, for example in a CI shard; a bad `::name` is always an error. A requested
+a [`::name` selector](#usage) naming a test that does not exist, to `-k` or `-m`
+filters that match no test, and to each path in which no test file is found. A
+directory is searched without its subdirectories unless you pass `-r`. Pass
+`-allow-empty` to accept an empty filter result or, if another path has test
+files, an empty path. A bad `::name` is always an error. A requested
 coverage report (`-coverage`, `-coverprofile`) that cannot be written also exits 2.
 Failed tests still take precedence and exit 1. A test file that simply contains no
 tests, run without a selector or filter, passes.
