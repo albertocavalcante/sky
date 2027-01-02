@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/starlark/formatstyle"
 )
 
 const (
@@ -271,18 +273,19 @@ func (s *Set) Dialect(name string) *Dialect {
 // Style returns the style of a dialect or, if it has none, of the nearest one that it
 // extends. It works for an Unchecked set too: a mistake in the names of a dialect must
 // not change how its files are formatted.
-func (s *Set) Style(dialect string) Style {
+func (s *Set) Style(dialect string) formatstyle.Style {
 	for range maxExtends {
 		f := s.File(dialect)
 		if f == nil || dialect == Base { // an Unchecked set can have a file with that name
 			break
 		}
 		if f.FormatStyle != "" {
-			return styles[f.FormatStyle]
+			style, _ := formatstyle.Find(f.FormatStyle) // Read checked the name
+			return style
 		}
 		dialect = f.Extends
 	}
-	return Style{}
+	return formatstyle.Style{}
 }
 
 // Files returns the files of the set, in the order of the project.

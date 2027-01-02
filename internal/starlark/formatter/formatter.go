@@ -26,6 +26,7 @@ import (
 
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/formatstyle"
 )
 
 // defaultClassifier is constructed once and reused across DetectKind calls.
@@ -88,6 +89,14 @@ func Format(src []byte, path string, kind filekind.Kind) ([]byte, error) {
 // FormatWith formats src using the supplied engine.
 func FormatWith(engine Engine, src []byte, path string, kind filekind.Kind) ([]byte, error) {
 	return engine.Format(src, path, kind)
+}
+
+// InStyle returns the engine that writes in a style.
+func InStyle(engine Engine, style formatstyle.Style) Engine {
+	if style.TightClosing {
+		engine = TightClosing(engine)
+	}
+	return engine
 }
 
 // FormatFile reads a file, formats it with Default, and returns the result.

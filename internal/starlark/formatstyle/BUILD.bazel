@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "formatstyle",
+    srcs = ["formatstyle.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/formatstyle",
+    visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "formatstyle_test",
+    srcs = ["formatstyle_test.go"],
+    embed = [":formatstyle"],
+)
