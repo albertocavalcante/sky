@@ -17,6 +17,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
   and provider fields added through loops such as `enumerate([attrs])` or
   a dictionary literal's `.items()`.
+- **`skydap`** directs you to `skytest` when a fixture could override a test
+  parameter's default. Previously, the debugger could pass a failing test.
 
 ## v0.1.0-rc.4 (2027-01-02)
 
@@ -123,8 +125,6 @@ Sky is a pre-release: commands, flags and output can still change.
   was an error.
 - **skytest** preserves mocks of nested functions held by file-scoped fixtures
   across tests.
-- **`skydap`** directs you to `skytest` when a fixture could override a test
-  parameter's default. Previously, the debugger could pass a failing test.
 - **`skydap`** debugs files that start with a byte order mark. Before, they did not start.
 - **`skydap`** no longer mixes up a comprehension variable with a parameter or another
   variable of the same name. After the comprehension it showed the wrong value, and
