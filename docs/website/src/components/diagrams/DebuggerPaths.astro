@@ -1,0 +1,53 @@
+---
+import Arrow from './Arrow.astro';
+import Box from './Box.astro';
+import Diagram from './Diagram.astro';
+
+// Sources: internal/cmd/skydap/run.go and buck2.go at 338b2a1;
+// app/buck2_cmd_starlark_client/src/debug.rs in facebook/buck2 at 54f31e1;
+// StarlarkDebugServer.java in bazelbuild/bazel 9.4.0;
+// src/debug-adapter/client.ts in bazel-contrib/vscode-bazel at fad2bc5.
+const routes = [
+	{ adapter: 'skydap', about: ['runs the file itself'], link: 'in process', runtime: 'Sky interpreter', does: ['scripts and tests'] },
+	{ adapter: 'skydap', about: ['--attach-buck2'], link: 'DAP', runtime: 'Buck2 daemon', does: ['BUCK, .bzl, .bxl'] },
+	{ adapter: 'vscode-bazel', about: ['translates'], link: 'protobuf', runtime: 'Bazel server', does: ['BUILD, .bzl'], accent: true },
+];
+---
+
+<Diagram
+	id="debugger-paths"
+	title="Three routes from an editor to running Starlark"
+	desc="The editor speaks the Debug Adapter Protocol to an adapter in every route. skydap runs scripts and tests in its own interpreter. With --attach-buck2, skydap passes the same protocol on to the Buck2 daemon. For Bazel, the adapter in the vscode-bazel extension translates the protocol to Bazel's own protobuf messages."
+	wide={[600, 212]}
+	narrow={[280, 488]}
+>
+	<Fragment slot="wide">
+		<Box x={0} y={0} w={90} h={212} title="Editor" />
+		{routes.map((r, i) => (
+			<Fragment>
+				<Arrow points={[[90, 28 + 78 * i], [160, 28 + 78 * i]]} />
+				<text class="d-text" x="121" y={20 + 78 * i} text-anchor="middle">DAP</text>
+				<Box x={160} y={78 * i} w={170} title={r.adapter} lines={r.about} />
+				<Arrow accent={r.accent} points={[[330, 28 + 78 * i], [420, 28 + 78 * i]]} />
+				<text class={r.accent ? 'd-tag' : 'd-text'} x="371" y={20 + 78 * i} text-anchor="middle">{r.link}</text>
+				<Box x={420} y={78 * i} w={180} title={r.runtime} lines={r.does} />
+			</Fragment>
+		))}
+	</Fragment>
+	<Fragment slot="narrow">
+		<Box x={0} y={0} w={280} h={36} title="Editor" />
+		{routes.map((r, i) => (
+			<Fragment>
+				<Arrow points={[[10, 36], [10, 88 + 156 * i], [32, 88 + 156 * i]]} />
+				<text class="d-text" x="18" y={54 + 156 * i}>DAP</text>
+				<Box x={32} y={60 + 156 * i} w={248} title={r.adapter} lines={r.about} />
+				<Arrow accent={r.accent} points={[[56, 116 + 156 * i], [56, 142 + 156 * i]]} />
+				<text class={r.accent ? 'd-tag' : 'd-text'} x="68" y={133 + 156 * i}>{r.link}</text>
+				<Box x={32} y={142 + 156 * i} w={248} h={34} title={`${r.runtime}: ${r.does[0]}`} />
+			</Fragment>
+		))}
+	</Fragment>
+	<Fragment slot="caption">
+		The editor side never changes. Only the Bazel route needs a translator, because Bazel does not speak DAP.
+	</Fragment>
+</Diagram>

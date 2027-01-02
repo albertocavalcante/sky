@@ -164,6 +164,14 @@ export default defineConfig({
 					],
 				},
 				{
+					label: 'Debugging',
+					items: [
+						{ label: 'Choose a Debugger', slug: 'debugging' },
+						{ label: 'Bazel', slug: 'debugging/bazel' },
+						{ label: 'How It Works', slug: 'debugging/protocol' },
+					],
+				},
+				{
 					label: 'Plugins',
 					items: [
 						{ label: 'Overview', slug: 'plugins' },

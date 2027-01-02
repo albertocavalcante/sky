@@ -1,0 +1,49 @@
+---
+title: Debug Starlark
+description: Choose a debugger for a Starlark script, a test, a Bazel build or a Buck2 build, and find out why a breakpoint does not stop
+---
+
+A Starlark debugger can only pause code that its runtime is executing. So first decide whose execution you want to see: Sky's, Bazel's or Buck2's.
+
+## Choose where to look
+
+| Your question | Use | Start here |
+| --- | --- | --- |
+| Does my helper function compute the right value? | `skydap`, on a script or a test | [Debug a test in VS Code](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#debug-a-test) |
+| What does my Bazel macro or rule see during a build? | Bazel's debug server, through the Bazel extension for VS Code | [Debug a Bazel build](/sky/debugging/bazel/) |
+| Which value did `select()` pick, and what will Bazel run? | `bazel cquery` and `bazel aquery`, with no debugger | [Inspect without a debugger](/sky/debugging/bazel/#inspect-without-a-debugger) |
+| What is a live Buck2 evaluation or BXL script doing? | `skydap --attach-buck2` | [Attach to Buck2](/sky/tools/skydap/#buck2-attach) |
+| Why did a compiler or other build action fail? | Not a Starlark debugger, because the action is a separate process | `bazel build --subcommands`, or [`buck2 log what-ran`](https://buck2.build/docs/users/build_observability/logging/) |
+
+If the logic is a plain function, start with a test. It needs no build, and the same breakpoint stops on every run because nothing is cached. Move to the live build when the answer depends on `ctx`, a provider or a configuration.
+
+## What each debugger can do
+
+| | Sky scripts and tests | Buck2, attached | Bazel 9.4.0 |
+| --- | --- | --- | --- |
+| Line breakpoints and stepping | Yes | Yes | Yes |
+| Conditional breakpoints | Yes | Yes | Yes, but [only on module globals](/sky/debugging/bazel/#watches-and-conditions-cannot-see-locals) |
+| Hit counts, logpoints, function breakpoints | Yes | No | No |
+| See local variables | Yes | Yes | Yes |
+| Evaluate an expression that uses a local | Yes | Yes, in the top frame | No |
+| Stops again when you repeat the same command | Yes | Only if an input changed | Yes with **Build Target with Starlark Debugger**. From `launch.json`, only with the [reset flag](/sky/debugging/bazel/#make-a-warm-build-stop) |
+| Who starts the work | `skydap` | You, or [`--buck2-trigger`](/sky/tools/skydap/#run-a-command-once-the-debugger-is-ready) | The Bazel extension |
+
+The breakpoint rows for Sky and Buck2 follow what each adapter [advertises at the start of a session](/sky/debugging/protocol/#1-agree-on-features). Checked with Buck2 2027-01-01 and Bazel 9.4.0.
+
+## When a breakpoint does not stop
+
+Work through these in order. The first two explain most cases.
+
+1. **The result was cached.** Bazel and Buck2 keep results in a server process and skip code whose inputs did not change. For Bazel, [reset the analysis](/sky/debugging/bazel/#make-a-warm-build-stop). For Buck2, change an input that the file reads, then run the command again.
+2. **That code belongs to another phase.** A `.bzl` file holds code that runs at different times. Top-level statements and macros run when a package loads, and a rule implementation runs later, during analysis. See [which code runs when](/sky/debugging/bazel/#which-code-runs-when).
+3. **The target does not use the file.** Build the target that calls the macro or rule. A target that does not use the rule, directly or through a dependency, never runs its implementation.
+4. **The paths differ.** The debugger compares the path from your editor with the path the runtime uses. Symbolic links break this. On macOS, `/tmp` is a link to `/private/tmp`. Open the folder that `pwd -P` prints.
+5. **The line has no statement.** Put the breakpoint on the first line of a statement, not on a comment, a blank line or a closing bracket.
+6. **The debugger attached too late.** Wait until the editor shows the session as running before you start a Buck2 command.
+
+## Keep going
+
+- [How Starlark debuggers work](/sky/debugging/protocol/) follows one breakpoint through the protocol. Read it to understand an adapter log or to connect another editor.
+- [`skydap`](/sky/tools/skydap/) lists the flags, launch options and editor setup.
+- [VS Code debugging](https://code.visualstudio.com/docs/debugtest/debugging) explains the debug toolbar, the Variables view and `launch.json`.

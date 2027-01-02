@@ -7,13 +7,14 @@ description: Starlark Debug Adapter Protocol (DAP) server
 
 ## Why did the build produce this value?
 
-Choose the runtime that can answer your question.
+Choose the runtime that can answer your question. [Debug Starlark](/sky/debugging/)
+compares them and lists the reasons a breakpoint does not stop.
 
-- **Does a helper sort its inputs correctly?** [Debug a test](#a-passing-helper-test-and-a-different-bazel-result) in Sky's own interpreter.
-- **Which value did Bazel select, and what action did it plan?** [Query the configured action](#a-passing-helper-test-and-a-different-bazel-result). For live debugging, use [Bazel for VS Code](https://github.com/bazel-contrib/vscode-bazel/blob/fad2bc5da6543035f7d5aef30a95db4c6b58cc5c/README.md#using-the-starlark-debugger).
+- **Does a helper sort its inputs correctly?** [Debug a test](#debug-a-helper-without-a-build) in Sky's own interpreter.
+- **Which value did Bazel select, and what action did it plan?** [Query the configured action](/sky/debugging/bazel/#inspect-without-a-debugger), or [step through the build](/sky/debugging/bazel/) with Bazel's own debugger.
 - **What is a live Buck2 evaluation doing?** [Attach to Buck2](#when-a-buck2-breakpoint-does-not-fire) and trigger an evaluation.
 
-### A passing helper test and a different Bazel result
+### Debug a helper without a build
 
 In a Sky checkout, open `examples/skytest-bazel` as the VS Code workspace.
 With the Sky extension and `skydap` installed, create a launch configuration
@@ -40,55 +41,8 @@ became `["Al", "Bo"]` and the test passed. Another DAP client can launch
 [Tests with host stubs](#tests-with-host-stubs) for path and trust details.
 
 The test calls `make_greeting` directly. It does not call `_greeting_impl` or
-show the values a build supplies in `ctx.attr`. To examine a configured
-Bazel action, make a separate directory containing a copy of
-[`greeting.bzl`](https://github.com/albertocavalcante/sky/blob/ecace0129d988cfb1fc12d63c8b32a435fd431f9/examples/skytest-bazel/greeting.bzl)
-and save the following as `MODULE.bazel`.
-
-```starlark
-module(name = "greetings")
-```
-
-Save the following as `BUILD.bazel`.
-
-```starlark
-load(":greeting.bzl", "greeting")
-
-config_setting(name = "formal", define_values = {"style": "formal"})
-greeting(
-    name = "hello",
-    names = ["Bo", "Al"],
-    polite = select({":formal": True, "//conditions:default": False}),
-)
-```
-
-Run [`cquery`](https://bazel.build/query/cquery) in that directory to see
-which value `select()` passed to the rule.
-
-```sh
-bazel cquery //:hello --define=style=casual --output=build
-bazel cquery //:hello --define=style=formal --output=build
-```
-
-With Bazel 9.4.0, both results show `names = ["Bo", "Al"]`. The first
-shows `polite = False` and the second shows `polite = True`. If the value
-stays the same, check the `--define` argument and `config_setting` first.
-
-Now check what the rule plans to write for each input.
-
-```sh
-bazel aquery //:hello --include_file_write_contents --define=style=casual
-bazel aquery //:hello --include_file_write_contents --define=style=formal
-```
-
-The respective `FileWriteContents` values were
-`SGksIEFsIGFuZCBCbyE=` (`Hi, Al and Bo!`) and
-`R29vZCBkYXksIEFsIGFuZCBCbyE=` (`Good day, Al and Bo!`). These are base64
-encodings. The helper sorted the names in both cases. The rule changed
-the greeting because `polite` changed. [`aquery`](https://bazel.build/query/aquery)
-describes planned actions. It does not execute them or prove the contents
-of an output on disk. To see what other rules can read, [compare the
-provider and the planned write](/sky/tools/skyquery/#compare-two-configurations).
+show the values a build supplies in `ctx.attr`. To see those, continue with
+the same `greeting.bzl` in [Debug a Bazel build](/sky/debugging/bazel/).
 
 ### When a Buck2 breakpoint does not fire
 
@@ -354,7 +308,7 @@ still follow the normal test loader rules.
 
 If `skytest -stubs bazel_stubs.star .` succeeds but a debug session cannot
 find `provider`, pass the same stubs file in the DAP launch request.
-The [greeting test exercise](#a-passing-helper-test-and-a-different-bazel-result)
+The [greeting test exercise](#debug-a-helper-without-a-build)
 shows a complete launch configuration.
 
 Paths are relative to `cwd` or the adapter's working directory. Only list

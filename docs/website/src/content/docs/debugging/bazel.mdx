@@ -1,0 +1,177 @@
+---
+title: Debug a Bazel build
+description: Step through a Bazel macro or rule, make a warm build stop at a breakpoint, and inspect selected values and planned actions
+---
+
+Pause inside a rule and read the values that Bazel passed to it. If you only need the final values, [two queries](#inspect-without-a-debugger) are faster.
+
+Sky does not attach to Bazel. Bazel has its own debug server, and the [Bazel extension for VS Code](https://github.com/bazel-contrib/vscode-bazel) connects to it. Use `skydap` for the functions you can [call from a test](/sky/tools/skydap/#debug-a-helper-without-a-build).
+
+:::caution[Use a network you trust]
+While it waits, the debug server accepts connections on every network interface, without a password. Whoever connects first can read values and evaluate Starlark in your build. Block the port (7300 by default) in your firewall, or work offline. Checked with Bazel 9.4.0.
+:::
+
+## Set up the example
+
+You need [Bazel](https://bazel.build/install) and [VS Code](https://code.visualstudio.com/). The results on this page are from Bazel 9.4.0. Make an empty folder. Save [`greeting.bzl`](https://github.com/albertocavalcante/sky/blob/ecace0129d988cfb1fc12d63c8b32a435fd431f9/examples/skytest-bazel/greeting.bzl) in it, then these two files.
+
+```starlark title="MODULE.bazel"
+module(name = "greetings")
+```
+
+```starlark title="BUILD.bazel"
+load(":greeting.bzl", "greeting")
+
+config_setting(name = "formal", define_values = {"style": "formal"})
+greeting(
+    name = "hello",
+    names = ["Bo", "Al"],
+    polite = select({":formal": True, "//conditions:default": False}),
+)
+```
+
+## Stop inside a rule
+
+1. Install the [Bazel extension](https://marketplace.visualstudio.com/items?itemName=BazelBuild.vscode-bazel) and open the folder in VS Code.
+2. In `greeting.bzl`, set a breakpoint on `info = make_greeting(ctx.attr.names, ctx.attr.polite)`.
+3. Run **Bazel: Build Target with Starlark Debugger** from the Command Palette and choose `//:hello`.
+4. When the build stops, expand **ctx**, then **attr**, in the Variables view. `polite` is `False`, because this build did not set `style`.
+5. Choose **Step Into** to enter `make_greeting`, or **Continue** to finish the build.
+
+The extension documents these steps in [Using the Starlark Debugger](https://github.com/bazel-contrib/vscode-bazel/blob/fad2bc5da6543035f7d5aef30a95db4c6b58cc5c/README.md#using-the-starlark-debugger). Stopping the session kills the Bazel command and leaves the [Bazel server](https://bazel.build/run/client-server) running.
+
+## Which code runs when
+
+Bazel runs Starlark at different times in one build. Place the breakpoint in code that the build will reach.
+
+| Code | Runs | What you can see there | Bazel docs |
+| --- | --- | --- | --- |
+| Top level of a `.bzl` or `BUILD` file | Loading | Globals and loaded names | [BUILD files](https://bazel.build/concepts/build-files) |
+| Macro | Loading | Its arguments. `select()` is not resolved yet | [Macros](https://bazel.build/extending/macros) |
+| Rule or aspect implementation | Analysis | `ctx`, with resolved attributes and the providers of dependencies | [Rules](https://bazel.build/extending/rules), [aspects](https://bazel.build/extending/aspects) |
+| Repository rule or module extension | When Bazel fetches the repository or resolves the extension | `repository_ctx` or `module_ctx` | [Repository rules](https://bazel.build/external/repo), [extensions](https://bazel.build/external/extension) |
+| An action, such as a compiler or a `genrule` command | Execution | Nothing. It is a separate process and not Starlark | [Actions](https://bazel.build/extending/rules#actions) |
+
+If a macro shows you a `select()` object instead of a value, nothing is wrong. Bazel picks the branch [after loading](https://bazel.build/configure/attributes#faq-select-macro), so look in the rule implementation. [Evaluation model](https://bazel.build/extending/concepts#evaluation-model) explains the phases.
+
+## Make a warm build stop
+
+The Bazel server remembers finished analysis. If nothing changed, a second build reuses it and never reaches your breakpoint. In a test with Bazel 9.4.0, the same breakpoint behaved like this.
+
+| Build | Stops |
+| --- | --- |
+| First build | 1 |
+| Same build again | 0 |
+| Same build with `--experimental_skylark_debug_reset_analysis` | 1 |
+
+**Build Target with Starlark Debugger** avoids the problem by adding `--notrack_incremental_state` and `--nokeep_state_after_build`. They throw away the server's analysis, so in a large repository each session and the next normal build start from nothing.
+
+To keep the analysis, reset only the files that contain your breakpoints. Save this as `.vscode/launch.json` and start **Debug //:hello** from **Run and Debug**.
+
+```json title=".vscode/launch.json"
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "bazel-launch-build",
+      "request": "launch",
+      "name": "Debug //:hello",
+      "bazelCommand": "build",
+      "cwd": "${workspaceFolder}",
+      "args": ["//:hello", "--experimental_skylark_debug_reset_analysis"]
+    }
+  ]
+}
+```
+
+Set the breakpoints before you start. Bazel resets the files once, so a breakpoint that you add later in another file can still be skipped.
+
+A fetched external repository has its own cache, and its repository rule can be skipped even after a reset. The Bazel docs explain [when a repository rule runs](https://bazel.build/external/repo#when-is-the-implementation-function-executed).
+
+## Watches and conditions cannot see locals
+
+The Variables view shows locals. Expressions do not see them. Bazel evaluates a watch, a Debug Console entry or a breakpoint condition in the module, where only the globals of that `.bzl` file and Bazel's built-in names exist.
+
+Bazel 9.4.0 gave these results at a stop inside a macro with a local `n` and a global `LIMIT = 1`.
+
+| Breakpoint condition | Result |
+| --- | --- |
+| `LIMIT == 1` | Stops |
+| `LIMIT == 2` | Does not stop |
+| `n == "zz"` | Stops every time, like a breakpoint without a condition |
+
+The last row is easy to misread. Bazel reports `name 'n' is not defined`, but the extension for VS Code does not show that error. A watch or a Debug Console entry that uses a local gives no value either.
+
+To stop only for one value of a local, add a temporary branch at the top of the function and put a normal breakpoint inside it. Keep the rest of the function, and remove the branch when you finish.
+
+```starlark
+def _greeting_impl(ctx):
+    if ctx.label.name == "hello":
+        print("debug")  # breakpoint here
+```
+
+## The flags
+
+These flags are experimental and Bazel does not document them, so they can change in any release. The definitions are in [`StarlarkDebuggerOptions.java`](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/starlarkdebug/module/StarlarkDebuggerOptions.java).
+
+| Flag | Default | Effect |
+| --- | --- | --- |
+| `--experimental_skylark_debug` | Off | Opens the debug server and waits for a debugger before the build starts |
+| `--experimental_skylark_debug_server_port` | `7300` | The port to listen on |
+| `--experimental_skylark_debug_reset_analysis` | Off | Evaluates files that contain breakpoints again |
+| `--experimental_skylark_debug_verbose_logging` | Off | Prints every protocol message |
+
+`build`, `test`, `run`, `coverage`, `cquery` and `aquery` accept them. `query` does not. With `test`, you debug the analysis of the test target and not the test program.
+
+### A build hangs and prints nothing
+
+A build with `--experimental_skylark_debug` waits until a debugger connects, and it can wait without a message. Look for the flag in your `.bazelrc`. To release the waiting build, connect once and disconnect.
+
+```sh
+nc -z 127.0.0.1 7300
+```
+
+The build then continues without a debugger. Ctrl+C works only on the third press, and it kills the Bazel server, so the next build starts cold.
+
+## Inspect without a debugger
+
+Most questions about a rule are about its input or its output. Two queries answer them without a breakpoint.
+
+### Which value did `select()` pick?
+
+[`cquery`](https://bazel.build/query/cquery) shows attributes after Bazel has applied the configuration. Plain [`query`](https://bazel.build/query/guide) shows every branch.
+
+```sh
+bazel cquery //:hello --define=style=casual --output=build
+bazel cquery //:hello --define=style=formal --output=build
+```
+
+The first prints `polite = False` and the second prints `polite = True`. Both print `names = ["Bo", "Al"]`. If `polite` stays the same in your project, check the flag and the `config_setting` before you look at the rule.
+
+### What will the rule write?
+
+[`aquery`](https://bazel.build/query/aquery) shows the actions that the rule declared.
+
+```sh
+bazel aquery //:hello --include_file_write_contents --define=style=casual
+bazel aquery //:hello --include_file_write_contents --define=style=formal
+```
+
+`FileWriteContents` is base64. The values decode to these greetings.
+
+| Style | `FileWriteContents` | Decoded |
+| --- | --- | --- |
+| `casual` | `SGksIEFsIGFuZCBCbyE=` | `Hi, Al and Bo!` |
+| `formal` | `R29vZCBkYXksIEFsIGFuZCBCbyE=` | `Good day, Al and Bo!` |
+
+The helper sorted the names both times, and only `polite` changed the text. `aquery` describes planned actions. It does not run them or read files from disk. To see the providers that other rules receive, [compare two configurations with `skyquery`](/sky/tools/skyquery/#compare-two-configurations).
+
+### When a message is enough
+
+[`print()`](https://bazel.build/rules/lib/globals/all#print) writes a `DEBUG:` line with the file and line number. Cached code does not print again, for the same reason that it does not stop at a breakpoint.
+
+## Read more
+
+- [Testing](https://bazel.build/rules/testing) explains analysis tests, which check providers and actions in CI
+- [Optimizing performance](https://bazel.build/rules/performance) covers slow rules and memory use
+- [How Starlark debuggers work](/sky/debugging/protocol/#how-bazel-connects) compares Bazel's protocol with DAP

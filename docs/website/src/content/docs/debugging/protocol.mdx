@@ -1,0 +1,121 @@
+---
+title: How Starlark debuggers work
+description: The Debug Adapter Protocol, followed through one real session, and how Sky, Buck2 and Bazel each connect to it
+---
+
+import DebuggerPaths from '../../../components/diagrams/DebuggerPaths.astro';
+
+An editor knows how to draw breakpoints and variables, but nothing about Starlark. A runtime knows how to pause Starlark, but nothing about your editor. The [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/overview.html) (DAP) is the language between them, and a **debug adapter** is the program that speaks it. `skydap` is a debug adapter.
+
+<DebuggerPaths />
+
+## The messages
+
+DAP messages are JSON with a `Content-Length` header, usually over the adapter's standard input and output. There are three kinds.
+
+- A **request** asks for something, such as `setBreakpoints` or `next`.
+- A **response** answers one request. Its `request_seq` is the `seq` of that request.
+- An **event** reports something that nobody asked for at that moment, such as `stopped`.
+
+On the wire, a request to step over the current line looks like this.
+
+```text wrap
+Content-Length: 78
+
+{"seq": 9, "type": "request", "command": "next", "arguments": {"threadId": 1}}
+```
+
+## One session, start to finish
+
+Save this as `t.star`. The session below stops on line 2, steps once and finishes. The messages are from a recorded `skydap` session, shortened to the fields that matter.
+
+```starlark title="t.star"
+def order(names):
+    ordered = sorted(names)
+    return ordered
+
+print(order(["Bo", "Al"]))
+```
+
+### 1. Agree on features
+
+The editor sends `initialize`. The adapter answers with its **capabilities**, a list of the optional features it supports. A feature that is missing from the answer is not supported, and the editor should not use it.
+
+| Sent by | Message | Content |
+| --- | --- | --- |
+| Editor | `initialize` | Lines and columns start at 1 |
+| Adapter | `initialize` response | `supportsConditionalBreakpoints`, `supportsLogPoints`, `supportsFunctionBreakpoints` and others |
+| Adapter | `initialized` event | "Send me your breakpoints" |
+
+This answer is why a feature can work in a test and not in an attached Buck2 session. Buck2 leaves out `supportsLogPoints`, for example.
+
+### 2. Send breakpoints before anything runs
+
+| Sent by | Message | Content |
+| --- | --- | --- |
+| Editor | `launch` | `program: t.star` |
+| Editor | `setBreakpoints` | The file, and line 2 |
+| Adapter | `setBreakpoints` response | `verified: true`, line 2 |
+| Editor | `configurationDone` | "That was everything, you can start" |
+
+Two details here explain a lot of confusing behavior.
+
+- **`setBreakpoints` replaces the whole list for that file.** It does not add one. An empty list clears the file.
+- **`verified` is about the line, not the future.** It says that the adapter could place the breakpoint. It does not promise that the code will run. In VS Code, an unverified breakpoint is a hollow grey circle.
+
+`launch` starts the program. `attach` connects to one that is already running, so the work starts somewhere else. The [launch sequence](https://microsoft.github.io/debug-adapter-protocol/overview.html#launch-sequencing) in the DAP overview has the full order.
+
+### 3. Stop, then ask for details
+
+| Sent by | Message | Content |
+| --- | --- | --- |
+| Adapter | `stopped` event | `reason: breakpoint`, `threadId: 1` |
+| Editor | `threads`, then `stackTrace` | Returns `order` at line 2, called from line 5 |
+| Editor | `scopes` | Returns Locals, Globals and Predeclared, each with a number |
+| Editor | `variables` with the number for Locals | Returns `names`, a list with two items and its own number |
+
+The `stopped` event carries no values. The editor asks for each level when it needs it, so expanding `names` in the Variables view sends one more `variables` request. This keeps a stop fast, even when a provider holds thousands of files.
+
+The numbers are valid only until the program continues. That is why every value is fetched again after each step.
+
+### 4. Step and finish
+
+`next` runs to the next line, and a second `stopped` event arrives with `reason: step`. Now Locals also contains `ordered`. After `continue`, the adapter sends the printed text as an `output` event, then `exited` and `terminated`.
+
+## How Buck2 connects
+
+Buck2 has a debug adapter in its daemon. [`buck2 starlark debug-attach`](https://buck2.build/docs/users/commands/starlark/#buck2-starlark-debug-attach) passes DAP messages between its own standard input and output and the [daemon](https://buck2.build/docs/concepts/daemon/). `skydap --attach-buck2` runs that command, passes the messages on and shows its diagnostics in the Debug Console.
+
+- **Attach starts no build.** It waits for evaluations from other commands that use the same daemon, and so the same [isolation directory](https://buck2.build/docs/concepts/isolation_dir/).
+- **Each evaluation is a thread.** In the recorded session, loading the root package appeared as a thread named `load/root//`. Buck2 stops only that thread, so others can keep running and several can stop at once.
+- **Breakpoint paths become relative to the project.** A file outside the project root is refused.
+
+## How Bazel connects
+
+Bazel does not speak DAP. With `--experimental_skylark_debug`, a build opens a TCP port and blocks until one client connects. The client sends [protobuf messages that only Bazel uses](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/starlarkdebug/proto/starlark_debugging.proto), so an adapter has to translate. The [Bazel extension for VS Code](https://github.com/bazel-contrib/vscode-bazel) includes one.
+
+| Step | DAP | Bazel's protocol |
+| --- | --- | --- |
+| Set breakpoints | `setBreakpoints`, one request per file | `SetBreakpointsRequest`, one list for all files |
+| Begin | `configurationDone` | `StartDebuggingRequest` |
+| Report a stop | `stopped` event | `ThreadPausedEvent` |
+| Read the stack | `stackTrace`, `scopes`, `variables` | `ListFramesRequest`, which already includes the variables of each frame |
+| Open a value | `variables` | `GetChildrenRequest` |
+| Evaluate | `evaluate` in a chosen frame | `EvaluateRequest` in a thread, with no choice of frame |
+| Step | `next`, `stepIn`, `stepOut` | `ContinueExecutionRequest` with `OVER`, `INTO` or `OUT` |
+
+Some differences reach you as a user. `SetBreakpointsResponse` is empty, so Bazel never confirms that a breakpoint matched a file or line. A wrong path fails silently. `EvaluateRequest` [runs in the module](/sky/debugging/bazel/#watches-and-conditions-cannot-see-locals), so it cannot see locals.
+
+## Watch the messages yourself
+
+This works for `skydap` sessions. In VS Code, run **Developer: Set Log Level...** from the Command Palette and set **Sky - Starlark** to **Trace**. Start a debug session and open **Output**, then **Sky - Starlark**. Lines that start with `dap ->` go to the adapter and lines with `dap <-` come back.
+
+Look for the `setBreakpoints` response first. If `verified` is `false`, the problem is the path or the line. If it is `true` and no `stopped` event follows, either the code did not run while the debugger was attached or a condition was false.
+
+The log contains paths and variable values. Remove private data before you share it, and lower the log level when you finish.
+
+## Read more
+
+- [DAP specification](https://microsoft.github.io/debug-adapter-protocol/specification.html), with every request, event and field
+- [VS Code debugger extensions](https://code.visualstudio.com/api/extension-guides/debugger-extension), for building an adapter
+- [Skyframe](https://bazel.build/reference/skyframe) and [Modern DICE](https://buck2.build/docs/insights_and_knowledge/modern_dice/), the engines that decide whether Bazel and Buck2 evaluate your code again
