@@ -295,7 +295,7 @@ recursion, and `math`, `time` and `breakpoint` exist only in the debugger.
 
 The `skip` and `xfail` marks in
 [`__test_meta__`](/sky/tools/skytest/#test-metadata) work as in `skytest`. A skipped test
-still runs if `testName` names it.
+still runs if `testName` names it, unless it declares parameter cases.
 
 `assert.snapshot` uses the same [baselines as skytest](/sky/tools/skytest/#fixtures-parameters-and-snapshots).
 Debugging creates a missing baseline next to the test file. If a value
