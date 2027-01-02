@@ -24,7 +24,7 @@ func (s *Server) dictionaryKeyCompletions(doc *Document, start, cursor int) []pr
 	if strings.HasPrefix(text[start:], strings.Repeat(quote, 3)) {
 		return nil
 	}
-	next, unfinished, _ := skipCompletionTrivia(text, start, len(text))
+	next, unfinished, _ := skipStringOrComment(text, start, len(text))
 	if unfinished || next <= cursor || text[next-1] != text[start] || strings.ContainsAny(text[start:next], "\r\n") {
 		return nil
 	}

@@ -251,7 +251,7 @@ func callContextAt(content string, offset int) *callContext {
 	code := blankComments(content, offset)
 	for i := 0; i < offset; {
 		ch := content[i]
-		if next, _, trivia := skipCompletionTrivia(content, i, offset); trivia {
+		if next, _, trivia := skipStringOrComment(content, i, offset); trivia {
 			i = next
 			continue
 		}
@@ -354,9 +354,7 @@ func skipBlank(content string, i, end int) int {
 	for i < end {
 		switch {
 		case content[i] == '#':
-			for i < end && content[i] != '\n' && content[i] != '\r' {
-				i++
-			}
+			i, _, _ = skipStringOrComment(content, i, end)
 		case content[i] == '\\' && i+1 < end && (content[i+1] == '\n' || content[i+1] == '\r'):
 			i += 2
 		default:
@@ -400,13 +398,22 @@ func argumentStart(content string, start, end int) (keyword, unpack string) {
 	return name, ""
 }
 
-// skipCompletionTrivia skips a comment or quoted string beginning at start.
-// The inside result reports whether the cursor at limit remains in that token.
-func skipCompletionTrivia(content string, start, limit int) (next int, inside, trivia bool) {
+// skipStringOrComment returns the end of the comment or string that begins at
+// start, or limit if that comes first. inside reports whether limit is still in
+// it, and found whether there is one. An unclosed string on one line ends at the
+// line break. As in buildtools, a carriage return that is not part of a CRLF is
+// not a line break.
+//
+// It is for half-typed text, where the lexer can take the code behind an open
+// f-string for a part of it.
+func skipStringOrComment(content string, start, limit int) (next int, inside, found bool) {
+	lineBreak := func(i int) bool {
+		return content[i] == '\n' || strings.HasPrefix(content[i:], "\r\n")
+	}
 	ch := content[start]
 	if ch == '#' {
 		i := start + 1
-		for i < limit && content[i] != '\n' && content[i] != '\r' {
+		for i < limit && !lineBreak(i) {
 			i++
 		}
 		return i, i == limit, true
@@ -424,7 +431,7 @@ func skipCompletionTrivia(content string, start, limit int) (next int, inside, t
 		return limit, true, true
 	}
 	for i < limit {
-		if !triple && (content[i] == '\n' || content[i] == '\r') {
+		if !triple && lineBreak(i) {
 			return i, false, true
 		}
 		if content[i] == '\\' {
@@ -454,7 +461,7 @@ func blankComments(content string, end int) string {
 	var b strings.Builder
 	copied := 0
 	for i := 0; i < end; {
-		next, _, trivia := skipCompletionTrivia(content, i, end)
+		next, _, trivia := skipStringOrComment(content, i, end)
 		if !trivia {
 			i++
 			continue
@@ -473,7 +480,7 @@ func blankComments(content string, end int) string {
 // completionTriviaAt returns the start of a comment or string containing the cursor.
 func completionTriviaAt(content string, offset int) (int, bool) {
 	for i := 0; i < offset; {
-		if next, inside, trivia := skipCompletionTrivia(content, i, offset); trivia {
+		if next, inside, trivia := skipStringOrComment(content, i, offset); trivia {
 			if inside {
 				return i, true
 			}

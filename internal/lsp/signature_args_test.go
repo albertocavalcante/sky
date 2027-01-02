@@ -1658,3 +1658,24 @@ func TestSignatureHelpUnfinishedStrings(t *testing.T) {
 		signatureAt(t, "a.star", src, false)
 	}
 }
+
+// As in buildtools, a carriage return alone does not end a comment or a string.
+func TestLoneCarriageReturnIsNoLineBreak(t *testing.T) {
+	for _, tc := range []struct {
+		content string
+		offset  int
+		want    bool
+	}{
+		{"# a\rb", 5, true},
+		{"'a\rb", 4, true},
+		{"# a\r\nb", 6, false},
+		{"'a\r\n", 3, false},
+	} {
+		if _, got := completionTriviaAt(tc.content, tc.offset); got != tc.want {
+			t.Errorf("completionTriviaAt(%q, %d) = %v, want %v", tc.content, tc.offset, got, tc.want)
+		}
+	}
+	if keyword, _ := argumentStart("# x\ry=1", 0, 7); keyword != "" {
+		t.Errorf("keyword %q comes from a comment", keyword)
+	}
+}

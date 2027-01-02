@@ -574,7 +574,7 @@ func TestRejectedOnlyForIndentationErrors(t *testing.T) {
 	}
 }
 
-func TestSkipStringCRLFLineContinuation(t *testing.T) {
+func TestIndentLinesStringContinuedOverCRLF(t *testing.T) {
 	// A backslash before CRLF inside a single-quoted string continues the
 	// string onto the next line rather than terminating it at '\n'.
 	src := "def f():\r\n\ts = \"a\\\r\n\t# not a comment\"\r\n\treturn s\r\n"

@@ -206,7 +206,7 @@ func scanStarts(content string) []int {
 	starts := []int{0}
 	var open []byte // closing brackets, as callContextAt matches them
 	for i := 0; i < len(content); {
-		if next, _, trivia := skipCompletionTrivia(content, i, len(content)); trivia {
+		if next, _, trivia := skipStringOrComment(content, i, len(content)); trivia {
 			i = next
 			continue
 		}
