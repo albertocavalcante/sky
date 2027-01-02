@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/albertocavalcante/sky/internal/starlark/classifier"
+	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
@@ -84,5 +86,62 @@ func TestUnsupportedGenericLiteralPublishesDiagnostic(t *testing.T) {
 		if !found {
 			t.Fatalf("%q: missing diagnostic: %+v", tc.src, diags)
 		}
+	}
+}
+
+func TestLintContent_UsesGivenBytes(t *testing.T) {
+	s := NewServer(nil)
+	path := filepath.Join(t.TempDir(), "BUILD")
+	if err := os.WriteFile(path, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Buffer differs from disk; lint must not fail or use disk bytes.
+	if _, err := s.lintBuffer(path, "y = 2\n"); err != nil {
+		t.Fatal(err)
+	}
+	// Missing file on disk is fine: the buffer is what is linted.
+	if _, err := s.lintBuffer(filepath.Join(t.TempDir(), "nope.bzl"), "y = 2\n"); err != nil {
+		t.Errorf("in-memory lint should not need the file: %v", err)
+	}
+}
+
+func TestLintBufferUsesOpenContentAndWorkspace(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"MODULE.bazel": `module(name = "example")` + "\n",
+		"BUILD.bazel":  "",
+		"helper.bzl": `def old():
+    """
+    Deprecated:
+        use new.
+    """
+    pass
+`,
+		"main.bzl": "x = 1\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cls := classifier.ClassifierFunc(func(string) (classifier.Classification, error) {
+		return classifier.Classification{Dialect: "bazel", FileKind: filekind.KindBzl}, nil
+	})
+	s := NewServerWithDialect(nil, cls, nil)
+	s.rootURI = pathToURI(root)
+
+	findings, err := s.lintBuffer(filepath.Join(root, "main.bzl"), `load(":helper.bzl", "old")`+"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range findings {
+		if f.Rule == "deprecated-function" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("in-memory load not analyzed: %+v", findings)
 	}
 }

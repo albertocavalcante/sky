@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -150,4 +152,140 @@ type mockConn struct {
 
 func (m *mockConn) Close() error {
 	return nil
+}
+
+func TestTruncatedFrameIsError(t *testing.T) {
+	conn := NewConn(&mockConn{
+		Reader: strings.NewReader("Content-Length: 5\r\n\r\n"),
+		Writer: io.Discard,
+	}, HandlerFunc(func(context.Context, *Request) (any, error) { return nil, nil }))
+	if err := conn.Run(context.Background()); err == nil || errors.Is(err, io.EOF) {
+		t.Errorf("Run err = %v, want non-EOF error", err)
+	}
+
+	// Truncated headers too.
+	conn = NewConn(&mockConn{Reader: strings.NewReader("Content-Len"), Writer: io.Discard}, nil)
+	if err := conn.Run(context.Background()); err == nil || errors.Is(err, io.EOF) {
+		t.Errorf("truncated header err = %v, want non-EOF error", err)
+	}
+
+	// Clean EOF between messages is fine.
+	conn = NewConn(&mockConn{Reader: strings.NewReader(""), Writer: io.Discard}, nil)
+	if err := conn.Run(context.Background()); err != nil {
+		t.Errorf("clean EOF err = %v, want nil", err)
+	}
+}
+
+func TestInvalidRequestStructureIsInvalidRequest(t *testing.T) {
+	var out syncBuffer
+	in := frame(`{"jsonrpc":"2.0","id":1,"method":17}`)
+	conn := NewConn(
+		&mockConn{Reader: strings.NewReader(in), Writer: &out},
+		HandlerFunc(func(context.Context, *Request) (any, error) { return nil, nil }),
+	)
+	if err := conn.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	resps := decodeResponses(t, out.String())
+	if len(resps) != 1 {
+		t.Fatalf("resps = %v, want 1", resps)
+	}
+	var e ResponseError
+	if err := json.Unmarshal(resps[0]["error"], &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.Code != CodeInvalidRequest {
+		t.Errorf("code = %d, want %d", e.Code, CodeInvalidRequest)
+	}
+}
+
+// closableReader unblocks Read when closed, like a pipe.
+type closableReader struct {
+	startOnce sync.Once
+	closeOnce sync.Once
+	started   chan struct{}
+	ch        chan struct{}
+	done      chan struct{}
+}
+
+func (r *closableReader) Read([]byte) (int, error) {
+	r.startOnce.Do(func() { close(r.started) })
+	defer close(r.done)
+	<-r.ch
+	return 0, io.ErrClosedPipe
+}
+func (r *closableReader) Write(p []byte) (int, error) { return len(p), nil }
+func (r *closableReader) Close() error {
+	r.closeOnce.Do(func() { close(r.ch) })
+	return nil
+}
+
+func TestRunCancelJoinsReaderGoroutine(t *testing.T) {
+	r := &closableReader{
+		started: make(chan struct{}),
+		ch:      make(chan struct{}),
+		done:    make(chan struct{}),
+	}
+	conn := NewConn(r, HandlerFunc(func(context.Context, *Request) (any, error) { return nil, nil }))
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() { errc <- conn.Run(ctx) }()
+
+	<-r.started
+	cancel()
+
+	select {
+	case err := <-errc:
+		t.Logf("Run returned: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not return")
+	}
+	select {
+	case <-r.done:
+	case <-time.After(time.Second):
+		t.Fatal("reader goroutine leaked after cancel")
+	}
+}
+
+// stallWriter never completes a write until released, like a client that
+// is not reading its stdin.
+type stallWriter struct {
+	io.Reader
+	release chan struct{}
+}
+
+func (w *stallWriter) Write(p []byte) (int, error) { <-w.release; return len(p), nil }
+func (w *stallWriter) Close() error                { return nil }
+
+func TestExitNotBlockedByStalledClient(t *testing.T) {
+	uri := "file:///stall.star"
+	var in bytes.Buffer
+	in.WriteString(frame(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+	in.WriteString(frame(`{"jsonrpc":"2.0","method":"initialized","params":{}}`))
+	in.WriteString(frame(`{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"` + uri + `","languageId":"starlark","version":1,"text":"x = 1\n"}}}`))
+	in.WriteString(frame(`{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"` + uri + `","version":2},"contentChanges":[{"text":"x = 2\n"}]}}`))
+	in.WriteString(frame(`{"jsonrpc":"2.0","method":"exit"}`))
+
+	w := &stallWriter{Reader: &in, release: make(chan struct{})}
+	defer close(w.release)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv := NewServer(cancel)
+	conn := NewConn(w, srv)
+	srv.SetConn(conn)
+
+	done := make(chan struct{})
+	go func() {
+		_ = conn.Run(ctx)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run deadlocked with a client that never reads")
+	}
+	if _, exited := srv.ExitStatus(); !exited {
+		t.Error("exit was never processed")
+	}
 }

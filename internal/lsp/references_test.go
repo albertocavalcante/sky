@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
@@ -444,4 +445,20 @@ func TestReferences_MultipleAssignments(t *testing.T) {
 			t.Logf("  ref %d: line %d, char %d-%d", i, loc.Range.Start.Line, loc.Range.Start.Character, loc.Range.End.Character)
 		}
 	}
+}
+
+func TestReferences_LoadExcludedWithoutDeclarations(t *testing.T) {
+	code := `load(":lib.bzl", "foo")
+foo()
+`
+	locs := doRefs(t, code, 1, 1, false)
+	if len(locs) != 1 || locs[0].Range.Start.Line != 1 {
+		t.Errorf("got %+v, want only the use on line 1", locs)
+	}
+}
+
+func TestCollectBindingRefs_Linear(t *testing.T) {
+	checkLinear(t, 500, func(n int) func() {
+		return bindingRefsWork(t, strings.Repeat("x = x + 1\n", n), 2*n)
+	})
 }
