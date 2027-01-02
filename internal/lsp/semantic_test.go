@@ -842,3 +842,12 @@ func TestFilterTokensInRangeCharacterBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestSemanticTokens_CommentLengthUTF16(t *testing.T) {
+	toks := tokenizeContent("x = 1 # 😀\n")
+	for _, tk := range toks {
+		if tk.Type == TokenComment && tk.Length != 4 {
+			t.Errorf("comment length = %d, want 4 UTF-16 units", tk.Length)
+		}
+	}
+}

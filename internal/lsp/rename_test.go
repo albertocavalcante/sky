@@ -683,3 +683,44 @@ func TestRenameToAssertDependsOnTheDialect(t *testing.T) {
 		}
 	}
 }
+
+func TestIsValidIdentifier_StarlarkRules(t *testing.T) {
+	for _, ok := range []string{"x", "_x", "π", "foo1", "été"} {
+		if !isValidIdentifier(ok) {
+			t.Errorf("%q should be valid", ok)
+		}
+	}
+	for _, bad := range []string{"", "1x", "a-b", "a b", "is", "class", "async", "yield", "import", "def"} {
+		if isValidIdentifier(bad) {
+			t.Errorf("%q should be rejected", bad)
+		}
+	}
+}
+
+func TestRename_ParameterRenamesKeywordArgs(t *testing.T) {
+	code := `def f(name):
+    return name
+
+f(name = 1)
+f(name=2)
+g(name=3)
+`
+	uri := "file:///rename.star"
+	we, err := doRename(t, code, 0, 7, "label")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := map[uint32]bool{}
+	for _, e := range we.Changes[uri] {
+		lines[e.Range.Start.Line] = true
+	}
+	// def line, return line, and both f(...) calls; g(name=3) untouched.
+	for _, l := range []uint32{0, 1, 3, 4} {
+		if !lines[l] {
+			t.Errorf("line %d not edited: %+v", l, we.Changes[uri])
+		}
+	}
+	if lines[5] {
+		t.Error("g(name=3) must not be edited")
+	}
+}

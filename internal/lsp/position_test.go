@@ -273,3 +273,17 @@ func TestResolveLoadPathContainment(t *testing.T) {
 		}
 	}
 }
+
+func TestPathToURI_LiteralBackslashOnUnix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix paths only")
+	}
+	p := `/tmp/a\b.bzl`
+	got := pathToURI(p)
+	if got != "file:///tmp/a%5Cb.bzl" {
+		t.Errorf("pathToURI(%q) = %q, want %q", p, got, "file:///tmp/a%5Cb.bzl")
+	}
+	if back := uriToPath(got); back != p {
+		t.Errorf("uriToPath(%q) = %q, want %q", got, back, p)
+	}
+}

@@ -150,7 +150,6 @@ go_test(
         "rename_unix_test.go",
         "rename_workspace_proof_test.go",
         "request_bench_test.go",
-        "review2_test.go",
         "rule_keywords_test.go",
         "semantic_keywords_test.go",
         "semantic_names_test.go",
