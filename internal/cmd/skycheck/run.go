@@ -54,7 +54,12 @@ func Run(args []string) int {
 // RunWithIO allows custom IO for embedding/testing. Cancellation is checked
 // during discovery and between files; a read or parse already in progress
 // completes before it can be observed.
-func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
+func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	report := cli.NewReport(stdout)
+	return report.Exit("skycheck", run(ctx, args, stdin, report, stderr), exitError, stderr)
+}
+
+func run(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var (
 		jsonFlag              bool
 		versionFlag           bool
