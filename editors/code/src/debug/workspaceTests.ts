@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import * as vscode from "vscode";
 import { findTestFunctions, isStarlarkTestFile, type TestFunctionSpan } from "./logic";
+import { testPrefix } from "./testPrefix";
 
 const MAX_FILES_PER_ROOT = 10_000;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -126,7 +127,7 @@ async function scan(
     return undefined;
   }
   return {
-    spans: findTestFunctions(text),
+    spans: findTestFunctions(text, testPrefix(uri)),
     lineLengths: text.split(/\r?\n/u).map((line) => line.length),
   };
 }

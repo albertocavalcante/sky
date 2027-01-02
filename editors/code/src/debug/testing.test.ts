@@ -323,6 +323,20 @@ describe("VS Code Testing", () => {
     expect(mocks.roots.size).toBe(1);
   });
 
+  it("reloads closed files when the configured test prefix may have changed", async () => {
+    mocks.find.mockResolvedValue([other]);
+    await mocks.controller.refreshHandler?.(run.token);
+    const root = mocks.roots.get(other.toString());
+    mocks.read.mockResolvedValue(closed);
+    await mocks.controller.resolveHandler?.(root);
+    expect(root?.canResolveChildren).toBe(false);
+    for (const [listener] of mocks.changeFile.mock.calls) {
+      listener({ fsPath: "/a b/sky.toml", toString: () => "file:///suite/sky.toml" });
+    }
+    expect(root?.canResolveChildren).toBe(true);
+    expect(mocks.roots.has(other.toString())).toBe(true);
+  });
+
   it("does not put back a deleted file when an earlier read completes", async () => {
     mocks.find.mockResolvedValue([other]);
     await mocks.controller.refreshHandler?.(run.token);

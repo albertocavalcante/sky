@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
 import { documentTests } from "./discovery";
 import { isStarlarkTestFile, type TestFunctionSpan } from "./logic";
+import { forgetTestPrefixes, onTestPrefixChange } from "./testPrefix";
 import { findTestFiles, readTestFile } from "./workspaceTests";
 
 export interface TestFile {
@@ -163,6 +164,7 @@ export function createTestTree(
     }
   }
   async function refresh(token: vscode.CancellationToken): Promise<void> {
+    forgetTestPrefixes();
     const deleted = new Set<string>();
     scanning = deleted;
     let found: vscode.Uri[];
@@ -198,7 +200,9 @@ export function createTestTree(
     const keys = new Set(found.map((uri) => uri.toString()));
     files.forEach((file) => {
       file.indexed = keys.has(file.node.id);
-      if (!file.document) {
+      if (file.document) {
+        update(file.document);
+      } else {
         clear(file);
       }
     });
@@ -250,6 +254,15 @@ export function createTestTree(
       );
     })
   );
+  onTestPrefixChange(ctx, () => {
+    files.forEach((file) => {
+      if (file.document) {
+        update(file.document);
+      } else {
+        clear(file);
+      }
+    });
+  });
   const changed = (uri: vscode.Uri): void => {
     const file = files.get(uri.toString());
     if (file && !file.document) {

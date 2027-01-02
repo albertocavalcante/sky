@@ -61,6 +61,7 @@ vi.mock("vscode", () => ({
     },
     getWorkspaceFolder: mocks.getWorkspaceFolder,
     onDidChangeConfiguration: mocks.configure,
+    onDidChangeWorkspaceFolders: vi.fn(),
     getConfiguration: (): object => ({
       get: (key: string, fallback?: boolean): string | boolean | undefined =>
         key === "test.codeLens" ? (mocks.enabled ?? fallback) : "",
@@ -96,6 +97,11 @@ vi.mock("vscode", () => ({
 
 import * as vscode from "vscode";
 
+const watchers = {
+  fileWatcher: { onDidChange: vi.fn(), onDidCreate: vi.fn() },
+  directoryDeleteWatcher: { onDidDelete: vi.fn() },
+};
+
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.documents.length = 0;
@@ -114,6 +120,7 @@ beforeEach(() => {
 function commandFor(name: string): (...args: unknown[]) => Promise<void> {
   const commands = new Map<string, (...args: unknown[]) => Promise<void>>();
   const ctx = {
+    ...watchers,
     registerDisposable: vi.fn(),
     registerCommand: (key: string, command: (...args: unknown[]) => Promise<void>): void => {
       commands.set(key, command);
@@ -260,6 +267,7 @@ describe("Debug Test command", () => {
 
 it.each([undefined, false])("skips reading test files when Sky CodeLens is %s", (enabled) => {
   registerTestCodeLens({
+    ...watchers,
     registerCommand: vi.fn(),
     registerDisposable: vi.fn(),
   } as unknown as ExtensionContext);
@@ -289,6 +297,7 @@ it.each([undefined, false])("skips reading test files when Sky CodeLens is %s", 
 
 it("shows inline actions when Sky CodeLens is on", () => {
   registerTestCodeLens({
+    ...watchers,
     registerCommand: vi.fn(),
     registerDisposable: vi.fn(),
   } as unknown as ExtensionContext);

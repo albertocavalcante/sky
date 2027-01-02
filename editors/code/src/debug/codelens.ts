@@ -6,6 +6,7 @@ import { documentTests } from "./discovery";
 import { testLaunchConfiguration } from "./testDebug";
 import { isStarlarkTestFile } from "./logic";
 import { configuredTestPath, skytestArgs } from "./skytest";
+import { onTestPrefixChange } from "./testPrefix";
 
 /** Registers Run Test / Debug Test CodeLenses and commands for Starlark test files. */
 export function registerTestCodeLens(ctx: ExtensionContext): void {
@@ -22,6 +23,9 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
       }
     })
   );
+  onTestPrefixChange(ctx, () => {
+    changed.fire();
+  });
   const provider: vscode.CodeLensProvider = {
     onDidChangeCodeLenses: changed.event,
     provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {

@@ -139,6 +139,10 @@ It skips common build and dependency directories. Each folder can contain
 up to 10,000 matching files. To run tests in a file larger than 2 MiB,
 open it in the editor. Sky reads closed files only when you expand or run them.
 
+If `sky.toml` sets another `prefix` under `[test]`, Sky looks for functions
+with that prefix, as `skytest` does. It does not read the prefix from
+`config.sky` or `sky.star`, because that would run project code.
+
 ### Choose how to run tests
 
 Sky shows test actions in the gutter by default. To also see **Run Test**
@@ -217,7 +221,7 @@ as well as standalone features and Buck2 limits.
 
 ## Troubleshooting
 
-- **No test actions?** Check that the workspace is trusted and the language mode is **Sky - Starlark**. Open and save the file as `*_test.star` or `test_*.star` and define `test_*` functions at the top level. The play triangle requires a current source build and `testing.gutterEnabled`. If you hide the gutter, use **Test: Run Test at Cursor** or [enable inline actions](#choose-how-to-run-tests).
+- **No test actions?** Check that the workspace is trusted and the language mode is **Sky - Starlark**. Open and save the file as `*_test.star` or `test_*.star` and define `test_*` functions, or functions with the `prefix` from `sky.toml`, at the top level. The play triangle requires a current source build and `testing.gutterEnabled`. If you hide the gutter, use **Test: Run Test at Cursor** or [enable inline actions](#choose-how-to-run-tests).
 - **Only Run Test appears?** **Debug Test** beside a test requires a function with no parameters. Use **Run Test** or enable `useTestFixtures` in a test launch configuration for fixture arguments.
 - **A tool won’t start?** Check the [path settings](#configuration) and open **Output → Sky - Starlark**. If `skyls` doesn’t respond within 30 seconds, the extension stops it. After fixing the path, choose **Sky - Starlark: Restart Language Server**.
 
