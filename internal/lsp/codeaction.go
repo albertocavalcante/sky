@@ -9,21 +9,23 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 )
 
-// handleCodeAction returns code actions (quick fixes) for diagnostics in the given range.
+// Code action kinds form a hierarchy. Asking for refactor includes
+// refactor.rewrite, while asking for refactor.extract does not.
+func includesRewrite(kinds []protocol.CodeActionKind) bool {
+	return slices.Contains(kinds, protocol.CodeActionKindRefactorRewrite) ||
+		slices.Contains(kinds, protocol.CodeActionKindRefactor) ||
+		slices.Contains(kinds, protocol.CodeActionKindEmpty)
+}
+
 func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.CodeActionParams
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
-	// This handler only provides quick fixes. An empty kind denotes all kinds.
-	if len(p.Context.Only) > 0 && !slices.Contains(p.Context.Only, protocol.CodeActionKindQuickFix) &&
-		!slices.Contains(p.Context.Only, protocol.CodeActionKindEmpty) {
-		return []protocol.CodeAction{}, nil
-	}
-
 	s.mu.RLock()
 	doc, ok := s.documents[p.TextDocument.Uri]
+	rewrites := s.versionedRewrites
 	s.mu.RUnlock()
 
 	if !ok {
@@ -33,16 +35,41 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 	path := uriToPath(p.TextDocument.Uri)
 	s.logger.Printf("codeAction: %s range=%v", path, p.Range)
 
-	// Run linter to get findings with replacements
-	// (the primary buffer is linted from memory, so replacement offsets match
-	// the document; dependency rules may still read other files from disk)
 	cancelled := &ResponseError{
 		Code:    CodeRequestCancelled,
 		Message: "code action request cancelled",
 	}
-	findings, err := s.lintBufferContext(ctx, path, doc.Content)
 	if ctx.Err() != nil {
 		return nil, cancelled
+	}
+	actions := []protocol.CodeAction{}
+	only := p.Context.Only
+	if len(only) == 0 || slices.Contains(only, protocol.CodeActionKindQuickFix) || slices.Contains(only, protocol.CodeActionKindEmpty) {
+		fixes, err := s.quickFixes(ctx, doc, path, p.Range)
+		if err != nil {
+			return nil, cancelled
+		}
+		actions = append(actions, fixes...)
+	}
+	// Refactorings are independent of diagnostics and lint configuration.
+	if rewrites && (len(only) == 0 || includesRewrite(only)) {
+		if action := s.dependencyRewrite(doc, p.Range); action != nil {
+			actions = append(actions, *action)
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, cancelled
+	}
+	s.logger.Printf("codeAction: returning %d actions", len(actions))
+	return actions, nil
+}
+
+// The primary buffer is linted from memory, so replacement offsets match
+// the document. Dependency rules may still read other files from disk.
+func (s *Server) quickFixes(ctx context.Context, doc *Document, path string, rng protocol.Range) ([]protocol.CodeAction, error) {
+	findings, err := s.lintBufferContext(ctx, path, doc.Content)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if err != nil {
 		s.logger.Printf("codeAction: linter error: %v", err)
@@ -64,16 +91,11 @@ func (s *Server) handleCodeAction(ctx context.Context, params json.RawMessage) (
 		}
 		findings = kept
 	}
-	actions, err := findingsToCodeActions(ctx, string(p.TextDocument.Uri), findings, doc.lineIndex())
+	actions, err := findingsToCodeActions(ctx, doc.URI, findings, doc.lineIndex())
 	if err != nil {
-		return nil, cancelled
+		return nil, err
 	}
-
-	// Filter by requested range
-	actions = filterCodeActionsByRange(actions, p.Range)
-
-	s.logger.Printf("codeAction: returning %d actions", len(actions))
-	return actions, nil
+	return filterCodeActionsByRange(actions, rng), nil
 }
 
 // findingsToCodeActions converts linter findings with replacements to LSP code

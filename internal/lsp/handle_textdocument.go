@@ -10,16 +10,23 @@ import (
 // --- Text document sync ---
 
 func (s *Server) handleDidOpen(ctx context.Context, params json.RawMessage) (any, error) {
-	var p protocol.DidOpenTextDocumentParams
+	// An absent version must remain distinct from an explicit version zero.
+	var p struct {
+		TextDocument struct {
+			protocol.OptionalVersionedTextDocumentIdentifier
+			LanguageID protocol.LanguageKind `json:"languageId"`
+			Text       string                `json:"text"`
+		} `json:"textDocument"`
+	}
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
 
 	s.mu.Lock()
-	doc := &Document{URI: p.TextDocument.Uri, Version: p.TextDocument.Version, Content: p.TextDocument.Text}
+	doc := editorDocument(p.TextDocument.OptionalVersionedTextDocumentIdentifier, p.TextDocument.Text, s.documents[p.TextDocument.Uri])
 	s.documents[p.TextDocument.Uri] = doc
 	s.addOpenURILocked(p.TextDocument.Uri)
-	s.invalidateWorkspaceCheck(p.TextDocument.Uri)
+	s.invalidateWorkspaceLocked(p.TextDocument.Uri)
 	s.scheduleDiagnosticsLocked(ctx, doc)
 	others := s.otherOpenDocumentsLocked(p.TextDocument.Uri)
 	s.mu.Unlock()
@@ -43,8 +50,19 @@ type contentChange struct {
 }
 
 type didChangeParams struct {
-	TextDocument   protocol.VersionedTextDocumentIdentifier `json:"textDocument"`
-	ContentChanges []contentChange                          `json:"contentChanges"`
+	TextDocument   protocol.OptionalVersionedTextDocumentIdentifier `json:"textDocument"`
+	ContentChanges []contentChange                                  `json:"contentChanges"`
+}
+
+func editorDocument(id protocol.OptionalVersionedTextDocumentIdentifier, text string, previous *Document) *Document {
+	doc := &Document{URI: id.Uri, Content: text, unreliableVersion: id.Version == nil}
+	if id.Version != nil {
+		doc.Version = *id.Version
+	}
+	if previous != nil && (previous.unreliableVersion || doc.Version <= previous.Version) {
+		doc.unreliableVersion = true
+	}
+	return doc
 }
 
 // applyContentChange applies one change to content. A change without a range
@@ -80,18 +98,20 @@ func (s *Server) handleDidChange(ctx context.Context, params json.RawMessage) (a
 		}
 		// Documents are immutable snapshots: readers may hold the old
 		// pointer outside the lock, so publish a fresh value.
-		updated := &Document{URI: doc.URI, Version: p.TextDocument.Version, Content: content}
+		updated := editorDocument(p.TextDocument, content, doc)
 		s.documents[uri] = updated
 		s.scheduleDiagnosticsLocked(ctx, updated)
 		if !onlyExistenceMatters(uriToPath(uri)) {
-			s.invalidateWorkspaceCheck(uri)
+			s.invalidateWorkspaceLocked(uri)
 			others = s.otherOpenDocumentsLocked(uri)
 		}
 	}
 	s.mu.Unlock()
 	s.rescheduleBazelDiagnostics(ctx, others, s.recheckLocked)
 
-	s.logger.Printf("didChange: %s v%d", uri, p.TextDocument.Version)
+	if p.TextDocument.Version != nil {
+		s.logger.Printf("didChange: %s v%d", uri, *p.TextDocument.Version)
+	}
 
 	return nil, nil
 }
@@ -106,7 +126,7 @@ func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (an
 	delete(s.documents, p.TextDocument.Uri)
 	delete(s.fileResults, p.TextDocument.Uri)
 	s.removeOpenURILocked(p.TextDocument.Uri)
-	s.invalidateWorkspaceCheck(p.TextDocument.Uri)
+	s.invalidateWorkspaceLocked(p.TextDocument.Uri)
 	if job := s.diagnosticJobs[p.TextDocument.Uri]; job != nil {
 		job.cancel()
 		delete(s.diagnosticJobs, p.TextDocument.Uri)
@@ -153,7 +173,7 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 		content = doc.Content
 		known = true
 	}
-	s.invalidateWorkspaceCheck(p.TextDocument.Uri)
+	s.invalidateWorkspaceLocked(p.TextDocument.Uri)
 	if isLintConfigURI(p.TextDocument.Uri) {
 		s.configChangedLocked(ctx)
 	} else {
