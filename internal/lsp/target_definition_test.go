@@ -219,3 +219,27 @@ func TestTargetDefinitionWithoutCell(t *testing.T) {
 	p.Position.Character = 5
 	checkTarget(t, s, p, filepath.Join(root, "sub/BUCK"), protocol.Position{}, protocol.Position{})
 }
+
+func TestTargetDefinitionWithoutCellInNestedProject(t *testing.T) {
+	s, root := mappedProject(t)
+	const call = "emit(name = \"thing\")\n"
+	writeFiles(t, root, map[string]string{
+		"nested/.buckroot":    "",
+		"nested/.buckconfig":  "[cells]\nmain = .\nalso = .\nlib = lib\n",
+		"nested/sub/BUCK":     call,
+		"nested/lib/sub/BUCK": call,
+		"sub/BUCK":            call,
+	})
+	for _, tc := range []struct{ file, label, dest string }{
+		{"nested/sub/BUCK", ":thing", "nested/sub/BUCK"},
+		{"nested/BUCK", "//sub:thing", "nested/sub/BUCK"},
+		{"nested/lib/sub/BUCK", ":thing", "nested/lib/sub/BUCK"},
+		{"nested/lib/BUCK", "//sub:thing", "nested/lib/sub/BUCK"},
+	} {
+		t.Run(tc.file+" "+tc.label, func(t *testing.T) {
+			p := targetRequest(t, s, filepath.Join(root, tc.file), call+"x = \""+tc.label+"\"\n")
+			p.Position = protocol.Position{Line: 1, Character: 5}
+			checkTarget(t, s, p, filepath.Join(root, tc.dest), protocol.Position{}, protocol.Position{Character: 20})
+		})
+	}
+}

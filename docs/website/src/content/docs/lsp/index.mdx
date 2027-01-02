@@ -617,8 +617,11 @@ in the root cell opens `tools/sub/BUCK`. Both `lib//sub:thing` and
 `@lib//sub:thing` work. A file named `thing` does not take precedence.
 
 Without a cell, `"//sub:thing"` is in the cell of the current file. `":thing"`
-is in the current package, and works only in a build file. In a `.bzl` file,
-the package depends on the caller.
+is in the current package, and works only in a build file.
+
+In a `.bzl` file, Sky assumes the cell of that file for `"//sub:thing"`. Buck2
+does so for attribute defaults. A label that a macro passes to a rule is in the
+cell of the `BUCK` file that calls the macro, so the jump can open another target.
 
 Sky looks for a single top-level call such as `emit(name = "thing")`,
 including unsaved edits. If no literal name matches, Sky opens the start

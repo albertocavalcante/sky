@@ -230,9 +230,10 @@ func buckCells(dialect, workspace, from string, scope buckAliasScope) *buckCellM
 }
 
 // explicitLabel adds the cell, and the package if that is missing too, to a label
-// in the file from. "//pkg:name" is in the cell of the file. ":name" is in its
-// package, which is only known in a build file: in an extension it depends on the
-// package that calls it. Other labels are returned as they are.
+// in the file from. "//pkg:name" is in the cell of the file. In an extension that
+// is an assumption: Buck2 reads a label that a macro passes to a rule in the cell of
+// the calling build file. ":name" is in the package of a build file, and is not
+// resolved in an extension. Other labels are returned as they are.
 // https://github.com/facebook/buck2/blob/2027-01-01/docs/concepts/build_target.md#cell-relative-build-targets
 func (m *buckCellMap) explicitLabel(workspace, from, label string) string {
 	if strings.HasPrefix(label, "//") {
