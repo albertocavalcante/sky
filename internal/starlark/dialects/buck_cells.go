@@ -23,17 +23,36 @@ func (provider) MappedLoads(dialect, workspace, from string) func(string) string
 	if cells == nil {
 		return nil
 	}
-	return func(module string) string {
-		name, pkg, file, ok := buckLabel(module)
-		if !ok {
-			return ""
-		}
-		cell, _ := cells.lookup(name, filepath.Join(pkg, filepath.Dir(file)))
-		if cell == "" {
-			return ""
-		}
-		return filepath.Join(workspace, cell, pkg, file)
+	return func(module string) string { return cells.loadFile(workspace, module) }
+}
+
+// CellLoads resolves the same loads as MappedLoads, and also "//pkg:file.bzl" in the
+// cell of the file from and ":file.bzl" in its folder.
+func (provider) CellLoads(dialect, workspace, from string) func(string) string {
+	cells := buckCells(dialect, workspace, from, importerAliases)
+	if cells == nil {
+		return nil
 	}
+	return func(module string) string {
+		if strings.HasPrefix(module, ":") {
+			module = cells.inFolder(workspace, from, module)
+		} else if strings.HasPrefix(module, "//") {
+			module = cells.importerName + module
+		}
+		return cells.loadFile(workspace, module)
+	}
+}
+
+func (m *buckCellMap) loadFile(workspace, module string) string {
+	name, pkg, file, ok := buckLabel(module)
+	if !ok {
+		return ""
+	}
+	cell, _ := m.lookup(name, filepath.Join(pkg, filepath.Dir(file)))
+	if cell == "" {
+		return ""
+	}
+	return filepath.Join(workspace, cell, pkg, file)
 }
 
 // buckLabel accepts only explicit cell and package syntax. The last
@@ -242,6 +261,11 @@ func (m *buckCellMap) explicitLabel(workspace, from, label string) string {
 	if !strings.HasPrefix(label, ":") || !slices.Contains(m.importerConfig.buildFiles(), filepath.Base(from)) {
 		return label
 	}
+	return m.inFolder(workspace, from, label)
+}
+
+// inFolder adds the cell and the folder of the file from to ":name".
+func (m *buckCellMap) inFolder(workspace, from, label string) string {
 	pkg, err := filepath.Rel(filepath.Join(workspace, m.importer), filepath.Dir(from))
 	if err != nil {
 		return label

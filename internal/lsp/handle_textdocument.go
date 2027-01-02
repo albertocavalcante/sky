@@ -30,7 +30,7 @@ func (s *Server) handleDidOpen(ctx context.Context, params json.RawMessage) (any
 	s.scheduleDiagnosticsLocked(ctx, doc)
 	others := s.otherOpenDocumentsLocked(p.TextDocument.Uri)
 	s.mu.Unlock()
-	s.rescheduleBazelDiagnostics(ctx, others, s.recheckLocked)
+	s.rescheduleWorkspaceDiagnostics(ctx, others, s.recheckLocked)
 
 	s.logger.Printf("didOpen: %s", p.TextDocument.Uri)
 
@@ -107,7 +107,7 @@ func (s *Server) handleDidChange(ctx context.Context, params json.RawMessage) (a
 		}
 	}
 	s.mu.Unlock()
-	s.rescheduleBazelDiagnostics(ctx, others, s.recheckLocked)
+	s.rescheduleWorkspaceDiagnostics(ctx, others, s.recheckLocked)
 
 	if p.TextDocument.Version != nil {
 		s.logger.Printf("didChange: %s v%d", uri, *p.TextDocument.Version)
@@ -140,7 +140,7 @@ func (s *Server) handleDidClose(ctx context.Context, params json.RawMessage) (an
 	}
 	others := s.otherOpenDocumentsLocked(p.TextDocument.Uri)
 	s.mu.Unlock()
-	s.rescheduleBazelDiagnostics(ctx, others, s.recheckLocked)
+	s.rescheduleWorkspaceDiagnostics(ctx, others, s.recheckLocked)
 	s.logger.Printf("didClose: %s", p.TextDocument.Uri)
 
 	return nil, nil
@@ -186,7 +186,7 @@ func (s *Server) handleDidSave(ctx context.Context, params json.RawMessage) (any
 	if known {
 		s.indexSavedDocument(p.TextDocument.Uri, content)
 	}
-	s.rescheduleBazelDiagnostics(ctx, others, s.scheduleDiagnosticsLocked) // lint rules read files on disk
+	s.rescheduleWorkspaceDiagnostics(ctx, others, s.scheduleDiagnosticsLocked) // lint rules read files on disk
 
 	return nil, nil
 }

@@ -96,6 +96,7 @@ go_test(
         "annotation_test.go",
         "async_diagnostics_test.go",
         "bazel_label_definition_test.go",
+        "buck_loads_test.go",
         "builtins_integration_test.go",
         "call_keywords_test.go",
         "codeaction_test.go",

@@ -108,6 +108,7 @@ func NewServerWithDialectAndLogger(onExit func(), cls classifier.Classifier, pro
 	s.wsChecker = workspacecheck.New(workspacecheck.Options{
 		ReadFile:   s.workspaceCheckReadFile,
 		FileExists: s.hasOpenDocument,
+		BuckLoads:  s.buckLoads,
 	})
 	return s
 }
@@ -335,7 +336,7 @@ func (s *Server) route(ctx context.Context, req *Request) (any, error) {
 		refreshed := s.refreshLintConfig(ctx, req.Params)
 		res, err := s.handleWatchedFiles(req.Params)
 		if err == nil && wsChanged && !refreshed {
-			s.refreshOpenBazelDiagnostics(ctx)
+			s.refreshOpenWorkspaceDiagnostics(ctx)
 		}
 		return res, err
 	case "workspace/symbol":

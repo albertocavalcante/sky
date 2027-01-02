@@ -451,6 +451,13 @@ type MappedLoadProvider interface {
 	MappedLoads(dialect, workspace, from string) func(module string) string
 }
 
+// CellLoadProvider optionally resolves all loads of a file for checks. Unlike
+// MappedLoadProvider it includes those of the same cell and package. The result
+// need not exist. It is empty if the configuration does not settle it.
+type CellLoadProvider interface {
+	CellLoads(dialect, workspace, from string) func(module string) string
+}
+
 // ImplicitSourceProvider locates the source to check before builtins.
 // An empty path with known=true means there is no implicit source.
 // Unknown configuration must suppress fallback.

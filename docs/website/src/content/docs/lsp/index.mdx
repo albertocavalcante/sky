@@ -588,6 +588,24 @@ When it cannot resolve a mapping, the module has no
 link and a symbol can take you back to the local load binding. Rename stays
 within one file and can refuse an edit if another cell might import the name.
 
+### Check loads in Buck2 files
+
+In a Buck2 file, Sky reports these mistakes as you type, including loads
+through a cell alias:
+
+```starlark
+load("@lib//sub:defs.bzl", "emit", "emti")  # no such symbol
+load("//sub:gone.bzl", "gone")              # no such file
+
+emit(nmae = "x")                            # no such parameter
+```
+
+Other open files show the effect of an edit to `defs.bzl` before you save it.
+Sky uses the cell configuration described above. It reports nothing about a
+load from an external cell, or one that the configuration does not settle. It
+also reports no missing symbols if `load_symbols()` might add exports to the
+loaded file.
+
 ### Navigate a Bazel label
 
 In a Bazel file, use **Go to Definition** inside a string:

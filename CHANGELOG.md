@@ -41,6 +41,9 @@ Sky is a pre-release: commands, flags and output can still change.
   did this only for variables. Loaded functions are not checked yet.
 - **skycheck** and **skyls** report an attribute with a `cfg` that Bazel rejects,
   such as `attr.label(cfg = "data")`, with the code `attr-invalid-cfg`.
+- **skyls** reports loads of missing files and symbols in Buck2 files, and
+  wrong arguments to loaded functions, as it does for Bazel. It follows the
+  cells in `.buckconfig` and stays silent about external cells.
 
 ### Changed
 

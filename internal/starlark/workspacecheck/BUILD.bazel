@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "workspacecheck",
     srcs = [
+        "buck.go",
         "bzl.go",
         "check.go",
         "doc.go",
@@ -19,6 +20,7 @@ go_library(
         "//internal/starlark/checker",
         "//internal/starlark/escape",
         "//internal/starlark/filekind",
+        "//internal/starlark/fstring",
         "//internal/starlark/resolver",
         "//internal/starlark/source",
         "//internal/workdir",

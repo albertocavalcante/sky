@@ -11,7 +11,8 @@ type check struct {
 	*Checker
 	files  map[string]fileState    // each path as this check first saw it
 	bzl    map[string]*bzlFileInfo // each library this check has looked up
-	inputs fileStates              // of the cache entry being built, or nil
+	buck   buckRun
+	inputs fileStates // of the cache entry being built, or nil
 }
 
 // fileState tells whether a path still has the content it had before.

@@ -42,6 +42,7 @@ func newRecheckFixture(t *testing.T, files map[string]string) *recheckFixture {
 			return f.server.workspaceCheckReadFile(path)
 		},
 		FileExists: f.server.hasOpenDocument,
+		BuckLoads:  f.server.buckLoads,
 	})
 	return f
 }
