@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/bazel-contrib/buildtools/v10/build"
+
+	"github.com/albertocavalcante/sky/internal/starlark/lexical"
 )
 
 // ruleListPrefix matches a leading comma-separated rule list such as
@@ -84,7 +86,7 @@ func NewSuppressionParserForFile(content []byte, file *build.File) *SuppressionP
 		suppressions: make(map[int][]Suppression),
 	}
 
-	parser.commentStarts = findCommentStarts(lines)
+	parser.commentStarts = commentStarts(content)
 	parser.spans = nodeSpans(file)
 	parser.parse()
 	return parser
@@ -95,7 +97,7 @@ func NewSuppressionParserForFile(content []byte, file *build.File) *SuppressionP
 // where a walk finds it.
 func Comments(content []byte) []string {
 	lines := strings.Split(string(content), "\n")
-	for i, start := range findCommentStarts(lines) {
+	for i, start := range commentStarts(content) {
 		if start < 0 {
 			lines[i] = ""
 		} else {
@@ -105,57 +107,22 @@ func Comments(content []byte) []string {
 	return lines
 }
 
-// findCommentStarts returns, per line index, the byte offset of the "#" that
-// starts a comment, or -1 when the line has none. A "#" inside a single-,
-// double- or triple-quoted string literal (including one continued from an
-// earlier line) is not a comment.
-func findCommentStarts(lines []string) []int {
-	starts := make([]int, len(lines))
-	var quote byte // active quote character, 0 when outside a string
-	triple := false
-	for n, line := range lines {
-		line = strings.TrimSuffix(line, "\r")
-		starts[n] = -1
-		continued := false // line ends in a backslash that escapes the newline
-		for i := 0; i < len(line); i++ {
-			c := line[i]
-			if quote == 0 {
-				switch c {
-				case '#':
-					starts[n] = i
-					i = len(line)
-				case '"', '\'':
-					quote = c
-					triple = strings.HasPrefix(line[i:], strings.Repeat(string(c), 3))
-					if triple {
-						i += 2
-					}
-				}
-				continue
+// commentStarts returns, per line, the byte offset of the "#" that starts a
+// comment, or -1 when the line has none.
+func commentStarts(content []byte) []int {
+	comments, _ := lexical.Scan(content)
+	starts := make([]int, 0, bytes.Count(content, []byte("\n"))+1)
+	offset := 0
+	for line := range bytes.SplitAfterSeq(content, []byte("\n")) {
+		start := -1
+		for len(comments) > 0 && comments[0].Start < offset+len(line) {
+			if start < 0 {
+				start = comments[0].Start - offset
 			}
-			if c == '\\' {
-				if i == len(line)-1 {
-					continued = true
-				}
-				i++ // skip the escaped character
-				continue
-			}
-			if c != quote {
-				continue
-			}
-			if !triple {
-				quote = 0
-			} else if strings.HasPrefix(line[i:], strings.Repeat(string(c), 3)) {
-				quote = 0
-				triple = false
-				i += 2
-			}
+			comments = comments[1:]
 		}
-		if quote != 0 && !triple && !continued {
-			// An unterminated single-line string ends at the newline, unless
-			// a trailing backslash escapes it (the string continues).
-			quote = 0
-		}
+		starts = append(starts, start)
+		offset += len(line)
 	}
 	return starts
 }

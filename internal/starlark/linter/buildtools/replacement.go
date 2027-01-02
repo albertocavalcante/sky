@@ -12,6 +12,7 @@ import (
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
+	"github.com/albertocavalcante/sky/internal/starlark/lexical"
 	"github.com/albertocavalcante/sky/internal/starlark/linter"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 	"github.com/albertocavalcante/sky/internal/starlark/printer"
@@ -850,46 +851,16 @@ type literals struct {
 }
 
 // scanLiterals finds comments and multi-line string literals in Starlark
-// source that starts outside any literal. A "#" inside a string is not a
-// comment.
+// source that starts outside any literal.
 func scanLiterals(src string) literals {
 	var out literals
-	for i := 0; i < len(src); {
-		switch c := src[i]; c {
-		case '#':
-			end := strings.IndexByte(src[i:], '\n')
-			if end < 0 {
-				end = len(src) - i
-			}
-			out.comments = append(out.comments, strings.TrimSpace(src[i:i+end]))
-			i += end
-		case '"', '\'':
-			start := i
-			if strings.HasPrefix(src[i:], strings.Repeat(string(c), 3)) {
-				i += 3
-				for i < len(src) && !strings.HasPrefix(src[i:], strings.Repeat(string(c), 3)) {
-					if src[i] == '\\' {
-						i++
-					}
-					i++
-				}
-				i += 3
-			} else {
-				i++
-				for i < len(src) && src[i] != c && src[i] != '\n' {
-					if src[i] == '\\' {
-						i++
-					}
-					i++
-				}
-				i++
-			}
-			i = min(i, len(src))
-			if strings.Contains(src[start:i], "\n") {
-				out.multiLineCols = append(out.multiLineCols, start-(strings.LastIndexByte(src[:start], '\n')+1))
-			}
-		default:
-			i++
+	comments, texts := lexical.Scan([]byte(src))
+	for _, span := range comments {
+		out.comments = append(out.comments, strings.TrimSpace(src[span.Start:span.End]))
+	}
+	for _, span := range texts {
+		if strings.Contains(src[span.Start:span.End], "\n") {
+			out.multiLineCols = append(out.multiLineCols, span.Start-(strings.LastIndexByte(src[:span.Start], '\n')+1))
 		}
 	}
 	return out

@@ -10,6 +10,7 @@ import (
 	"go.starlark.net/syntax"
 
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
+	"github.com/albertocavalcante/sky/internal/starlark/lexical"
 	"github.com/albertocavalcante/sky/internal/starlark/parsecompat"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
 )
@@ -44,11 +45,8 @@ func (o outline) keeps(old outline) bool {
 func outlineOf(path string, src []byte, old *outline) (outline, bool) {
 	var o outline
 	src = source.WithoutBOM(src)
-	for _, start := range findCommentStarts(strings.Split(string(src), "\n")) {
-		if start >= 0 {
-			o.comments++
-		}
-	}
+	comments, _ := lexical.Scan(src)
+	o.comments = len(comments)
 	if old == nil || old.strict {
 		file, err := annotation.Parse(&syntax.FileOptions{}, path, src, 0, annotation.Buck2)
 		if err == nil {
