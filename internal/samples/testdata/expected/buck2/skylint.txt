@@ -48,9 +48,24 @@ one (preferably two) space more than "Args:", for example:
             multiline with additional indentation.
         """ (function-docstring-args)
 lib/levels.bzl:20:5: warning: Return value of "by_port" is not documented. (function-docstring-return)
+lib/levels.bzl:32:5: warning: Arguments "ctx", "tool" are not documented.
+
+If the documentation for the arguments exists but is not recognized by Buildifier
+make sure it follows the line "Args:" which has the same indentation as the opening """,
+and the argument description starts with "<argument_name>:" and indented with at least
+one (preferably two) space more than "Args:", for example:
+
+    def chart(ctx):
+        """Function description.
+
+        Args:
+          ctx: argument description, can be
+            multiline with additional indentation.
+        """ (function-docstring-args)
+lib/levels.bzl:32:5: warning: Return value of "chart" is not documented. (function-docstring-return)
 
 lib/levels_mistakes.bzl:3:1: warning: The file has no module docstring.
 A module docstring is a string literal (not a comment) which should be the first statement of a file (it may follow comment lines). (module-docstring)
 
-Found 12 warnings in 8 file(s)
+Found 14 warnings in 8 file(s)
 [exit code 2]

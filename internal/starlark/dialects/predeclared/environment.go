@@ -60,6 +60,7 @@ func (Provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 		// Token::Reserved in starlark-rust/starlark_syntax/src/lexer.rs of
 		// facebook/buck2 at 4d9a01bed416a28a1c85f1acaf5fbe602f8de819.
 		env.Syntax.ReservesAssert = true
+		env.TypeNames = slices.Clone(buck2Types)
 		if kind == filekind.KindBUCK {
 			env.Names = slices.Concat(env.Names, buck2PreludeNames)
 		} else {

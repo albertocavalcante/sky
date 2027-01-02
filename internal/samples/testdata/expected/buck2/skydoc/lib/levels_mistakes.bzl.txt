@@ -8,6 +8,7 @@ $ skydoc lib/levels_mistakes.bzl
 - [`evening`](#evening)
 - [`meters`](#meters)
 - [`show`](#show)
+- [`station`](#station)
 - [`text`](#text)
 
 ---
@@ -34,6 +35,14 @@ def meters(centimeters: int) -> int
 
 ```starlark
 def show(centimeters: int, *, unit: str = "cm") -> None
+```
+
+---
+
+### `station`
+
+```starlark
+def station(ctx: AnalysisContext, label: Label) -> list[Provider]
 ```
 
 ---

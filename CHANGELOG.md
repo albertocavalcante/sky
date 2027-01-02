@@ -39,6 +39,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skycheck** and **skyls** compare results, defaults and arguments with the type
   annotations of a function, and warn with the code `type-error`. Before, they
   did this only for variables. Loaded functions are not checked yet.
+- In Buck2 files, they also know Buck2's own types in annotations, such as
+  `Artifact` and `Label`, and hovering over such a parameter shows its type.
 - **skycheck** and **skyls** report an attribute with a `cfg` that Bazel rejects,
   such as `attr.label(cfg = "data")`, with the code `attr-invalid-cfg`.
 - **skyls** reports loads of missing files and symbols in Buck2 files, and

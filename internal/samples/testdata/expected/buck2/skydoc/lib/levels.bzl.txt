@@ -8,6 +8,7 @@ Tide levels, with types. `buck2 starlark typecheck` accepts this file.
 ### Functions
 
 - [`by_port`](#by_port)
+- [`chart`](#chart)
 - [`each`](#each)
 - [`highest`](#highest)
 - [`warning`](#warning)
@@ -33,6 +34,23 @@ Groups the levels.
 | Name | Description |
 |------|-------------|
 | `levels` | *No description* |
+
+---
+
+### `chart`
+
+```starlark
+def chart(ctx: AnalysisContext, tool: Dependency) -> list[Provider]
+```
+
+Draws the levels of a port.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `ctx` | *No description* |
+| `tool` | *No description* |
 
 ---
 

@@ -13,6 +13,9 @@ lib/levels_mistakes.bzl:9:12: warning: expression of type "int" cannot be return
 lib/levels_mistakes.bzl:15:18: warning: expression of type "Literal["high"]" cannot be assigned to variable of type "int" [type-error]
 lib/levels_mistakes.bzl:16:17: warning: argument of type "Literal["4 m"]" cannot be assigned to parameter of type "int" [type-error]
 lib/levels_mistakes.bzl:16:32: warning: argument of type "int" cannot be assigned to parameter of type "string" [type-error]
+lib/levels_mistakes.bzl:20:16: warning: expression of type "Literal["harbor"]" cannot be returned from a function with result type "list[Unknown]" [type-error]
+lib/levels_mistakes.bzl:21:20: warning: argument of type "Label" cannot be assigned to parameter of type "AnalysisContext" [type-error]
+lib/levels_mistakes.bzl:21:27: warning: argument of type "AnalysisContext" cannot be assigned to parameter of type "Label" [type-error]
 
-Found 2 error(s) and 12 warning(s) in 8 file(s)
+Found 2 error(s) and 15 warning(s) in 8 file(s)
 [exit code 1]
