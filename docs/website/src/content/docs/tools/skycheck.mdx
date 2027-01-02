@@ -184,6 +184,11 @@ In a project with both `.buckconfig` and `MODULE.bazel`, where the dialect of a
 `.bzl` file is a guess, calls of host functions are not checked and nothing is
 deprecated. [Choose the dialect](#choosing-the-dialect) to check them.
 
+For a Bazel rule or provider, Sky reports an unknown attribute or field only
+when it can tell which names the declaration allows. For example, a loop over
+`enumerate([attrs])` can add entries to `attrs`. Sky leaves that set of
+names unchecked because the original dictionary may be incomplete.
+
 ### Type errors
 
 `skycheck` reports a `type-error` warning for an operation that fails for the types

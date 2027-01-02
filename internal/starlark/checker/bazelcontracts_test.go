@@ -1517,3 +1517,81 @@ r = rule(
 		t.Errorf("codes = %v, want %v (diags: %+v)", gotCodes, wantCodes, diags)
 	}
 }
+
+func TestBazelContracts_IteratorAliases(t *testing.T) {
+	for _, tc := range []struct{ name, loop string }{
+		{"items", `for _, d in {"a": A}.items():`},
+		{"values", `for d in {"a": A}.values():`},
+		{"enumerate", `for _, d in enumerate([A]):`},
+		{"stored iterator", "pairs = enumerate([A])\n    for _, d in pairs:"},
+		{"nested", `for _, d in enumerate(reversed([A])):`},
+		{"reversed", `for d in reversed([A]):`},
+		{"zip", `for d, _ in zip([A], [1]):`},
+		{"list", `for d in list([A]):`},
+		{"tuple", `for d in tuple([A]):`},
+		{"sorted", `for d in sorted([A]):`},
+		{"lambda", `for d in [(lambda: A)()]:`},
+		{"named lambda", "get = lambda: A\n    for d in [get()]:"},
+		{"min", `for d in [min([A])]:`},
+		{"max", `for d in [max([A])]:`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := `A = {"x": attr.string()}
+def _add():
+    ` + tc.loop + `
+        d["extra"] = attr.string()
+_add()
+def _impl(ctx):
+    print(ctx.attr.extra)
+    return []
+r = rule(implementation = _impl, attrs = A)
+`
+			if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", src); slices.Contains(got, "rule-unknown-attr") {
+				t.Errorf("unexpected unknown attribute: %v", got)
+			}
+		})
+	}
+	provider := `FIELDS = {"x": "x"}
+def _add():
+    for _, d in enumerate([FIELDS]):
+        d["extra"] = "extra"
+_add()
+P = provider(fields = FIELDS)
+p = P(extra = 1)
+`
+	if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", provider); slices.Contains(got, "provider-unknown-field") {
+		t.Errorf("unexpected provider field: %v", got)
+	}
+	for _, src := range []string{
+		`A = {"x": attr.string()}
+first_key = min(A)
+def _impl(ctx):
+    return ctx.attr.typo
+r = rule(implementation = _impl, attrs = A)
+`,
+		`A = {"x": attr.string()}
+def _impl(ctx):
+    return ctx.attr.typo
+r = rule(implementation = _impl, attrs = A)
+`,
+		`A = {"x": attr.string()}
+def _read():
+    print(len([A]))
+def _impl(ctx):
+    return ctx.attr.typo
+r = rule(implementation = _impl, attrs = A)
+`,
+		`A = {"x": attr.string()}
+def _read(enumerate):
+    for x in enumerate([1]):
+        print(x)
+def _impl(ctx):
+    return ctx.attr.typo
+r = rule(implementation = _impl, attrs = A)
+`,
+	} {
+		if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", src); !slices.Contains(got, "rule-unknown-attr") {
+			t.Errorf("missing real typo: %v", got)
+		}
+	}
+}

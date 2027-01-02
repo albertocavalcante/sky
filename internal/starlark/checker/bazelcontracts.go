@@ -229,6 +229,14 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 	}
 	// share marks what a new name for the value of e can change.
 	var share func(e syntax.Expr)
+	// A loop or *args exposes the elements, not the container. Calls
+	// such as enumerate([A]) can forward them under new names.
+	shareElements := func(e syntax.Expr) {
+		switch unparen(e).(type) {
+		case *syntax.ListExpr, *syntax.TupleExpr, *syntax.CallExpr:
+			share(e)
+		}
+	}
 	share = func(e syntax.Expr) {
 		switch e := unparen(e).(type) {
 		case *syntax.Ident:
@@ -253,14 +261,39 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 			for _, x := range e.List {
 				share(x.(*syntax.DictEntry).Value)
 			}
-		}
-	}
-	// shareElements marks what a loop over e or a *e argument can change. That gives the
-	// elements, not e itself.
-	shareElements := func(e syntax.Expr) {
-		switch unparen(e).(type) {
-		case *syntax.ListExpr, *syntax.TupleExpr:
-			share(e)
+		case *syntax.CallExpr:
+			if dot, ok := unparen(e.Fn).(*syntax.DotExpr); ok && len(e.Args) == 0 && (dot.Name.Name == "items" || dot.Name.Name == "values") {
+				if dict, ok := unparen(dot.X).(*syntax.DictExpr); ok {
+					share(dict)
+				}
+				return
+			}
+			id, ok := unparen(e.Fn).(*syntax.Ident)
+			if !ok || !isUniversalOrPredeclaredIdent(id, id.Name) {
+				return
+			}
+			switch id.Name {
+			case "min", "max":
+				// One argument yields an element (a key for min(dict)).
+				// Multiple arguments yield one of the arguments themselves.
+				args := e.Args
+				if n := len(args); n > 0 {
+					if kw, ok := args[n-1].(*syntax.BinaryExpr); ok && kw.Op == syntax.EQ {
+						args = args[:n-1] // key=
+					}
+				}
+				if len(args) == 1 {
+					shareElements(args[0])
+				} else {
+					for _, arg := range args {
+						share(arg)
+					}
+				}
+			case "enumerate", "zip", "list", "tuple", "reversed", "sorted":
+				for _, arg := range e.Args {
+					shareElements(arg)
+				}
+			}
 		}
 	}
 	mutatingMethods := map[string]bool{
@@ -293,6 +326,8 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 			if n.Result != nil {
 				share(n.Result)
 			}
+		case *syntax.LambdaExpr:
+			share(n.Body) // implicit return
 		case *syntax.ForStmt:
 			shareElements(n.X)
 		case *syntax.ForClause:
