@@ -33,6 +33,8 @@ Sky is a pre-release: commands, flags and output can still change.
   **Sky - Test Results** output channel.
 - VS Code refreshes language-server workspace roots when folders are added
   or removed, so definitions use the current workspace.
+- VS Code updates Bazel load errors in open files as soon as `.bazelignore`
+  is created or edited.
 
 - `sky test . hello_test.star::test_greet` runs every test found by `.` once.
   Adding a named test can no longer hide failures in the same file.
