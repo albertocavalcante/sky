@@ -28,6 +28,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - `sky test . hello_test.star::test_greet` runs every test found by `.` once.
   Adding a named test can no longer hide failures in the same file.
 
+- **`sky check` and editor hovers** account for values added to lists and
+  dictionaries. After `cups = [1]` and `cups.append("tea")`, Sky shows
+  `list[int | string]` on reads and accepts `cups[1].upper()`.
 - **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
   and provider fields added through loops such as `enumerate([attrs])` or
   a dictionary literal's `.items()`.

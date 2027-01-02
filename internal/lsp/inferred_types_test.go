@@ -32,6 +32,8 @@ func TestHoverInferredTypes(t *testing.T) {
 		{"builtin", `n|um = len("tea")`, `num: int = len("tea")`},
 		{"method", `pa|rts = "a,b".split(",")`, `parts: list[string] = "a,b".split(",")`},
 		{"use of a global", "cups = [1]\nprint(c|ups)\n", "cups: list[int] = [1]"},
+		{"after append", "cups = [1]\ncups.append('tea')\nprint(c|ups)\n", "cups: list[int | string] = [1]"},
+		{"after index assignment", "def f():\n    d = {'a': 1}\n    d['b'] = 'tea'\n    return |d\n", "d: dict[string, int | string]"},
 		{"unpacked global", "a, b|b = (1, \"s\")\n", `bb: string = "s"`},
 		{"global unpacked from a name", "pair = (1, \"s\")\na, b|b = pair\n", "bb: string\n(a, bb) = pair"},
 		{"global assigned again", "c|up = 1\ncup = \"a\"\n", "cup = \"a\""},
