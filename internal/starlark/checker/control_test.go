@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -46,5 +47,44 @@ func TestTopLevelControlErrors(t *testing.T) {
 		if got := check(t, opts, src); len(got) != 1 || !strings.HasPrefix(got[0], want) {
 			t.Errorf("%q: got %q, want %q", src, got, want)
 		}
+	}
+}
+
+func TestRejectedSyntax_EmptyFilesFallback(t *testing.T) {
+	cases := []struct {
+		name  string
+		rules builtins.SyntaxRules
+		src   string
+		want  string
+	}{
+		{"if", builtins.SyntaxRules{NoControl: true}, "if True:\n    pass\n", "if statements are not allowed in this dialect"},
+		{"for", builtins.SyntaxRules{NoControl: true}, "for x in []:\n    pass\n", "for statements are not allowed in this dialect"},
+		{"def", builtins.SyntaxRules{NoDef: true}, "def f():\n    pass\n", "functions may not be defined with def in this dialect"},
+		{"functions-def", builtins.SyntaxRules{NoFunctions: true}, "def f():\n    pass\n", "functions may not be defined in this dialect"},
+		{"functions-lambda", builtins.SyntaxRules{NoFunctions: true}, "x = lambda: 1\n", "functions may not be defined in this dialect"},
+		{"kwonly-lambda", builtins.SyntaxRules{NoKeywordOnly: true}, "x = lambda *, a=1: a\n", "keyword-only parameters after a bare * are not allowed in this dialect"},
+		{"bytes", builtins.SyntaxRules{NoBytes: true}, "x = b\"abc\"\n", "bytes literals are not supported in this dialect"},
+		{"star-arg", builtins.SyntaxRules{NoStarArgs: true}, "print(*[1])\n", "*args arguments are not allowed in this dialect"},
+		{"starstar-arg", builtins.SyntaxRules{NoStarArgs: true}, "print(**{})\n", "**kwargs arguments are not allowed in this dialect"},
+		{"starstar-nonliteral", builtins.SyntaxRules{NoStarArgs: true, LiteralStarStarArgs: true}, "d = {}\nprint(**d)\n", "**kwargs arguments must be a literal dict in this dialect"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := DefaultOptions().WithEnvironment(builtins.Environment{Syntax: tc.rules})
+			opts.ReportUnused = false
+			diags, err := New(opts).CheckFile("x.star", []byte(tc.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var found []string
+			for _, d := range diags {
+				if d.Code == "rejected-syntax" {
+					found = append(found, d.Message)
+				}
+			}
+			if !slices.Contains(found, tc.want) {
+				t.Errorf("got %q, want %q", found, tc.want)
+			}
+		})
 	}
 }

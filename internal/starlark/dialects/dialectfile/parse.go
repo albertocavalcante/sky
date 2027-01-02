@@ -851,7 +851,7 @@ func (p *parser) operand(b *strings.Builder, isType bool) error {
 		}
 	case t.kind == tokString:
 		text := t.text
-		if strings.Contains(text, "\n") {
+		if strings.ContainsAny(text, "\n\r") {
 			text = strings.Join(strings.Fields(text), " ")
 		}
 		b.WriteString(text)

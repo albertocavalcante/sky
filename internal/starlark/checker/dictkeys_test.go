@@ -455,3 +455,29 @@ func TestDuplicateDictKeysRelatedOriginalSpan(t *testing.T) {
 		t.Fatalf("related = %+v", r)
 	}
 }
+
+func TestDuplicateDictKeysDepthLimit(t *testing.T) {
+	// Nested tuple keys at maxDictKeyDepth are still canonicalized; beyond the
+	// limit they are skipped safely without stack overflow.
+	nestedTuple := func(depth int) string {
+		return strings.Repeat("(", depth) + "1" + strings.Repeat(",)", depth)
+	}
+	atLimit := nestedTuple(maxDictKeyDepth)
+	if diags := dupKeyDiags(t, "x = {"+atLimit+": 1, "+atLimit+": 2}\n", DefaultOptions()); len(diags) != 1 {
+		t.Errorf("tuple at maxDictKeyDepth (%d): got %d diagnostics, want 1", maxDictKeyDepth, len(diags))
+	}
+	overLimit := nestedTuple(maxDictKeyDepth + 1)
+	if diags := dupKeyDiags(t, "x = {"+overLimit+": 1, "+overLimit+": 2}\n", DefaultOptions()); len(diags) != 0 {
+		t.Errorf("tuple over maxDictKeyDepth (%d): got %d diagnostics, want 0", maxDictKeyDepth+1, len(diags))
+	}
+
+	// Deep unary +/- signs also obey maxDictKeyDepth.
+	atUnary := strings.Repeat("-", maxDictKeyDepth) + "1"
+	if diags := dupKeyDiags(t, "x = {"+atUnary+": 1, "+atUnary+": 2}\n", DefaultOptions()); len(diags) != 1 {
+		t.Errorf("unary at maxDictKeyDepth (%d): got %d diagnostics, want 1", maxDictKeyDepth, len(diags))
+	}
+	overUnary := strings.Repeat("-", maxDictKeyDepth+1) + "1"
+	if diags := dupKeyDiags(t, "x = {"+overUnary+": 1, "+overUnary+": 2}\n", DefaultOptions()); len(diags) != 0 {
+		t.Errorf("unary over maxDictKeyDepth (%d): got %d diagnostics, want 0", maxDictKeyDepth+1, len(diags))
+	}
+}

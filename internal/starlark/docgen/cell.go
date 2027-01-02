@@ -24,6 +24,7 @@ func cellBlock(s string) string {
 		}
 	}
 	inList, indented := false, false
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s)
 	lines := strings.Split(s, "\n")
 	for i := 0; i < len(lines); i++ {
 		text := strings.TrimLeft(lines[i], " \t")
@@ -69,8 +70,8 @@ func cellBlock(s string) string {
 }
 
 func preOpen(info string) string {
-	if language, _, _ := strings.Cut(strings.TrimSpace(info), " "); language != "" {
-		return `<pre><code class="language-` + codeText(language) + `">`
+	if fields := strings.Fields(info); len(fields) > 0 {
+		return `<pre><code class="language-` + codeText(fields[0]) + `">`
 	}
 	return "<pre><code>"
 }

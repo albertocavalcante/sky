@@ -109,3 +109,23 @@ func TestEnvironmentAllowsSyntax(t *testing.T) {
 		t.Errorf("without set: %q", got)
 	}
 }
+
+func TestUnknownMembersDepthBound(t *testing.T) {
+	// Build a self-referential namespace chain to verify maxNamespaceDepth bounds lookup.
+	ns := &builtins.Namespace{Members: map[string]*builtins.Namespace{}}
+	ns.Members["sub"] = ns
+	env := builtins.Environment{
+		Names:      []string{"root"},
+		Namespaces: map[string]*builtins.Namespace{"root": ns},
+	}
+	// Within depth bound: unknown leaf is reported.
+	within := "x = root" + strings.Repeat(".sub", maxNamespaceDepth-2) + ".missing\n"
+	if got := messages(t, env, within); len(got) != 1 || !strings.Contains(got[0], "missing") {
+		t.Errorf("within depth bound: got %q, want missing diagnostic", got)
+	}
+	// Beyond depth bound: lookup stops safely without reporting.
+	beyond := "x = root" + strings.Repeat(".sub", maxNamespaceDepth) + ".missing\n"
+	if got := messages(t, env, beyond); len(got) != 0 {
+		t.Errorf("beyond depth bound: got %q, want none", got)
+	}
+}

@@ -636,3 +636,71 @@ y = 1
 		t.Errorf("target fields = %d in %s", got, data)
 	}
 }
+
+func TestCellBlock_NormalizesCRAndWhitespaceInfo(t *testing.T) {
+	// CRLF fenced block must close cleanly and never emit raw \r inside a table cell.
+	got := cellBlock("```\r\ncode\r\n```\r\nafter")
+	if strings.ContainsAny(got, "\r\n") {
+		t.Errorf("cellBlock(CRLF fence) emitted line break: %q", got)
+	}
+	if want := "<pre><code>code</code></pre>after"; got != want {
+		t.Errorf("cellBlock(CRLF fence) = %q, want %q", got, want)
+	}
+
+	// Bare CR inside a fence info string or code body must not leak into the cell.
+	for _, in := range []string{"```py\r<img src=x>\r```", "~~~py\r<img src=x>\r~~~"} {
+		gotBare := cellBlock(in)
+		if strings.ContainsAny(gotBare, "\r\n") {
+			t.Errorf("cellBlock(%q) emitted line break: %q", in, gotBare)
+		}
+		if strings.Contains(gotBare, "<img") {
+			t.Errorf("cellBlock(%q) leaked raw HTML: %q", in, gotBare)
+		}
+	}
+
+	// Tab in fence info string must terminate the language identifier.
+	if gotTab := preOpen("python\textra"); gotTab != `<pre><code class="language-python">` {
+		t.Errorf("preOpen(tab) = %q, want language-python", gotTab)
+	}
+}
+
+func TestDocgenBoundaries(t *testing.T) {
+	// truncateValue exact maxValueRunes boundary (50 runes not truncated, 51 truncated).
+	s48 := "\"" + strings.Repeat("a", 48) + "\"" // 50 runes including quotes
+	doc50 := extract(t, "X = "+s48+"\n")
+	if doc50.Globals[0].Value != s48 {
+		t.Errorf("50-rune value truncated: %q", doc50.Globals[0].Value)
+	}
+	s49 := "\"" + strings.Repeat("a", 49) + "\"" // 51 runes including quotes
+	doc51 := extract(t, "X = "+s49+"\n")
+	if !strings.HasSuffix(doc51.Globals[0].Value, "...") || utf8.RuneCountInString(doc51.Globals[0].Value) != maxValueRunes {
+		t.Errorf("51-rune value = %q, want 50 runes ending in ...", doc51.Globals[0].Value)
+	}
+
+	// Lambda with default parameter rendered cleanly.
+	lam := extract(t, "def f(fn = lambda x=1, y=2: x + y):\n    pass\n")
+	if got := Signature(lam.Functions[0]); got != "def f(fn=lambda x=1, y=2: x + y)" {
+		t.Errorf("lambda default signature = %q", got)
+	}
+
+	// expandLeadingTabs with spaces before a tab.
+	if got := expandLeadingTabs("  \tx"); got != "        x" {
+		t.Errorf("expandLeadingTabs(\"  \\tx\") = %q, want 8 spaces + x", got)
+	}
+
+	// fenceOpen and fenceClose 3-space vs 4-space CommonMark indentation limit.
+	if fenceOpen("   ```") != "```" || fenceOpen("    ```") != "" {
+		t.Error("fenceOpen 3-space vs 4-space boundary failed")
+	}
+	if !fenceClose("   ```", "```") || fenceClose("    ```", "```") {
+		t.Error("fenceClose 3-space vs 4-space boundary failed")
+	}
+
+	// escapeInline backslash and CRLF handling in cell mode.
+	if got := escapeInline(`a\<b\`+"`"+`c\&d\\e\`, true, htmlCode); got != `a&lt;b&#96;c&amp;d\\e\` {
+		t.Errorf("escapeInline backslashes = %q", got)
+	}
+	if got := escapeInline("a\r\nb", true, htmlCode); got != "a b" {
+		t.Errorf("escapeInline(CRLF, cell) = %q, want %q", got, "a b")
+	}
+}

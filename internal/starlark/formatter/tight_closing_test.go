@@ -78,9 +78,14 @@ func TestTightClosingAllowsWhile(t *testing.T) {
 	for _, engine := range []formatter.Engine{
 		formatter.TightClosing(formatter.AllowWhile(formatter.CST)),
 		formatter.AllowWhile(formatter.TightClosing(formatter.CST)),
+		formatter.TightClosing(formatter.TightClosing(formatter.AllowWhile(formatter.CST))),
 	} {
 		if got, err := engine.Format([]byte(src), "a.star", filekind.KindStarlark); err != nil || string(got) != want {
 			t.Errorf("got\n%s(%v)", got, err)
 		}
+	}
+	// Syntax error input is rejected without panicking.
+	if _, err := formatter.TightClosing(formatter.CST).Format([]byte("def f(\n    a,\n"), "bad.star", filekind.KindStarlark); err == nil {
+		t.Error("expected syntax error for unclosed def")
 	}
 }

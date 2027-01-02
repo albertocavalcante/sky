@@ -287,3 +287,94 @@ func TestPathToURI_LiteralBackslashOnUnix(t *testing.T) {
 		t.Errorf("uriToPath(%q) = %q, want %q", got, back, p)
 	}
 }
+
+func TestURIToPath_CaseInsensitiveLocalhost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix paths only")
+	}
+	for _, uri := range []string{
+		"file://localhost/tmp/a.bzl",
+		"file://LOCALHOST/tmp/a.bzl",
+		"file://LocalHost/tmp/a.bzl",
+	} {
+		if got := uriToPath(uri); got != "/tmp/a.bzl" {
+			t.Errorf("uriToPath(%q) = %q, want %q", uri, got, "/tmp/a.bzl")
+		}
+	}
+}
+
+func TestPositionAndLinksBoundaries(t *testing.T) {
+	// Exact UTF-16 surrogate boundary: U+FFFF is 1 unit, U+10000 is 2 units.
+	if got := utf16Width('\uffff'); got != 1 {
+		t.Errorf("utf16Width(U+FFFF) = %d, want 1", got)
+	}
+	if got := utf16Width('\U00010000'); got != 2 {
+		t.Errorf("utf16Width(U+10000) = %d, want 2", got)
+	}
+
+	// Negative, zero, and past-end clamping across position helpers.
+	if got := utf16ColToByte("abc", -5); got != 0 {
+		t.Errorf("utf16ColToByte(-5) = %d, want 0", got)
+	}
+	if got := byteToUTF16Col("abc", -1); got != 0 {
+		t.Errorf("byteToUTF16Col(-1) = %d, want 0", got)
+	}
+	if got := byteToUTF16Col("abc", 99); got != 3 {
+		t.Errorf("byteToUTF16Col(99) = %d, want 3", got)
+	}
+	if got := runeColToUTF16("a😀", -1); got != 0 {
+		t.Errorf("runeColToUTF16(-1) = %d, want 0", got)
+	}
+	if got := runeColToUTF16("a😀", 5); got != 6 { // 1 + 2 + (5 - 2) = 6
+		t.Errorf("runeColToUTF16(past end) = %d, want 6", got)
+	}
+	if _, ok := lineText("a\nb", -1); ok {
+		t.Error("lineText(-1) = true, want false")
+	}
+	if got, ok := lineText("\nb", 1); !ok || got != "b" {
+		t.Errorf("lineText(1) = %q, %v; want %q, true", got, ok, "b")
+	}
+	if got := positionToOffset("a\r\nb", -1, 0); got != 0 {
+		t.Errorf("positionToOffset(-1) = %d, want 0", got)
+	}
+	if got := positionToOffset("a\r\nb", 0, 10); got != 1 {
+		t.Errorf("positionToOffset(CRLF end) = %d, want 1", got)
+	}
+
+	// UNC paths and relative path handling.
+	if runtime.GOOS != "windows" {
+		if got := uriToPath("file://server/share/a.bzl"); got != "//server/share/a.bzl" {
+			t.Errorf("uriToPath(UNC) = %q", got)
+		}
+		if got := pathToURI("//server/share/a.bzl"); got != "file://server/share/a.bzl" {
+			t.Errorf("pathToURI(UNC) = %q", got)
+		}
+		if got := pathToURI("rel/a.bzl"); got != "file:///rel/a.bzl" {
+			t.Errorf("pathToURI(rel) = %q", got)
+		}
+	}
+
+	// loadSuffix and loadMayReachWithSuffix boundaries.
+	root := t.TempDir()
+	from := filepath.Join(root, "sub", "main.star")
+	if err := os.MkdirAll(filepath.Dir(from), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rules := loadRules{loadSuffix: ".ext"}
+	if got, want := resolveLoadPath("//lib/util", from, root, rules), filepath.Join(root, "lib", "util.ext"); got != want {
+		t.Errorf("resolveLoadPath(add suffix) = %q, want %q", got, want)
+	}
+	if got, want := resolveLoadPath("//lib/util.ext", from, root, rules), filepath.Join(root, "lib", "util.ext"); got != want {
+		t.Errorf("resolveLoadPath(keep suffix) = %q, want %q", got, want)
+	}
+	target := filepath.Join(root, "lib", "util.ext")
+	if !loadMayReachWithSuffix("//lib/util", from, target, ".ext") {
+		t.Error("loadMayReachWithSuffix(//lib/util) = false, want true")
+	}
+	if loadMayReachWithSuffix("", from, target, ".ext") {
+		t.Error("loadMayReachWithSuffix(empty) = true, want false")
+	}
+	if !hasPathSuffix("a/b", "a/b") || hasPathSuffix("b", "a/b") {
+		t.Error("hasPathSuffix exact/longer tail boundary failed")
+	}
+}

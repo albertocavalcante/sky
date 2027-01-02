@@ -33,6 +33,30 @@ func TestReplaceMacroReason(t *testing.T) {
 			reason: `R`,
 			want:   `a R and R end`,
 		},
+		{
+			name:   "replaces occurrence starting at byte zero",
+			msg:    `another macro "m" on line 9.`,
+			reason: `R`,
+			want:   `R`,
+		},
+		{
+			name:   "leaves message unchanged when closing quote is missing",
+			msg:    `calls another macro "unterminated on line 1.`,
+			reason: `R`,
+			want:   `calls another macro "unterminated on line 1.`,
+		},
+		{
+			name:   "leaves message unchanged when middle phrase mismatches",
+			msg:    `calls another macro "x" at line 1.`,
+			reason: `R`,
+			want:   `calls another macro "x" at line 1.`,
+		},
+		{
+			name:   "leaves message unchanged when macro name is empty",
+			msg:    `another macro "" on line 0.`,
+			reason: `R`,
+			want:   `R`,
+		},
 	}
 
 	for _, tc := range tests {

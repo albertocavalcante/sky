@@ -34,6 +34,7 @@ func TestUnusedVariableWithSharedValue(t *testing.T) {
 		{"new list from a comprehension", "d = [x for x in b]\nd.append(1)", []string{"d"}},
 		{"not changed", "d = b[\"k\"]", []string{"d"}},
 		{"another variable changed", "d = b[\"k\"]\ne = b[\"l\"]\ne.append(1)", []string{"d"}},
+		{"non-ident receiver mutated", "d = b[\"k\"]\nb.get(\"l\").append(1)", []string{"d"}},
 	} {
 		src := "def f(b):\n    " + strings.ReplaceAll(tc.body, "\n", "\n    ") + "\n"
 		if got := quoted(t, d, src, "unused-variable"); !slices.Equal(got, tc.want) {
