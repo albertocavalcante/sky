@@ -66,6 +66,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version", "--version", "-v":
 		writef(stdout, "sky %s\n", version.String())
 		return 0
+	case "edit":
+		return runEdit(args[1:], stdout, stderr)
 	case "new":
 		return runNew(args[1:], stdout, stderr)
 	case "plugin":
@@ -78,6 +80,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(args) != 2 {
 			writeln(stderr, "usage: sky help <command>")
 			return 2
+		}
+		if args[1] == "edit" {
+			return runEdit([]string{"--help"}, stdout, stderr)
 		}
 		if args[1] == "new" {
 			printNewUsage(stdout)
@@ -106,6 +111,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return runInstalledPlugin(args, stdout, stderr)
 	}
+}
+
+// runEdit never dispatches source snapshots to an installed plugin.
+func runEdit(args []string, stdout, stderr io.Writer) int {
+	if tool := getEmbeddedTool("edit"); tool != nil {
+		return tool(context.Background(), args, os.Stdin, stdout, stderr)
+	}
+	const hint = "sky edit requires the full Sky bundle. Install sky_full as sky. To run an edit plugin, use sky plugin run edit."
+	if len(args) >= 1 && isHelp(args[len(args)-1]) {
+		writeln(stdout, hint)
+		return 0
+	}
+	writeln(stderr, hint)
+	return 1
 }
 
 // isCoreName recognizes both aliases and standalone tool names in either build.
@@ -926,6 +945,7 @@ func printUsage(w io.Writer) {
 	writeln(w)
 	writeln(w, "starlark tools:")
 	writeln(w, "  new          create a project with two tests")
+	writeln(w, "  edit         preview a BUILD dependency removal (full bundle)")
 	writeln(w, "  fmt          format Starlark files")
 	writeln(w, "  lint         lint Starlark files")
 	writeln(w, "  check        static analysis for Starlark files")

@@ -34,6 +34,7 @@
     "sky_full": [
       "github.com/BurntSushi/toml",
       "github.com/albertocavalcante/bazel-cst-go",
+      "github.com/albertocavalcante/bazel-workspace-go",
       "github.com/albertocavalcante/buck2-cst-go",
       "github.com/albertocavalcante/buck2-debug-go",
       "github.com/albertocavalcante/cst-go",

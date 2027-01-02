@@ -1,0 +1,20 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "skyedit",
+    srcs = ["run.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/cmd/skyedit",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/depfile",
+        "//internal/diffutil",
+        "//internal/version",
+        "@com_github_albertocavalcante_bazel_cst_go//depedit",
+    ],
+)
+
+go_test(
+    name = "skyedit_test",
+    srcs = ["run_test.go"],
+    embed = [":skyedit"],
+)

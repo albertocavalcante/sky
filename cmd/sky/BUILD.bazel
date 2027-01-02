@@ -70,7 +70,10 @@ go_library(
     ],
     importpath = "github.com/albertocavalcante/sky/cmd/sky",
     visibility = ["//visibility:private"],
-    deps = _COMMON_DEPS + _EMBEDDED_TOOL_DEPS + ["//internal/atomicdir"],
+    deps = _COMMON_DEPS + _EMBEDDED_TOOL_DEPS + [
+        "//internal/atomicdir",
+        "//internal/cmd/skyedit",
+    ],
 )
 
 go_binary(
