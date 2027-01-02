@@ -4,6 +4,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -424,12 +426,32 @@ func runPluginInstall(args []string, stdout, stderr io.Writer) int {
 	}
 	name := fs.Arg(0)
 
+	// An unset variable in a script must not drop the checksum, or turn the
+	// install of a given file into one from a marketplace, or from another one.
+	empty := ""
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "path", "url", "sha256", "marketplace":
+			if empty == "" && f.Value.String() == "" {
+				empty = f.Name
+			}
+		}
+	})
+	if empty != "" {
+		writef(stderr, "sky: --%s has an empty value\n", empty)
+		return 2
+	}
+
 	if *path != "" && *url != "" {
 		writeln(stderr, "sky: only one of --path or --url is allowed")
 		return 2
 	}
 	if *sha != "" && *url == "" {
 		writeln(stderr, "sky: --sha256 requires --url")
+		return 2
+	}
+	if digest, err := hex.DecodeString(*sha); *sha != "" && (err != nil || len(digest) != sha256.Size) {
+		writeln(stderr, "sky: --sha256 must be 64 hexadecimal digits")
 		return 2
 	}
 	if *typeFlag != "" && *path == "" && *url == "" {

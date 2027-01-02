@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"flag"
 	"fmt"
 	"io"
@@ -253,6 +254,44 @@ func TestLocalInstallRejectsIgnoredChecksum(t *testing.T) {
 	var stderr bytes.Buffer
 	if code := run([]string{"plugin", "install", "demo", "--path", "missing", "--sha256", "deadbeef"}, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "--sha256 requires --url") {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+}
+
+func TestPluginInstallChecksGivenValues(t *testing.T) {
+	plugin := filepath.Join(t.TempDir(), "plugin")
+	if err := os.WriteFile(plugin, []byte("plugin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte("plugin")))
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		want string // in stderr
+	}{
+		{"empty checksum", []string{"--url", plugin, "--sha256", ""}, 2, "--sha256 has an empty value"},
+		{"empty checksum with =", []string{"--url", plugin, "--sha256="}, 2, "--sha256 has an empty value"},
+		{"empty path", []string{"--path", ""}, 2, "--path has an empty value"},
+		{"empty url", []string{"--url", ""}, 2, "--url has an empty value"},
+		{"empty marketplace", []string{"--marketplace", ""}, 2, "--marketplace has an empty value"},
+		{"short checksum", []string{"--url", plugin, "--sha256", digest[:62]}, 2, "64 hexadecimal digits"},
+		{"not hexadecimal", []string{"--url", plugin, "--sha256", "zz" + digest[2:]}, 2, "64 hexadecimal digits"},
+		{"wrong checksum", []string{"--url", plugin, "--sha256", strings.Repeat("0", 64)}, 1, "mismatch"},
+		{"right checksum", []string{"--url", plugin, "--sha256", digest}, 0, ""},
+		{"upper case", []string{"--url", plugin, "--sha256", strings.ToUpper(digest)}, 0, ""},
+		{"no checksum", []string{"--url", plugin}, 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SKY_CONFIG_DIR", t.TempDir())
+			var stdout, stderr bytes.Buffer
+			code := run(append([]string{"plugin", "install", "demo"}, tc.args...), &stdout, &stderr)
+			if code != tc.code || !strings.Contains(stderr.String(), tc.want) {
+				t.Errorf("code = %d, want %d; stderr = %q, want %q", code, tc.code, &stderr, tc.want)
+			}
+			if installed := strings.Contains(stdout.String(), "installed demo"); installed != (tc.code == 0) {
+				t.Errorf("stdout = %q", &stdout)
+			}
+		})
 	}
 }
 

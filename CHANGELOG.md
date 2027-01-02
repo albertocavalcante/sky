@@ -36,6 +36,10 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skyquery compare`** and the `--buck2-label` flag of **`skydap`** accept
   target names such as `sub/file.txt` and `a=b`, and `compare` also accepts
   `a+b`. They refused them as invalid labels.
+- **`sky plugin install`** refuses an empty `--sha256`, `--path`, `--url` or
+  `--marketplace`, for example from an unset variable. With an empty `--sha256`,
+  it installed the plugin without a check. A checksum must have 64 hexadecimal
+  digits.
 - **`skytest -github`** names the right file when a test file has a syntax
   error or an undefined name, so GitHub can show the error on its line.
   `-json` now has the `line` for these errors too.
