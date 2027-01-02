@@ -10,6 +10,40 @@ modules-download-mode = "readonly"
 [linters]
 # Use standard preset which includes most common linters
 default = "standard"
+enable = ["depguard"]
+
+# A regular expression guesses at Starlark source and at messages. A lexer, a syntax
+# tree, a typed error or a parser for the format gives the answer. Do not add a file
+# here unless none of them fits, and remove a file when it stops using regexp.
+[linters.settings.depguard.rules.regexp]
+list-mode = "lax"
+files = [
+  "!$test",
+  "!**/tools/**",
+  # Runs patterns that the user writes.
+  "!**/internal/cmd/skylint/wants.go",
+  "!**/internal/starlark/query/engine.go",
+  # Escapes Markdown, and too much rather than too little.
+  "!**/internal/starlark/docgen/escape.go",
+  # Checks the form of a whole name that is not Starlark source.
+  "!**/internal/lsp/native_document.go",
+  "!**/internal/plugins/install.go",
+  "!**/internal/plugins/names.go",
+  "!**/internal/starlark/testconfig/loads.go",
+  # To replace.
+  "!**/internal/cmd/skydap/trigger.go",
+  "!**/internal/cmd/skyquery/inspect/compare.go",
+  "!**/internal/starlark/coverage/reporter.go",
+  "!**/internal/starlark/linter/buildtools/unnamed_macro.go",
+  "!**/internal/starlark/linter/keep.go",
+  "!**/internal/starlark/linter/lintconfig/lintconfig.go",
+  "!**/internal/starlark/linter/starcheck/edit.go",
+  "!**/internal/starlark/linter/suppress.go",
+  "!**/internal/starlark/parsecompat/hex.go",
+]
+deny = [
+  { pkg = "regexp", desc = "use the lexer, the syntax tree, a typed error or a parser; see .golangci.toml" },
+]
 
 [linters.settings.errcheck]
 check-type-assertions = false

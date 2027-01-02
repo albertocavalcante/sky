@@ -20,6 +20,9 @@ Keep patches small, with clear behavior.
   Starlark unless starlark-go always accepts it.
 - **Facts in the docs need a primary source or a run**, with the version and the
   options. Say what is not verified, or leave it out.
+- **Do not guess with regular expressions.** Use the lexer, the syntax tree, a
+  typed error or a parser for the format. The linter refuses a new `regexp` import
+  outside tests and `tools/`; `.golangci.toml` lists the files that still have one.
 - **Test hostile input** for anything that parses protocol, config or files.
 - **Known traps:** LSP positions are UTF-16 code units
   (`internal/lsp/position.go`); file URIs are percent-encoded; handle every
