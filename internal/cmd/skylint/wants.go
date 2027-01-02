@@ -182,7 +182,7 @@ func unmatched(findings []linter.Finding, wants []want) ([]linter.Finding, []wan
 
 // report compares the findings with the expectations of the files and returns
 // the exit code.
-func (t *ruleTest) report(stdout, stderr io.Writer, config *linter.Config, result *linter.Result) int {
+func (t *ruleTest) report(stdout, stderr io.Writer, result *linter.Result) int {
 	code := exitOK
 	for _, failure := range result.Errors {
 		// One without a path, about finding the files, is already printed.
