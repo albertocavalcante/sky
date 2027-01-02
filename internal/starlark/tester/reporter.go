@@ -25,7 +25,26 @@ type Reporter interface {
 	Report(w io.Writer, result *FileResult) error
 
 	// ReportSummary reports the final summary.
-	ReportSummary(w io.Writer, result *RunResult)
+	ReportSummary(w io.Writer, result *RunResult) error
+}
+
+// errWriter remembers the first write error and turns short writes into
+// io.ErrShortWrite, so reporters can write freely and return the error once.
+type errWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (e *errWriter) Write(p []byte) (int, error) {
+	if e.err != nil {
+		return 0, e.err
+	}
+	n, err := e.w.Write(p)
+	if err == nil && n < len(p) {
+		err = io.ErrShortWrite
+	}
+	e.err = err
+	return n, err
 }
 
 // TextReporter outputs results in human-readable text format.
@@ -134,21 +153,24 @@ func (r *TextReporter) Report(w io.Writer, result *FileResult) error {
 }
 
 // ReportSummary implements Reporter.
-func (r *TextReporter) ReportSummary(w io.Writer, result *RunResult) {
+func (r *TextReporter) ReportSummary(w io.Writer, result *RunResult) error {
 	passed, failed, files := result.Summary()
 	total := passed + failed
 
-	_, _ = fmt.Fprintln(w)
-	_, _ = fmt.Fprintf(w, "Results: %d passed, %d failed, %d total in %d file(s)\n",
+	ew := &errWriter{w: w}
+	_, _ = fmt.Fprintln(ew)
+	_, _ = fmt.Fprintf(ew, "Results: %d passed, %d failed, %d total in %d file(s)\n",
 		passed, failed, total, files)
 
 	for _, problem := range result.SelectionErrors {
-		_, _ = fmt.Fprintf(w, "Selection error: %s\n", safeLogText(problem))
+		_, _ = fmt.Fprintf(ew, "Selection error: %s\n", safeLogText(problem))
 	}
 
 	if r.ShowDuration {
-		_, _ = fmt.Fprintf(w, "Duration: %s\n", result.Duration.Round(time.Millisecond))
+		_, _ = fmt.Fprintf(ew, "Duration: %s\n", result.Duration.Round(time.Millisecond))
 	}
+
+	return ew.err
 }
 
 // JUnitReporter outputs results in JUnit XML format.
@@ -209,7 +231,7 @@ func (r *JUnitReporter) Report(_ io.Writer, _ *FileResult) error {
 }
 
 // ReportSummary implements Reporter.
-func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
+func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) error {
 	suites := junitTestSuites{
 		Time: strconv.FormatFloat(result.Duration.Seconds(), 'f', -1, 64),
 	}
@@ -313,11 +335,15 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 		suites.Errors += count
 	}
 
-	enc := xml.NewEncoder(w)
+	ew := &errWriter{w: w}
+	_, _ = fmt.Fprint(ew, xml.Header)
+	enc := xml.NewEncoder(ew)
 	enc.Indent("", "  ")
-	_, _ = fmt.Fprint(w, xml.Header)
-	_ = enc.Encode(suites)
-	_, _ = fmt.Fprintln(w)
+	if err := enc.Encode(suites); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(ew)
+	return ew.err
 }
 
 // MarkdownReporter outputs results in GitHub-flavored Markdown format.
@@ -330,7 +356,7 @@ func (r *MarkdownReporter) Report(_ io.Writer, _ *FileResult) error {
 }
 
 // ReportSummary implements Reporter.
-func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
+func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) error {
 	passed, failed, files := result.Summary()
 	total := passed + failed
 
@@ -340,36 +366,38 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 		skipped += fr.SkippedCount()
 	}
 
+	ew := &errWriter{w: w}
+
 	// Header
-	_, _ = fmt.Fprintln(w, "## Test Results")
-	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(ew, "## Test Results")
+	_, _ = fmt.Fprintln(ew)
 
 	// Summary line
-	_, _ = fmt.Fprintf(w, "**%d tests** in %d files completed in **%s**\n",
+	_, _ = fmt.Fprintf(ew, "**%d tests** in %d files completed in **%s**\n",
 		total, files, result.Duration.Round(time.Millisecond))
-	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(ew)
 
 	// Status table
-	_, _ = fmt.Fprintln(w, "| Status | Count |")
-	_, _ = fmt.Fprintln(w, "|--------|-------|")
-	_, _ = fmt.Fprintf(w, "| ✓ Passed | %d |\n", passed)
-	_, _ = fmt.Fprintf(w, "| ✗ Failed | %d |\n", failed)
-	_, _ = fmt.Fprintf(w, "| - Skipped | %d |\n", skipped)
-	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(ew, "| Status | Count |")
+	_, _ = fmt.Fprintln(ew, "|--------|-------|")
+	_, _ = fmt.Fprintf(ew, "| ✓ Passed | %d |\n", passed)
+	_, _ = fmt.Fprintf(ew, "| ✗ Failed | %d |\n", failed)
+	_, _ = fmt.Fprintf(ew, "| - Skipped | %d |\n", skipped)
+	_, _ = fmt.Fprintln(ew)
 
 	if len(result.SelectionErrors) > 0 {
-		_, _ = fmt.Fprintln(w, "### Selection errors")
-		_, _ = fmt.Fprintln(w)
+		_, _ = fmt.Fprintln(ew, "### Selection errors")
+		_, _ = fmt.Fprintln(ew)
 		for _, problem := range result.SelectionErrors {
-			_, _ = fmt.Fprintf(w, "- %s\n", mdfence.Code(problem))
+			_, _ = fmt.Fprintf(ew, "- %s\n", mdfence.Code(problem))
 		}
-		_, _ = fmt.Fprintln(w)
+		_, _ = fmt.Fprintln(ew)
 	}
 
 	// Failed tests section
 	if failed > 0 {
-		_, _ = fmt.Fprintln(w, "### Failed Tests")
-		_, _ = fmt.Fprintln(w)
+		_, _ = fmt.Fprintln(ew, "### Failed Tests")
+		_, _ = fmt.Fprintln(ew)
 
 		for _, fr := range result.Files {
 			for _, t := range fr.Tests {
@@ -378,30 +406,30 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 					continue
 				}
 
-				_, _ = fmt.Fprintf(w, "<details>\n")
-				_, _ = fmt.Fprintf(w, "<summary><code>%s</code></summary>\n", mdfence.HTMLText(fr.File+"::"+t.Name))
-				_, _ = fmt.Fprintln(w)
+				_, _ = fmt.Fprintf(ew, "<details>\n")
+				_, _ = fmt.Fprintf(ew, "<summary><code>%s</code></summary>\n", mdfence.HTMLText(fr.File+"::"+t.Name))
+				_, _ = fmt.Fprintln(ew)
 				var errStr string
 				if t.Error != nil {
 					errStr = errorText(t.Error)
 				}
 				fence := mdfence.Fence(errStr)
-				_, _ = fmt.Fprintln(w, fence)
+				_, _ = fmt.Fprintln(ew, fence)
 				if errStr != "" {
-					_, _ = fmt.Fprintln(w, errStr)
+					_, _ = fmt.Fprintln(ew, errStr)
 				}
-				_, _ = fmt.Fprintln(w, fence)
-				_, _ = fmt.Fprintln(w)
-				_, _ = fmt.Fprintln(w, "</details>")
-				_, _ = fmt.Fprintln(w)
+				_, _ = fmt.Fprintln(ew, fence)
+				_, _ = fmt.Fprintln(ew)
+				_, _ = fmt.Fprintln(ew, "</details>")
+				_, _ = fmt.Fprintln(ew)
 			}
 		}
 	}
 
 	// Skipped tests section (if any)
 	if skipped > 0 {
-		_, _ = fmt.Fprintln(w, "### Skipped Tests")
-		_, _ = fmt.Fprintln(w)
+		_, _ = fmt.Fprintln(ew, "### Skipped Tests")
+		_, _ = fmt.Fprintln(ew)
 
 		for _, fr := range result.Files {
 			for _, t := range fr.Tests {
@@ -411,18 +439,20 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 
 				if t.SkipReason != "" {
 					_, _ = fmt.Fprintf(
-						w,
+						ew,
 						"- %s - %s\n",
 						mdfence.Code(fr.File+"::"+t.Name),
 						mdfence.HTMLText(t.SkipReason),
 					)
 				} else {
-					_, _ = fmt.Fprintf(w, "- %s\n", mdfence.Code(fr.File+"::"+t.Name))
+					_, _ = fmt.Fprintf(ew, "- %s\n", mdfence.Code(fr.File+"::"+t.Name))
 				}
 			}
 		}
-		_, _ = fmt.Fprintln(w)
+		_, _ = fmt.Fprintln(ew)
 	}
+
+	return ew.err
 }
 
 // JSONReporter outputs results in JSON format.
@@ -435,7 +465,7 @@ func (r *JSONReporter) Report(_ io.Writer, _ *FileResult) error {
 }
 
 // ReportSummary implements Reporter.
-func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
+func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) error {
 	passed, failed, files := result.Summary()
 
 	type jsonTest struct {
@@ -531,10 +561,14 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 
 	// encoding/json escapes control characters as valid JSON (\u0007);
 	// %q would emit Go-only escapes such as \a and \x00.
-	enc := json.NewEncoder(w)
+	ew := &errWriter{w: w}
+	enc := json.NewEncoder(ew)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	_ = enc.Encode(out)
+	if err := enc.Encode(out); err != nil {
+		return err
+	}
+	return ew.err
 }
 
 // GitHubReporter outputs results as GitHub workflow commands.
@@ -645,7 +679,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 }
 
 // ReportSummary implements Reporter.
-func (r *GitHubReporter) ReportSummary(w io.Writer, result *RunResult) {
+func (r *GitHubReporter) ReportSummary(w io.Writer, result *RunResult) error {
 	passed, failed, files := result.Summary()
 	total := passed + failed
 
@@ -655,21 +689,24 @@ func (r *GitHubReporter) ReportSummary(w io.Writer, result *RunResult) {
 		skipped += fr.SkippedCount()
 	}
 
-	_, _ = fmt.Fprintln(w)
+	ew := &errWriter{w: w}
+	_, _ = fmt.Fprintln(ew)
 
 	// Output summary
 	if len(result.SelectionErrors) > 0 {
 		for _, problem := range result.SelectionErrors {
-			_, _ = fmt.Fprintf(w, "::error title=Test selection::%s\n", escapeGitHubMessage(problem))
+			_, _ = fmt.Fprintf(ew, "::error title=Test selection::%s\n", escapeGitHubMessage(problem))
 		}
-		_, _ = fmt.Fprintf(w, "Incomplete selection: %d passed, %d failed (%d skipped) in %d file(s)\n", passed, failed, skipped, files)
+		_, _ = fmt.Fprintf(ew, "Incomplete selection: %d passed, %d failed (%d skipped) in %d file(s)\n", passed, failed, skipped, files)
 	} else if failed > 0 {
-		_, _ = fmt.Fprintf(w, "%s %d/%d tests failed (%d skipped) in %d file(s)\n",
+		_, _ = fmt.Fprintf(ew, "%s %d/%d tests failed (%d skipped) in %d file(s)\n",
 			formatStatusMark(w, "✗", "31"), failed, total, skipped, files)
 	} else {
-		_, _ = fmt.Fprintf(w, "%s %d tests passed (%d skipped) in %d file(s)\n",
+		_, _ = fmt.Fprintf(ew, "%s %d tests passed (%d skipped) in %d file(s)\n",
 			formatStatusMark(w, "✓", "32"), passed, skipped, files)
 	}
+
+	return ew.err
 }
 
 func formatStatusMark(w io.Writer, mark, sgr string) string {
