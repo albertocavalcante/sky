@@ -38,20 +38,34 @@ const (
 // annotation is one annotation. Its fields are byte offsets in the source.
 type annotation struct {
 	site       site
-	from       int           // what Erase removes starts here
-	mark       int           // the ":" or "->", or where a parser stops
-	start, end int           // the type
-	owner      int           // the statement that has the annotation
-	tokens     []lexer.Token // the tokens of the type
-	name       int           // of a parameter: its name
-	bare       bool          // of an assignment: there is no value
+	from       int     // what Erase removes starts here
+	mark       int     // the ":" or "->", or where a parser stops
+	start, end int     // the type
+	owner      int     // the statement that has the annotation
+	tokens     []token // the tokens of the type
+	name       int     // of a parameter: its name
+	bare       bool    // of an assignment: there is no value
+}
+
+// token is a token of lexer.Lex without its text and trivia, which take most of its memory.
+type token struct {
+	Kind cst.Kind
+	Span cst.Span
+}
+
+func lex(src []byte) []token {
+	// About what code needs. A huge file may be one string.
+	tokens := make([]token, 0, min(len(src)/5+1, 1<<16))
+	for kind, span := range lexer.Spans(src) {
+		tokens = append(tokens, token{kind, span})
+	}
+	return tokens
 }
 
 // find returns the annotations of src in source order. It looks at tokens only, so
 // src need not be valid. An annotation without a type is not one.
 func find(src []byte, rules Rules) []annotation {
-	tokens, _ := lexer.Lex(src)
-	f := finder{tokens: tokens, src: src, rules: rules}
+	f := finder{tokens: lex(src), src: src, rules: rules}
 	for f.kind(0) != cst.KindEOF {
 		f.statement()
 	}
@@ -59,7 +73,7 @@ func find(src []byte, rules Rules) []annotation {
 }
 
 type finder struct {
-	tokens []lexer.Token // ends with KindEOF
+	tokens []token // ends with KindEOF
 	src    []byte
 	rules  Rules
 	next   int

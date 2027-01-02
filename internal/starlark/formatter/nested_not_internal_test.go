@@ -106,7 +106,8 @@ func TestPlainSourceKeepsPlaces(t *testing.T) {
 		{"def f(a, /, async): pass", "def f(a   , name ): pass"},
 		{"a / b", "a / b"},
 	} {
-		if got := string(plainSource([]byte(tc.src))); got != tc.want || len(got) != len(tc.src) {
+		plain, _ := plainSource([]byte(tc.src))
+		if got := string(plain); got != tc.want || len(got) != len(tc.src) {
 			t.Errorf("%q: got %q, want %q", tc.src, got, tc.want)
 		}
 	}

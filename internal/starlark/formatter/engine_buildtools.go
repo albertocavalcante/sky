@@ -160,9 +160,7 @@ func verifyComments(src, out []byte, path string) error {
 	if !bytes.ContainsRune(src, '#') {
 		return nil
 	}
-	before, _ := commentPlaces(src)
-	after, _ := commentPlaces(out)
-	if !maps.Equal(commentCounts(before), commentCounts(after)) {
+	if !maps.Equal(commentCounts(src), commentCounts(out)) {
 		return fmt.Errorf("%w: %s: formatting loses or joins comments", ErrInvalidFormattedOutput, path)
 	}
 	return nil
