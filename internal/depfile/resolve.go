@@ -34,7 +34,7 @@ func Resolve(root, pkg string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	return resolve(r, pkg)
 }
 
@@ -44,7 +44,7 @@ func Read(root, pkg string) (string, []byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	name, err := resolve(r, pkg)
 	if err != nil {
 		return "", nil, err
@@ -61,7 +61,7 @@ func read(r *os.Root, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, Limit+1))
 	if len(data) > Limit {
 		return nil, errors.New("workspace file exceeds 4 MiB")
