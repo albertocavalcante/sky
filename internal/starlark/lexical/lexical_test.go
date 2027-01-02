@@ -20,6 +20,7 @@ func TestScan(t *testing.T) {
 		{"hash in a long string", "x = '''\n# a\n'''# b", []string{"# b"}, []string{"'''\n# a\n'''"}},
 		{"hash in a continued string", "x = 'a\\\n# b' # c", []string{"# c"}, []string{"'a\\\n# b'"}},
 		{"quote in a comment", "# it's\nx = 'a'", []string{"# it's"}, []string{"'a'"}},
+		{"lone carriage returns", "x = 'a\r# b' # c\r# d\ny = 'e'\r", []string{"# c\r# d"}, []string{"'a\r# b'", "'e'"}},
 		{"prefixes", `r"a" b"b" rb"c"`, nil, []string{`r"a"`, `b"b"`, `rb"c"`}},
 		{"same quotes in an f-string", `f"{"#"}" # a`, []string{"# a"}, []string{`f"{"#"}"`}},
 		{"unclosed string", "x = 'a\ny = 1 # b\n", []string{"# b"}, []string{"'a"}},
