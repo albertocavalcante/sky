@@ -75,7 +75,7 @@ func Run(args []string) int {
 func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "compare" {
 		if err := inspect.Run(ctx, args[1:], stdout, stderr); err != nil {
-			cli.Writef(stderr, "skyquery compare: %q\n", err.Error())
+			cli.Writef(stderr, "skyquery compare: %v\n", err)
 			return exitError
 		}
 		return exitOK
@@ -250,9 +250,6 @@ func (a *queryItemAdapter) Offset() int  { return a.item.Offset }
 
 // Implement optional interfaces for type-specific data
 func (a *queryItemAdapter) Params() []string {
-	if def, ok := a.item.Data.(*index.Def); ok {
-		return def.Params
-	}
 	if def, ok := a.item.Data.(index.Def); ok {
 		return def.Params
 	}
@@ -260,9 +257,6 @@ func (a *queryItemAdapter) Params() []string {
 }
 
 func (a *queryItemAdapter) Docstring() string {
-	if def, ok := a.item.Data.(*index.Def); ok {
-		return def.Docstring
-	}
 	if def, ok := a.item.Data.(index.Def); ok {
 		return def.Docstring
 	}
@@ -270,9 +264,6 @@ func (a *queryItemAdapter) Docstring() string {
 }
 
 func (a *queryItemAdapter) Module() string {
-	if load, ok := a.item.Data.(*index.Load); ok {
-		return load.Module
-	}
 	if load, ok := a.item.Data.(index.Load); ok {
 		return load.Module
 	}
@@ -280,9 +271,6 @@ func (a *queryItemAdapter) Module() string {
 }
 
 func (a *queryItemAdapter) Symbols() map[string]string {
-	if load, ok := a.item.Data.(*index.Load); ok {
-		return load.Symbols
-	}
 	if load, ok := a.item.Data.(index.Load); ok {
 		return load.Symbols
 	}
@@ -290,9 +278,6 @@ func (a *queryItemAdapter) Symbols() map[string]string {
 }
 
 func (a *queryItemAdapter) Function() string {
-	if call, ok := a.item.Data.(*index.Call); ok {
-		return call.Function
-	}
 	if call, ok := a.item.Data.(index.Call); ok {
 		return call.Function
 	}
@@ -300,13 +285,8 @@ func (a *queryItemAdapter) Function() string {
 }
 
 func (a *queryItemAdapter) Args() []output.Arg {
-	var call index.Call
-	switch data := a.item.Data.(type) {
-	case *index.Call:
-		call = *data
-	case index.Call:
-		call = data
-	default:
+	call, ok := a.item.Data.(index.Call)
+	if !ok {
 		return nil
 	}
 	args := make([]output.Arg, len(call.Args))
