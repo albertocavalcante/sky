@@ -12,10 +12,97 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/repository"
 	"github.com/albertocavalcante/sky/internal/starlark/resolver"
+	"github.com/albertocavalcante/starlark-cst-go/ast"
+	"github.com/albertocavalcante/starlark-cst-go/syntax"
+	hir "github.com/albertocavalcante/starlark-hir-go"
 	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
-// handleDocumentLink returns document links for load() statements.
+// modulePath is a string in a document that names another module.
+type modulePath struct {
+	name string
+	at   protocol.Range
+}
+
+func (m modulePath) contains(pos protocol.Position) bool {
+	return pos != m.at.End && rangesIntersect(m.at, protocol.Range{Start: pos, End: pos})
+}
+
+// loadPaths returns the strings of load() in a file.
+func loadPaths(file *build.File, lines *lineIndex) []modulePath {
+	var paths []modulePath
+	for _, stmt := range file.Stmt {
+		if load, ok := stmt.(*build.LoadStmt); ok {
+			paths = append(paths, modulePath{load.Module.Value, definitionRange(lines, load.Module)})
+		}
+	}
+	return paths
+}
+
+// calledPaths returns the first arguments of the functions that the dialect of a document
+// lists in load_functions. It also reads a document with a syntax error elsewhere.
+func (s *Server) calledPaths(doc *Document, path string) []modulePath {
+	d, ok := s.definedDialect(path)
+	if !ok || len(d.names.LoadFunctions) == 0 {
+		return nil
+	}
+	parsed := doc.syntaxTree()
+	if !parsed.ok {
+		return nil
+	}
+	var paths []modulePath
+	var model *hir.Model // built for the first path only
+	for _, node := range parsed.tree.SyntaxTree().Walk() {
+		if node.Kind() != syntax.KindCallExpr {
+			continue
+		}
+		expr, _ := ast.AsExpression(node)
+		call, ok := expr.AsCall()
+		if !ok {
+			continue
+		}
+		callee, ok := call.Callee()
+		if !ok || callee.Kind() != syntax.KindIdentifierExpr {
+			continue
+		}
+		name, ok := callee.Node().FirstToken()
+		if !ok || !slices.Contains(d.names.LoadFunctions, name.Text()) {
+			continue
+		}
+		args := call.ArgumentNodes()
+		if len(args) == 0 || args[0].IsNamed() || args[0].IsStarArg() || args[0].IsKwargs() {
+			continue
+		}
+		value, ok := args[0].Value()
+		if !ok || value.Kind() != syntax.KindLiteralExpr {
+			continue
+		}
+		token, ok := value.Node().FirstToken()
+		if !ok || token.Kind() != syntax.KindString {
+			continue
+		}
+		module, ok := syntax.Unquote(token.Text())
+		if !ok {
+			continue
+		}
+		// A file can have its own function with this name.
+		if model == nil {
+			model = doc.semanticModel(s.hostFor(doc.URI))
+		}
+		if sym, ok := model.SymbolAt(name.Span()); ok && sym.Kind != hir.SymbolBuiltin {
+			continue
+		}
+		lines, span := doc.lineIndex(), token.Span()
+		paths = append(paths, modulePath{module, protocol.Range{
+			Start: lines.position(span.Start + parsed.bom),
+			End:   lines.position(span.End + parsed.bom),
+		}})
+	}
+	return paths
+}
+
+// handleDocumentLink returns document links for load() statements and the functions of a
+// dialect that run another module.
 func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage, snap *definitionSnapshot) (any, error) {
 	var p protocol.DocumentLinkParams
 	if err := unmarshalParams(params, &p); err != nil {
@@ -40,13 +127,8 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage,
 	rules := s.loadRules(path)
 	workspace := snap.workspace
 	var links []protocol.DocumentLink
-	for _, stmt := range file.Stmt {
-		load, ok := stmt.(*build.LoadStmt)
-		if !ok {
-			continue
-		}
-
-		module := load.Module.Value
+	for _, modulePath := range append(loadPaths(file, doc.lineIndex()), s.calledPaths(doc, path)...) {
+		module := modulePath.name
 		var targetURI string
 		if inAnotherRepository(module) {
 			_, uri, err := s.mappedTarget(module, path, snap)
@@ -60,21 +142,7 @@ func (s *Server) handleDocumentLink(ctx context.Context, params json.RawMessage,
 		if targetURI == "" {
 			continue
 		}
-		start, end := load.Module.Span()
-
-		links = append(links, protocol.DocumentLink{
-			Range: protocol.Range{
-				Start: protocol.Position{
-					Line:      uint32(start.Line - 1),
-					Character: uint32(runeColToUTF16(lineOf(doc.Content, start.Line-1), start.LineRune-1)),
-				},
-				End: protocol.Position{
-					Line:      uint32(end.Line - 1),
-					Character: uint32(runeColToUTF16(lineOf(doc.Content, end.Line-1), end.LineRune-1)),
-				},
-			},
-			Target: targetURI,
-		})
+		links = append(links, protocol.DocumentLink{Range: modulePath.at, Target: targetURI})
 	}
 
 	return links, nil

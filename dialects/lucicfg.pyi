@@ -15,6 +15,7 @@ dialect(
     implementation = "go",
     syntax = ["set"],
     root_files = ["PACKAGE.star"],
+    load_functions = ["exec"],
     format_style = "lucicfg",
 )
 

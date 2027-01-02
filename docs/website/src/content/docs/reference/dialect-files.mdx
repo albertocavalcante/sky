@@ -113,6 +113,7 @@ it, a version of Sky that is too old for your file can say so.
 | `implementation` | The Starlark interpreter that the tool uses: `go` (the default), `java` or `rust` |
 | `load_suffix` | Optional file suffix (such as `.ext`) that the host appends to `load()` module paths when omitted |
 | `root_files` | Names of files that mark the directory that `//` means in `load()`. The nearest one at or above the file counts. Without this setting, `//` is the folder that the editor opened |
+| `load_functions` | Global functions that run another file, such as `["exec"]`. Their first argument is a path as in `load()`, and the editor opens it in the same way |
 | `syntax` | What the tool switches on, see below |
 | `format_style` | The tool's own formatter, if `skyfmt` and the editor should match it: `lucicfg` or `buildifier@10.2`, see [below](#format-style) |
 

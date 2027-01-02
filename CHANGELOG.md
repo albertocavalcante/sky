@@ -28,6 +28,7 @@ Sky is a pre-release: commands, flags and output can still change.
   for 8.5 unless a comment stands before the `)` of a `def`.
 - A dialect file can name the files that mark a project root with `root_files`.
   **skyls** then finds `load("//...")` from the nearest one, also in nested projects.
+  With `load_functions`, it also opens the paths in calls such as `exec("//a.star")`.
 
 - **skycheck** and **skyls** warn about a loop over a Bazel `depset`, and about
   operators such as `+`, `|` and `in` on one, with the code `type-error`.

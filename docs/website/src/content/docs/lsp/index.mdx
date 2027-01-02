@@ -214,7 +214,7 @@ The server communicates over stdin/stdout using the JSON-RPC 2.0 protocol as def
 | `textDocument/documentSymbol` | Functions, top-level assignments and named build targets |
 | `textDocument/formatting` | Full document formatting |
 | `textDocument/foldingRange` | Full |
-| `textDocument/documentLink` | Links on `load()` strings that resolve |
+| `textDocument/documentLink` | Links on `load()` strings that resolve, and on those of the [`load_functions`](/sky/reference/dialect-files/#the-header) of a dialect file |
 | `textDocument/semanticTokens/full`, `textDocument/semanticTokens/range` | Full |
 | `textDocument/inlayHint` | Type hints for variables and parameters |
 | `textDocument/references` | References to the binding under the cursor, also in workspace files that load it (see [Rename and references](#rename-and-references)) |

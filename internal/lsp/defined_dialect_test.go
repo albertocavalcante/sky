@@ -493,6 +493,78 @@ func TestDefinedDialectRootFiles(t *testing.T) {
 	}
 }
 
+// Calls of the functions in load_functions name files as load() does.
+func TestDefinedDialectLoadFunctions(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "sky.toml", "[dialect]\ndefinitions = [\"app.pyi\"]\n")
+	createTestFile(t, base, "app.pyi", `dialect(name = "app", files = ["*.conf"], load_functions = ["run"])`)
+	createTestFile(t, base, filepath.Join("sub", "lib.conf"), "a = 1\n")
+	const src = `load("sub/lib.conf", "a")
+run("//sub/lib.conf")
+b = [run("./sub/lib.conf").a, run(a), run(), run("@other//sub/lib.conf")]
+skip("//sub/lib.conf")
+x.run("//sub/lib.conf")
+def f(run):
+    run("//sub/lib.conf")
+`
+	createTestFile(t, base, "main.conf", src)
+	s, _ := projectServer(t)
+	s.mu.Lock()
+	s.rootURI = pathToURI(base)
+	s.workspace = nil
+	s.mu.Unlock()
+	uri := pathToURI(filepath.Join(base, "main.conf"))
+	target := pathToURI(filepath.Join(base, "sub", "lib.conf"))
+	openDoc(s, uri, src)
+
+	params, err := json.Marshal(protocol.DocumentLinkParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := s.handleDocumentLink(t.Context(), params, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []uint32
+	links, _ := raw.([]protocol.DocumentLink)
+	for _, link := range links {
+		lines = append(lines, link.Range.Start.Line)
+		if link.Target != target {
+			t.Errorf("line %d: %s, want %s", link.Range.Start.Line, link.Target, target)
+		}
+	}
+	if !slices.Equal(lines, []uint32{0, 1, 2}) {
+		t.Errorf("links on the lines %v, want 0, 1 and 2", lines)
+	}
+
+	// The paths still open while another line is incomplete.
+	broken := pathToURI(filepath.Join(base, "broken.conf"))
+	createTestFile(t, base, "broken.conf", src+"x = (\n")
+	openDoc(s, broken, src+"x = (\n")
+	for _, tc := range []struct {
+		uri   string
+		line  uint32
+		found bool
+	}{{uri, 1, true}, {uri, 3, false}, {uri, 4, false}, {uri, 6, false}, {broken, 1, true}, {broken, 3, false}, {broken, 6, false}} {
+		params, err := json.Marshal(protocol.DefinitionParams{TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: tc.uri},
+			Position:     protocol.Position{Line: tc.line, Character: 12},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := s.handleDefinition(t.Context(), params, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		locations, _ := raw.([]protocol.Location)
+		if got := len(locations) == 1 && locations[0].Uri == target; got != tc.found {
+			t.Errorf("definition on line %d of %s: %+v, want the file: %t", tc.line, tc.uri, raw, tc.found)
+		}
+	}
+}
+
 func TestDefinedDialectLoadSuffix(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()

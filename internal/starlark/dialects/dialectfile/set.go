@@ -34,6 +34,7 @@ type Dialect struct {
 	NoSet          bool     // the host has no function set
 	LoadSuffix     string   // optional suffix appended to load() paths that lack it
 	RootFiles      []string // files that mark the directory that "//" means
+	LoadFunctions  []string // functions whose first argument is a path as in load()
 }
 
 // Name is a global name, or a member of a class.
@@ -190,6 +191,9 @@ func resolve(chain []*File, types map[*File]map[string]*Type) (*Dialect, error) 
 		}
 		if len(r.RootFiles) == 0 {
 			r.RootFiles = f.RootFiles
+		}
+		if len(r.LoadFunctions) == 0 {
+			r.LoadFunctions = f.LoadFunctions
 		}
 	}
 	// The nearest dialect that says something about set decides.
