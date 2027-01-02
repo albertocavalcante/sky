@@ -68,6 +68,11 @@ function inside(root: string, candidate: string): boolean {
 export class CoverageRun {
   private readonly changes = new Set<string>();
   private readonly paths = new Set<string>();
+  private thresholdMiss = false;
+
+  noteThresholdMiss(): void {
+    this.thresholdMiss = true;
+  }
 
   changed(uri: vscode.Uri): void {
     this.changes.add(uri.fsPath);
@@ -81,7 +86,7 @@ export class CoverageRun {
     cwd: string,
     invoke: (profile: string) => Promise<void>,
     current: () => boolean
-  ): Promise<void> {
+  ): Promise<number | undefined> {
     if (!current()) {
       return;
     }
@@ -177,6 +182,7 @@ export class CoverageRun {
         }
         this.files.set(file, lines);
       }
+      return profileFiles.reduce((total, file) => total + Object.keys(file.lines).length, 0);
     } finally {
       await fs.rm(directory, { recursive: true, force: true });
     }
@@ -196,14 +202,23 @@ export class CoverageRun {
       run.appendOutput("Coverage unavailable because a source file changed. Run again.\r\n");
       return;
     }
+    let total = 0;
+    let coveredTotal = 0;
     for (const [file, lines] of this.files) {
       const covered = [...lines.values()].filter((hits) => hits > 0).length;
+      total += lines.size;
+      coveredTotal += covered;
       const coverage = new vscode.FileCoverage(
         vscode.Uri.file(file),
         new vscode.TestCoverageCount(covered, lines.size)
       );
       details.set(coverage, lines);
       run.addCoverage(coverage);
+    }
+    if (this.thresholdMiss) {
+      run.appendOutput(
+        `Coverage for selected tests, displayed workspace files: ${String(coveredTotal)}/${String(total)} lines covered. This is not a suite threshold result.\r\n`
+      );
     }
   }
 }

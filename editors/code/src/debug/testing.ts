@@ -215,7 +215,7 @@ async function runFile(
     let report: Report | undefined;
     if (coverage) {
       try {
-        await coverage.collect(
+        const measured = await coverage.collect(
           uri,
           cwd,
           async (profile): Promise<void> => {
@@ -223,9 +223,19 @@ async function runFile(
           },
           () => !stale()
         );
+        if (report?.threshold !== undefined) {
+          if (measured === undefined || measured === 0) {
+            throw new Error("Coverage threshold result has no valid measured profile.");
+          }
+          coverage.noteThresholdMiss();
+          run.appendOutput(lines(report.threshold));
+        }
       } catch (error) {
         if (!report) {
           throw error;
+        }
+        if (report.threshold !== undefined) {
+          report.fileError = error instanceof Error ? error.message : String(error);
         }
         if (!stale()) {
           run.appendOutput(
@@ -318,6 +328,7 @@ interface Result {
 interface Report {
   output: string;
   fileError?: string;
+  threshold?: string;
   results: Map<string, Result>;
 }
 
@@ -359,7 +370,23 @@ async function execute(
                   .join("\n")
                   .trimEnd()
               : stderr;
-          resolve(readReport(stdout, names, error !== null, diagnostics));
+          const threshold =
+            profile !== undefined &&
+            error?.code === 1 &&
+            /^skytest: coverage \d+\.\d% is below threshold \d+\.\d%$/u.test(diagnostics);
+          const output = threshold
+            ? `Coverage for selected tests in ${uri.fsPath}: ${diagnostics.slice("skytest: ".length)} (not a suite result).`
+            : diagnostics;
+          const report = readReport(
+            stdout,
+            names,
+            error !== null && !threshold,
+            threshold ? "" : output
+          );
+          if (threshold) {
+            report.threshold = output;
+          }
+          resolve(report);
         } catch (cause) {
           reject(cause instanceof Error ? cause : new Error(String(cause)));
         }

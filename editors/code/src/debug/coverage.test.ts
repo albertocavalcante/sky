@@ -65,6 +65,37 @@ function profile(files: unknown[]): object {
 }
 
 describe("coverage", () => {
+  it("unions coverage from two different test files", async () => {
+    const { root, uri } = await fixture();
+    const second = path.join(root, "second_test.star");
+    await fs.writeFile(second, "pass\n");
+    const coverage = new CoverageRun();
+    await coverage.collect(
+      uri,
+      root,
+      writer(profile([{ path: "example.star", lines: { ["1"]: 1, ["2"]: 0 } }]), []),
+      () => true
+    );
+    await coverage.collect(
+      vscode.Uri.file(second),
+      root,
+      writer(profile([{ path: "example.star", lines: { ["1"]: 0, ["2"]: 1 } }]), []),
+      () => true
+    );
+    const addCoverage = vi.fn();
+    const appendOutput = vi.fn();
+    coverage.noteThresholdMiss();
+    coverage.publish({ addCoverage, appendOutput } as unknown as vscode.TestRun);
+    expect(addCoverage).toHaveBeenCalledOnce();
+    expect(appendOutput).toHaveBeenCalledWith(expect.stringContaining("2/2 lines covered"));
+    expect(appendOutput).toHaveBeenCalledWith(
+      expect.stringContaining("not a suite threshold result")
+    );
+    expect((addCoverage.mock.calls[0]?.[0] as vscode.FileCoverage).statementCoverage).toMatchObject(
+      { covered: 2, total: 2 }
+    );
+  });
+
   it("merges hits and lazily exposes statement coverage", async () => {
     const { root, uri } = await fixture();
     const coverage = new CoverageRun();

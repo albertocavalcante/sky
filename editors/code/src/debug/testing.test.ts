@@ -40,9 +40,12 @@ const mocks = vi.hoisted(() => ({
   debug: vi.fn(),
   profile: vi.fn(),
   publish: vi.fn(),
+  noteThresholdMiss: vi.fn(),
   collect: vi.fn(
-    async (_uri: vscode.Uri, _cwd: string, invoke: (profile: string) => Promise<unknown>) =>
-      invoke("private.json")
+    async (_uri: vscode.Uri, _cwd: string, invoke: (profile: string) => Promise<unknown>) => {
+      await invoke("private.json");
+      return 1;
+    }
   ),
   invalidate: vi.fn(),
   open: vi.fn(),
@@ -74,6 +77,7 @@ vi.mock("./coverage", () => ({
   ["CoverageRun"]: class {
     collect = mocks.collect;
     publish = mocks.publish;
+    noteThresholdMiss = mocks.noteThresholdMiss;
   },
   loadDetailedCoverage: vi.fn(),
 }));
@@ -468,6 +472,122 @@ describe("VS Code Testing", () => {
     expect(run.appendOutput.mock.calls[0]?.[0]).toBe("warning\r\n");
     expect(mocks.publish).toHaveBeenCalledWith(run);
     expect(run.end).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a passing selection when its coverage misses the threshold", async () => {
+    const profile = mocks.profile.mock.calls.find(
+      (args) => args[1] === vscode.TestRunProfileKind.Coverage
+    );
+    const handler = profile?.[2] as vscode.TestRunProfile["runHandler"];
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(
+        { code: 1 },
+        ok,
+        "skytest: coverage written to private.json\nskytest: coverage 77.8% is below threshold 100.0%\n"
+      );
+    });
+    await handler(new vscode.TestRunRequest([...items.values()].slice(0, 1)), run.token);
+    expect(run.passed).toHaveBeenCalledOnce();
+    expect(run.errored).not.toHaveBeenCalled();
+    expect(run.appendOutput).toHaveBeenCalledWith(expect.stringContaining("77.8%"));
+    expect(run.appendOutput).toHaveBeenCalledWith(expect.stringContaining("not a suite result"));
+  });
+
+  it("does not accept a threshold result without a readable coverage profile", async () => {
+    mocks.collect.mockImplementationOnce(async (_uri, _cwd, invoke) => {
+      await invoke("private.json");
+      throw new Error("profile write failed");
+    });
+    const profile = mocks.profile.mock.calls.find(
+      (args) => args[1] === vscode.TestRunProfileKind.Coverage
+    );
+    const handler = profile?.[2] as vscode.TestRunProfile["runHandler"];
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done({ code: 1 }, ok, "skytest: coverage 77.8% is below threshold 100.0%");
+    });
+    await handler(new vscode.TestRunRequest([...items.values()].slice(0, 1)), run.token);
+    expect(run.passed).not.toHaveBeenCalled();
+    expect(run.errored).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ message: "profile write failed" })
+    );
+    expect(mocks.noteThresholdMiss).not.toHaveBeenCalled();
+    expect(run.appendOutput).not.toHaveBeenCalledWith(expect.stringContaining("77.8%"));
+  });
+
+  it("reports each file's threshold miss without inventing a suite failure", async () => {
+    const other = {
+      ...document,
+      uri: {
+        ...document.uri,
+        fsPath: "/other/test_more.star",
+        toString: (): string => "file:///other/test_more.star",
+      },
+    };
+    mocks.open.mock.calls[0]?.[0](other);
+    const profile = mocks.profile.mock.calls.find(
+      (args) => args[1] === vscode.TestRunProfileKind.Coverage
+    );
+    const handler = profile?.[2] as vscode.TestRunProfile["runHandler"];
+    execute.mockImplementation((_cmd, _args, _opts, done) => {
+      done(
+        { code: 1 },
+        JSON.stringify({
+          results: [
+            {
+              tests: [
+                { name: "test_tag", passed: true },
+                { name: "test_tag_more", passed: true },
+              ],
+            },
+          ],
+        }),
+        "skytest: coverage 50.0% is below threshold 100.0%"
+      );
+    });
+    await handler(new vscode.TestRunRequest(), run.token);
+    expect(run.passed).toHaveBeenCalledTimes(4);
+    expect(run.errored).not.toHaveBeenCalled();
+    expect(mocks.noteThresholdMiss).toHaveBeenCalledTimes(2);
+    expect(run.appendOutput).toHaveBeenCalledWith(expect.stringContaining("/a b/image_test.star"));
+    expect(run.appendOutput).toHaveBeenCalledWith(expect.stringContaining("/other/test_more.star"));
+  });
+
+  it.each([
+    { name: "test_tag", passed: false, error: "broken" },
+    { name: "test_tag", passed: false, skipped: true },
+  ])("preserves a test outcome alongside a threshold miss: %o", async (result) => {
+    const profile = mocks.profile.mock.calls.find(
+      (args) => args[1] === vscode.TestRunProfileKind.Coverage
+    );
+    const handler = profile?.[2] as vscode.TestRunProfile["runHandler"];
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done(
+        { code: 1 },
+        JSON.stringify({ results: [{ tests: [result] }] }),
+        "skytest: coverage written to private.json\nskytest: coverage 77.8% is below threshold 100.0%\n"
+      );
+    });
+    await handler(new vscode.TestRunRequest([...items.values()].slice(0, 1)), run.token);
+    expect(result.skipped === true ? run.skipped : run.failed).toHaveBeenCalledOnce();
+    expect(run.errored).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [2, ok, "skytest: coverage 77.8% is below threshold 100.0%"],
+    [1, ok, "skytest: coverage 77.8% is below threshold 100.0%\nskytest: coverage: write failed"],
+    [1, "not json", "skytest: coverage 77.8% is below threshold 100.0%"],
+  ])("does not hide other runner errors (%s)", async (code, stdout, stderr) => {
+    const profile = mocks.profile.mock.calls.find(
+      (args) => args[1] === vscode.TestRunProfileKind.Coverage
+    );
+    const handler = profile?.[2] as vscode.TestRunProfile["runHandler"];
+    execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      done({ code }, stdout, stderr);
+    });
+    await handler(new vscode.TestRunRequest([...items.values()].slice(0, 1)), run.token);
+    expect(run.errored).toHaveBeenCalledOnce();
+    expect(run.passed).not.toHaveBeenCalled();
   });
 
   it("keeps a real failure when skytest did not write a coverage profile", async () => {
