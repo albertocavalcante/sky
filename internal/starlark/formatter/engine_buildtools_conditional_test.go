@@ -5,65 +5,150 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
 
+// dedent trims a leading newline and strips common leading tab indentation
+// from raw multi-line Starlark snippets so expected formatting reads like real code.
+func dedent(s string) string {
+	s = strings.TrimPrefix(s, "\n")
+	lines := strings.Split(s, "\n")
+	minTabs := -1
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		tabs := len(line) - len(strings.TrimLeft(line, "\t"))
+		if minTabs < 0 || tabs < minTabs {
+			minTabs = tabs
+		}
+	}
+	if minTabs <= 0 {
+		return s
+	}
+	prefix := strings.Repeat("\t", minTabs)
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			lines[i] = ""
+			continue
+		}
+		lines[i] = strings.TrimPrefix(line, prefix)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // The upstream printer moves comments across conditional branches and
 // produces output that it changes again on the next formatting pass.
 func TestBuildtoolsPreservesMultilineConditionalComments(t *testing.T) {
-	src := []byte("x = (\n    1  # one\n    if a  # two\n    else 2  # three\n)\n")
+	src := []byte(dedent(`
+		x = (
+		    1  # one
+		    if a  # two
+		    else 2  # three
+		)
+	`))
 	for _, tc := range propertyKinds {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			out, err := formatter.Buildtools.Format(src, tc.path, tc.kind)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(out) != string(src) {
-				t.Fatalf("conditional comments changed:\n%s", out)
+			if diff := cmp.Diff(string(src), string(out)); diff != "" {
+				t.Fatalf("conditional comments changed (-want +got):\n%s", diff)
 			}
 			again, err := formatter.Buildtools.Format(out, tc.path, tc.kind)
-			if err != nil || string(again) != string(out) {
-				t.Fatalf("formatting is unstable: %q (%v)", again, err)
+			if err != nil {
+				t.Fatalf("second format failed: %v", err)
+			}
+			if diff := cmp.Diff(string(out), string(again)); diff != "" {
+				t.Fatalf("formatting is unstable (-first +second):\n%s", diff)
 			}
 		})
 	}
 }
 
 func TestBuildtoolsPreservesNestedConditionalComments(t *testing.T) {
-	const src = "x = (\n    1  # one\n    if a  # two\n    else (\n        2  # inner then\n        if b  # inner condition\n        else 3  # inner else\n    )\n)\n"
+	src := dedent(`
+		x = (
+		    1  # one
+		    if a  # two
+		    else (
+		        2  # inner then
+		        if b  # inner condition
+		        else 3  # inner else
+		    )
+		)
+	`)
 	out, err := formatter.Buildtools.Format([]byte(strings.TrimSuffix(src, "\n")), "test.bzl", filekind.KindBzl)
-	if err != nil || string(out) != src {
-		t.Fatalf("nested conditional: %q (%v)", out, err)
+	if err != nil {
+		t.Fatalf("nested conditional failed: %v", err)
+	}
+	if diff := cmp.Diff(src, string(out)); diff != "" {
+		t.Fatalf("nested conditional mismatch (-want +got):\n%s", diff)
 	}
 	again, err := formatter.Buildtools.Format(out, "test.bzl", filekind.KindBzl)
-	if err != nil || string(again) != string(out) {
-		t.Fatalf("formatting is unstable: %q (%v)", again, err)
+	if err != nil {
+		t.Fatalf("second format failed: %v", err)
+	}
+	if diff := cmp.Diff(string(out), string(again)); diff != "" {
+		t.Fatalf("formatting is unstable (-first +second):\n%s", diff)
 	}
 }
 
 func TestBuildtoolsFormatsUncommentedConditionalNormally(t *testing.T) {
 	src := []byte("x=1 if a else 2  # followed by a comment\n")
+	want := "x = 1 if a else 2  # followed by a comment\n"
 	out, err := formatter.Buildtools.Format(src, "test.bzl", filekind.KindBzl)
-	if err != nil || string(out) != "x = 1 if a else 2  # followed by a comment\n" {
-		t.Fatalf("ordinary conditional: %q (%v)", out, err)
+	if err != nil {
+		t.Fatalf("ordinary conditional failed: %v", err)
+	}
+	if diff := cmp.Diff(want, string(out)); diff != "" {
+		t.Fatalf("ordinary conditional mismatch (-want +got):\n%s", diff)
 	}
 }
 
 func TestCommentedConditionalAllowsOtherRewrites(t *testing.T) {
-	conditional := "x = (\n    1  # one\n    if a else\n    2\n)\n"
-	for _, tc := range []struct{ name, before, want string }{
-		{"quote", conditional + "y = 's'\n", conditional + "y = \"s\"\n"},
-		{"load", "load(\":b.bzl\", \"z\", \"a\")\n\n" + conditional, "load(\":b.bzl\", \"a\", \"z\")\n\n" + conditional},
-	} {
+	conditional := dedent(`
+		x = (
+		    1  # one
+		    if a else
+		    2
+		)
+	`)
+	tests := []struct {
+		name   string
+		before string
+		want   string
+	}{
+		{
+			name:   "quote",
+			before: conditional + "y = 's'\n",
+			want:   conditional + "y = \"s\"\n",
+		},
+		{
+			name:   "load",
+			before: "load(\":b.bzl\", \"z\", \"a\")\n\n" + conditional,
+			want:   "load(\":b.bzl\", \"a\", \"z\")\n\n" + conditional,
+		},
+	}
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := formatter.Buildtools.Format([]byte(tc.before), "test.bzl", filekind.KindBzl)
-			if err != nil || string(out) != tc.want {
-				t.Fatalf("format = %q, %v; want %q", out, err, tc.want)
+			if err != nil {
+				t.Fatalf("format failed: %v", err)
+			}
+			if diff := cmp.Diff(tc.want, string(out)); diff != "" {
+				t.Fatalf("format mismatch (-want +got):\n%s", diff)
 			}
 			again, err := formatter.Buildtools.Format(out, "test.bzl", filekind.KindBzl)
-			if err != nil || string(again) != string(out) {
-				t.Fatalf("second format = %q, %v", again, err)
+			if err != nil {
+				t.Fatalf("second format failed: %v", err)
+			}
+			if diff := cmp.Diff(string(out), string(again)); diff != "" {
+				t.Fatalf("second format mismatch (-first +second):\n%s", diff)
 			}
 		})
 	}
@@ -72,130 +157,383 @@ func TestCommentedConditionalAllowsOtherRewrites(t *testing.T) {
 // A later conditional without comments must not undo the protection of an
 // earlier commented one.
 func TestBuildtoolsKeepsCommentedConditionalBeforePlainOne(t *testing.T) {
-	const src = "x = (\n    1  # one\n    if a  # two\n    else 2  # three\n)\ny = 1 if b else 2\n"
+	src := dedent(`
+		x = (
+		    1  # one
+		    if a  # two
+		    else 2  # three
+		)
+		y = 1 if b else 2
+	`)
 	out, err := formatter.Buildtools.Format([]byte(src), "test.bzl", filekind.KindBzl)
-	if err != nil || string(out) != src {
-		t.Fatalf("got %q, %v", out, err)
+	if err != nil {
+		t.Fatalf("format failed: %v", err)
+	}
+	if diff := cmp.Diff(src, string(out)); diff != "" {
+		t.Fatalf("format mismatch (-want +got):\n%s", diff)
 	}
 }
 
 // Upstream keeps comments inside brackets in place, so such a conditional gets
 // the ordinary formatting. One with comments between its operands is kept.
 func TestCommentedConditionalIsFormatted(t *testing.T) {
-	for _, tc := range []struct{ name, src, want string }{
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
 		{
-			"missing comma",
-			"def f(ctx):\n    x = ctx.a if ctx.a else [\n        # why\n        \"-Wall\"\n    ]\n",
-			"def f(ctx):\n    x = ctx.a if ctx.a else [\n        # why\n        \"-Wall\",\n    ]\n",
+			name: "missing comma",
+			src: dedent(`
+				def f(ctx):
+				    x = ctx.a if ctx.a else [
+				        # why
+				        "-Wall"
+				    ]
+			`),
+			want: dedent(`
+				def f(ctx):
+				    x = ctx.a if ctx.a else [
+				        # why
+				        "-Wall",
+				    ]
+			`),
 		},
 		{
-			"single quotes",
-			"x = a if a else [\n    # why\n    'b',\n]\n",
-			"x = a if a else [\n    # why\n    \"b\",\n]\n",
+			name: "single quotes",
+			src: dedent(`
+				x = a if a else [
+				    # why
+				    'b',
+				]
+			`),
+			want: dedent(`
+				x = a if a else [
+				    # why
+				    "b",
+				]
+			`),
 		},
 		{
-			"comment after the bracket",
-			"x = [  # why\n    1, 2] if a else foo()\n",
-			"x = [\n    # why\n    1,\n    2,\n] if a else foo()\n",
+			name: "comment after the bracket",
+			src: dedent(`
+				x = [  # why
+				    1, 2] if a else foo()
+			`),
+			want: dedent(`
+				x = [
+				    # why
+				    1,
+				    2,
+				] if a else foo()
+			`),
 		},
 		{
-			"comments between and in operands",
-			"x = foo(a=1, b=(\n    1  # one\n    if a else ['b',\n      2]  # two\n))\n",
-			"x = foo(a = 1, b = (\n    1  # one\n    if a else ['b',\n      2]  # two\n))\n",
+			name: "comments between and in operands",
+			src: dedent(`
+				x = foo(a=1, b=(
+				    1  # one
+				    if a else ['b',
+				      2]  # two
+				))
+			`),
+			want: dedent(`
+				x = foo(a = 1, b = (
+				    1  # one
+				    if a else ['b',
+				      2]  # two
+				))
+			`),
 		},
 		{
-			"indentation",
-			"def f():\n  if a:\n    x = (1  # one\n      if a\n      else \"\"\"\n  s\"\"\"\n    )\n",
-			"def f():\n    if a:\n        x = (\n            1  # one\n            if a\n            else \"\"\"\n  s\"\"\"\n        )\n",
+			name: "indentation",
+			src: dedent(`
+				def f():
+				  if a:
+				    x = (1  # one
+				      if a
+				      else """
+				  s"""
+				    )
+			`),
+			want: dedent(`
+				def f():
+				    if a:
+				        x = (
+				            1  # one
+				            if a
+				            else """
+				  s"""
+				        )
+			`),
 		},
 		{
-			"aligned with the start",
-			"def f():\n  return foo(a if b  # why\n             else c)\n",
-			"def f():\n    return foo(a if b  # why\n               else c)\n",
+			name: "aligned with the start",
+			src: dedent(`
+				def f():
+				  return foo(a if b  # why
+				             else c)
+			`),
+			want: dedent(`
+				def f():
+				    return foo(a if b  # why
+				               else c)
+			`),
 		},
 		{
-			"aligned with a start that moves",
-			"x=foo(a if b  # why\n      else c)\n",
-			"x = foo(a if b  # why\n        else c)\n",
+			name: "aligned with a start that moves",
+			src: dedent(`
+				x=foo(a if b  # why
+				      else c)
+			`),
+			want: dedent(`
+				x = foo(a if b  # why
+				        else c)
+			`),
 		},
 		{
-			"comment after an argument",
-			"x = foo(1  # one\n        if a else 2  # two\n        , b)\n",
-			"x = foo(\n    1  # one\n    if a else 2,  # two\n    b,\n)\n",
+			name: "comment after an argument",
+			src: dedent(`
+				x = foo(1  # one
+				        if a else 2  # two
+				        , b)
+			`),
+			want: dedent(`
+				x = foo(
+				    1  # one
+				    if a else 2,  # two
+				    b,
+				)
+			`),
 		},
 		{
-			"rest of the file",
-			"x = a if a else [\n    # why\n    1,\n]\n\ndef   g( a,b ):\n  x=foo( a=1,b = [ 1,2 ] )\n",
-			"x = a if a else [\n    # why\n    1,\n]\n\ndef g(a, b):\n    x = foo(a = 1, b = [1, 2])\n",
+			name: "rest of the file",
+			src: dedent(`
+				x = a if a else [
+				    # why
+				    1,
+				]
+
+				def   g( a,b ):
+				  x=foo( a=1,b = [ 1,2 ] )
+			`),
+			want: dedent(`
+				x = a if a else [
+				    # why
+				    1,
+				]
+
+				def g(a, b):
+				    x = foo(a = 1, b = [1, 2])
+			`),
 		},
 		{
-			"windows line endings",
-			"x = (\r\n  1  # one\r\n  if a else 2\r\n)\r\ny=1\r\n",
-			"x = (\n    1  # one\n    if a else 2\n)\ny = 1\n",
+			name: "windows line endings",
+			src:  "x = (\r\n  1  # one\r\n  if a else 2\r\n)\r\ny=1\r\n",
+			want: dedent(`
+				x = (
+				    1  # one
+				    if a else 2
+				)
+				y = 1
+			`),
 		},
 		{
-			"before the bracket of an index",
-			"x = (a if b\n     else c[\n         d\n         # why\n     ])\n",
-			"x = (a if b\n     else c[\n         d\n         # why\n     ])\n",
+			name: "before the bracket of an index",
+			src: dedent(`
+				x = (a if b
+				     else c[
+				         d
+				         # why
+				     ])
+			`),
+			want: dedent(`
+				x = (a if b
+				     else c[
+				         d
+				         # why
+				     ])
+			`),
 		},
 		{
-			"index at the end of a block",
-			"def f():\n    if a:\n        x = (a if b\n             else c[\n                 d\n                 # why\n             ])\n    else:\n        pass\n",
-			"def f():\n    if a:\n        x = (a if b\n             else c[\n                 d\n                 # why\n             ])\n    else:\n        pass\n",
+			name: "index at the end of a block",
+			src: dedent(`
+				def f():
+				    if a:
+				        x = (a if b
+				             else c[
+				                 d
+				                 # why
+				             ])
+				    else:
+				        pass
+			`),
+			want: dedent(`
+				def f():
+				    if a:
+				        x = (a if b
+				             else c[
+				                 d
+				                 # why
+				             ])
+				    else:
+				        pass
+			`),
 		},
 		{
-			"after not",
-			"x = (\n    a\n    if not not  # why\n    b else c  # c\n)\ny=1\n",
-			"x = (\n    a\n    if not not  # why\n    b else c  # c\n)\ny = 1\n",
+			name: "after not",
+			src: dedent(`
+				x = (
+				    a
+				    if not not  # why
+				    b else c  # c
+				)
+				y=1
+			`),
+			want: dedent(`
+				x = (
+				    a
+				    if not not  # why
+				    b else c  # c
+				)
+				y = 1
+			`),
 		},
 		{
-			"spaces in a multiline string",
-			"x = (\n    \"\"\"a  \n  b  \n\"\"\"  # one\n    if a\n    else 2\n)\n",
-			"x = (\n    \"\"\"a  \n  b  \n\"\"\"  # one\n    if a\n    else 2\n)\n",
+			name: "spaces in a multiline string",
+			src:  "x = (\n    \"\"\"a  \n  b  \n\"\"\"  # one\n    if a\n    else 2\n)\n",
+			want: "x = (\n    \"\"\"a  \n  b  \n\"\"\"  # one\n    if a\n    else 2\n)\n",
 		},
 		{
-			"spaces at the end of a line",
-			"x = (\n    1  # one\n    if a  \n    else 2\n)\n",
-			"x = (\n    1  # one\n    if a\n    else 2\n)\n",
+			name: "spaces at the end of a line",
+			src:  "x = (\n    1  # one\n    if a  \n    else 2\n)\n",
+			want: dedent(`
+				x = (
+				    1  # one
+				    if a
+				    else 2
+				)
+			`),
 		},
 		{
-			"name of the placeholder",
-			"y = \"sky_conditional_0_\"\nx = (\n    1  # one\n    if a\n    else 2\n)\n",
-			"y = \"sky_conditional_0_\"\nx = (\n    1  # one\n    if a\n    else 2\n)\n",
+			name: "name of the placeholder",
+			src: dedent(`
+				y = "sky_conditional_0_"
+				x = (
+				    1  # one
+				    if a
+				    else 2
+				)
+			`),
+			want: dedent(`
+				y = "sky_conditional_0_"
+				x = (
+				    1  # one
+				    if a
+				    else 2
+				)
+			`),
 		},
 		{
-			"next statement with if",
-			"x = (f(a)  # why\n      if b else g(c))\nif d: pass\n",
-			"x = (f(a)  # why\n      if b else g(c))\nif d:\n    pass\n",
+			name: "next statement with if",
+			src: dedent(`
+				x = (f(a)  # why
+				      if b else g(c))
+				if d: pass
+			`),
+			want: dedent(`
+				x = (f(a)  # why
+				      if b else g(c))
+				if d:
+				    pass
+			`),
 		},
 		{
-			"next statement with else",
-			"if a:\n    x = (b if f(c)  # why\n         else g(d))\nelse:\n    pass\n",
-			"if a:\n    x = (b if f(c)  # why\n         else g(d))\nelse:\n    pass\n",
+			name: "next statement with else",
+			src: dedent(`
+				if a:
+				    x = (b if f(c)  # why
+				         else g(d))
+				else:
+				    pass
+			`),
+			want: dedent(`
+				if a:
+				    x = (b if f(c)  # why
+				         else g(d))
+				else:
+				    pass
+			`),
 		},
 		{
-			"above the conditional",
-			"x = [\n    # why\n    a  # one\n    if b\n    else c,\n]\n",
-			"x = [\n    # why\n    a  # one\n    if b\n    else c,\n]\n",
+			name: "above the conditional",
+			src: dedent(`
+				x = [
+				    # why
+				    a  # one
+				    if b
+				    else c,
+				]
+			`),
+			want: dedent(`
+				x = [
+				    # why
+				    a  # one
+				    if b
+				    else c,
+				]
+			`),
 		},
 		{
-			"after a parenthesis",
-			"x = f(  a if b else (  # why\n    c))\n",
-			"x = f(a if b else (\n    # why\n    c\n))\n",
+			name: "after a parenthesis",
+			src: dedent(`
+				x = f(  a if b else (  # why
+				    c))
+			`),
+			want: dedent(`
+				x = f(a if b else (
+				    # why
+				    c
+				))
+			`),
 		},
 		{
-			"two conditionals",
-			"x = (\n    1  # one\n    if a\n    else 2\n)\ny = (\n    3  # three\n    if a\n    else 4\n)\n",
-			"x = (\n    1  # one\n    if a\n    else 2\n)\ny = (\n    3  # three\n    if a\n    else 4\n)\n",
+			name: "two conditionals",
+			src: dedent(`
+				x = (
+				    1  # one
+				    if a
+				    else 2
+				)
+				y = (
+				    3  # three
+				    if a
+				    else 4
+				)
+			`),
+			want: dedent(`
+				x = (
+				    1  # one
+				    if a
+				    else 2
+				)
+				y = (
+				    3  # three
+				    if a
+				    else 4
+				)
+			`),
 		},
-	} {
+	}
+
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := checkIdempotent(t, formatter.Buildtools, []byte(tc.src), filekind.KindBzl)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(out) != tc.want {
-				t.Fatalf("got\n%s\nwant\n%s", out, tc.want)
+			if diff := cmp.Diff(tc.want, string(out)); diff != "" {
+				t.Fatalf("format mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -204,20 +542,35 @@ func TestCommentedConditionalIsFormatted(t *testing.T) {
 // The parser gives a comment line before the "]" of an index to the node after
 // the brackets, here the end of what is around the conditional.
 func TestCommentedConditionalBeforeAnEnd(t *testing.T) {
-	const conditional = "1  # one\n    if a\n    else c[\n        d\n        # why\n    ]"
-	for _, tc := range []struct{ name, before, after string }{
+	conditional := strings.TrimSuffix(dedent(`
+		1  # one
+		    if a
+		    else c[
+		        d
+		        # why
+		    ]
+	`), "\n")
+	tests := []struct {
+		name   string
+		before string
+		after  string
+	}{
 		{"list", "x = [\n    ", ",\n]\n"},
 		{"set", "x = {\n    ", ",\n}\n"},
 		{"dict", "x = {\n    \"k\": ", ",\n}\n"},
 		{"tuple", "x = (\n    a,\n    ", ",\n)\n"},
 		{"parentheses", "x = (\n    ", "\n)\n"},
 		{"call", "x = f(\n    ", ",\n)\n"},
-	} {
+	}
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			src := tc.before + conditional + tc.after
 			out, err := checkIdempotent(t, formatter.Buildtools, []byte("y=1\n"+src), filekind.KindBzl)
-			if want := "y = 1\n" + src; err != nil || string(out) != want {
-				t.Fatalf("got\n%s(%v)\nwant\n%s", out, err, want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff("y = 1\n"+src, string(out)); diff != "" {
+				t.Fatalf("format mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -225,27 +578,176 @@ func TestCommentedConditionalBeforeAnEnd(t *testing.T) {
 
 // Upstream has no place for a comment after the last operand here.
 func TestCommentedConditionalAtAnEnd(t *testing.T) {
-	for _, tc := range []struct{ name, src, want string }{
-		{"index", "x = a[\n    b\n    if c\n    else d  # d\n]\n", ""},
-		{"slice", "x = a[:b\n      if c\n      else d  # d\n]\n", ""},
-		{"dict", "x = {a: b, c\n     if d\n     else e  # e\n     : f}\n", ""},
-		{"lambda", "x = (\n    lambda a:  # a\n    b\n    if c\n    else d  # d\n)\n", ""},
-		{"after a comma", "x = f(\n    lambda a:  # a\n    b\n    if c\n    else d,  # d\n)\n", ""},
-		{"one line", "x = f(\n    a if b  else c  # one\n    ,  # two\n    1  # three\n    if d\n    else 2,\n)\n", "x = f(\n    # two\n    a if b else c,  # one\n    1  # three\n    if d\n    else 2,\n)\n"},
-		{"before else", "if a:\n    x = a[()\n    if b\n    else c.\n      # why\n      d]\nelse:\n    pass\n", ""},
-		{"in another conditional", "x = (a if b else (c if d\n     else e)  # why\n     if f else g)\n", ""},
-		{"dict comprehension", "x = {a if b else\n     c if d else e  # why\n     : f for f in g}\nfoo(b = first(), a = second())\n", ""},
-		{"innermost", "x = (f(1,2) if a else (b  # why\n     if c else d))\n", "x = (f(1, 2) if a else (b  # why\n     if c else d))\n"},
-		{"block", "def f():\n  if a:\n    x=a[\n    b\n    if c\n    else d  # d\n    ]\n", "\ndef f():\n    if a:\n        x = a[\n        b\n        if c\n        else d  # d\n        ]\n"},
-		{"parameter", "def f(a = b  # b\n      if c\n      else d  # d\n      ):\n    x=1\n", "\ndef f(\n        a = b  # b\n              if c\n              else d,  # d\n):\n    x = 1\n"},
-	} {
+	tests := []struct {
+		name string
+		src  string
+		want string // defaults to src when empty
+	}{
+		{
+			name: "index",
+			src: dedent(`
+				x = a[
+				    b
+				    if c
+				    else d  # d
+				]
+			`),
+		},
+		{
+			name: "slice",
+			src: dedent(`
+				x = a[:b
+				      if c
+				      else d  # d
+				]
+			`),
+		},
+		{
+			name: "dict",
+			src: dedent(`
+				x = {a: b, c
+				     if d
+				     else e  # e
+				     : f}
+			`),
+		},
+		{
+			name: "lambda",
+			src: dedent(`
+				x = (
+				    lambda a:  # a
+				    b
+				    if c
+				    else d  # d
+				)
+			`),
+		},
+		{
+			name: "after a comma",
+			src: dedent(`
+				x = f(
+				    lambda a:  # a
+				    b
+				    if c
+				    else d,  # d
+				)
+			`),
+		},
+		{
+			name: "one line",
+			src: dedent(`
+				x = f(
+				    a if b  else c  # one
+				    ,  # two
+				    1  # three
+				    if d
+				    else 2,
+				)
+			`),
+			want: dedent(`
+				x = f(
+				    # two
+				    a if b else c,  # one
+				    1  # three
+				    if d
+				    else 2,
+				)
+			`),
+		},
+		{
+			name: "before else",
+			src: dedent(`
+				if a:
+				    x = a[()
+				    if b
+				    else c.
+				      # why
+				      d]
+				else:
+				    pass
+			`),
+		},
+		{
+			name: "in another conditional",
+			src: dedent(`
+				x = (a if b else (c if d
+				     else e)  # why
+				     if f else g)
+			`),
+		},
+		{
+			name: "dict comprehension",
+			src: dedent(`
+				x = {a if b else
+				     c if d else e  # why
+				     : f for f in g}
+				foo(b = first(), a = second())
+			`),
+		},
+		{
+			name: "innermost",
+			src: dedent(`
+				x = (f(1,2) if a else (b  # why
+				     if c else d))
+			`),
+			want: dedent(`
+				x = (f(1, 2) if a else (b  # why
+				     if c else d))
+			`),
+		},
+		{
+			name: "block",
+			src: dedent(`
+				def f():
+				  if a:
+				    x=a[
+				    b
+				    if c
+				    else d  # d
+				    ]
+			`),
+			want: "\n" + dedent(`
+				def f():
+				    if a:
+				        x = a[
+				        b
+				        if c
+				        else d  # d
+				        ]
+			`),
+		},
+		{
+			name: "parameter",
+			src: dedent(`
+				def f(a = b  # b
+				      if c
+				      else d  # d
+				      ):
+				    x=1
+			`),
+			want: "\n" + dedent(`
+				def f(
+				        a = b  # b
+				              if c
+				              else d,  # d
+				):
+				    x = 1
+			`),
+		},
+	}
+
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.want == "" {
-				tc.want = tc.src
+			want := tc.want
+			if want == "" {
+				want = tc.src
 			}
 			out, err := checkIdempotent(t, formatter.Buildtools, []byte("y=1\n"+tc.src), filekind.KindBzl)
-			if want := "y = 1\n" + tc.want; err != nil || string(out) != want {
-				t.Fatalf("got\n%s(%v)\nwant\n%s", out, err, want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff("y = 1\n"+want, string(out)); diff != "" {
+				t.Fatalf("format mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -254,30 +756,93 @@ func TestCommentedConditionalAtAnEnd(t *testing.T) {
 // Rewrites of build files remove parentheses that a call on several lines
 // needs, and change the number of tokens before the conditional.
 func TestCommentedConditionalInRewrittenFile(t *testing.T) {
-	const call = "f\n(x = a  # one\n if b\n else c[d]\n # why\n)"
-	for _, tc := range []struct{ name, src, want string }{
-		{"parentheses", "y=1\nx = (" + call + ")\n", "y = 1\n\nx = (" + call + ")\n"},
-		{"parentheses of a statement", "if (" + call + "):\n  pass\n", "if (" + call + "):\n    pass\n"},
+	call := strings.TrimSuffix(dedent(`
+		f
+		(x = a  # one
+		 if b
+		 else c[d]
+		 # why
+		)
+	`), "\n")
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
 		{
-			"merged loads",
-			"load(\":a.bzl\", \"b\")\nload(\":a.bzl\", \"a\")\n\nx = (a  # one\n     if b else (c if d  # two\n     else e))\n",
-			"load(\":a.bzl\", \"a\", \"b\")\n\nx = (a  # one\n     if b else (c if d  # two\n     else e))\n",
+			name: "parentheses",
+			src:  "y=1\nx = (" + call + ")\n",
+			want: "y = 1\n\nx = (" + call + ")\n",
 		},
 		{
-			"line before a comma",
-			"cc_library(\n    copts = a if b\n    else c\n    # why\n    , srcs = ['s'],\n)\n",
-			"cc_library(\n    # why\n    srcs = [\"s\"],\n    copts = a if b else c,\n)\n",
+			name: "parentheses of a statement",
+			src:  "if (" + call + "):\n  pass\n",
+			want: "if (" + call + "):\n    pass\n",
 		},
 		{
-			"line after a comma",
-			"cc_library(\n    copts = a if b\n    else c,\n    # why\n    srcs = ['s'],\n)\n",
-			"cc_library(\n    # why\n    srcs = [\"s\"],\n    copts = a if b else c,\n)\n",
+			name: "merged loads",
+			src: dedent(`
+				load(":a.bzl", "b")
+				load(":a.bzl", "a")
+
+				x = (a  # one
+				     if b else (c if d  # two
+				     else e))
+			`),
+			want: dedent(`
+				load(":a.bzl", "a", "b")
+
+				x = (a  # one
+				     if b else (c if d  # two
+				     else e))
+			`),
 		},
-	} {
+		{
+			name: "line before a comma",
+			src: dedent(`
+				cc_library(
+				    copts = a if b
+				    else c
+				    # why
+				    , srcs = ['s'],
+				)
+			`),
+			want: dedent(`
+				cc_library(
+				    # why
+				    srcs = ["s"],
+				    copts = a if b else c,
+				)
+			`),
+		},
+		{
+			name: "line after a comma",
+			src: dedent(`
+				cc_library(
+				    copts = a if b
+				    else c,
+				    # why
+				    srcs = ['s'],
+				)
+			`),
+			want: dedent(`
+				cc_library(
+				    # why
+				    srcs = ["s"],
+				    copts = a if b else c,
+				)
+			`),
+		},
+	}
+
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := checkIdempotent(t, formatter.Buildtools, []byte(tc.src), filekind.KindBUILD)
-			if err != nil || string(out) != tc.want {
-				t.Fatalf("got\n%s(%v)\nwant\n%s", out, err, tc.want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.want, string(out)); diff != "" {
+				t.Fatalf("format mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -285,48 +850,87 @@ func TestCommentedConditionalInRewrittenFile(t *testing.T) {
 
 // Arguments of rules are sorted, so equal conditionals can change places.
 func TestCommentedConditionalInSortedArguments(t *testing.T) {
-	const src = `cc_library(
-    name = "x",
-    deps = f(x = (a  # one
-        if b else c)),
-    copts = f(x = (a  # two
-        if b else c)),
-    data = f(x = (a if b else c)),
-)
-`
-	const want = `cc_library(
-    name = "x",
-    copts = f(x = (a  # two
-        if b else c)),
-    data = f(x = (a if b else c)),
-    deps = f(x = (a  # one
-        if b else c)),
-)
-`
+	src := dedent(`
+		cc_library(
+		    name = "x",
+		    deps = f(x = (a  # one
+		        if b else c)),
+		    copts = f(x = (a  # two
+		        if b else c)),
+		    data = f(x = (a if b else c)),
+		)
+	`)
+	want := dedent(`
+		cc_library(
+		    name = "x",
+		    copts = f(x = (a  # two
+		        if b else c)),
+		    data = f(x = (a if b else c)),
+		    deps = f(x = (a  # one
+		        if b else c)),
+		)
+	`)
 	out, err := checkIdempotent(t, formatter.Buildtools, []byte(src), filekind.KindBUILD)
-	if err != nil || string(out) != want {
-		t.Fatalf("got\n%s(%v)\nwant\n%s", out, err, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(want, string(out)); diff != "" {
+		t.Fatalf("format mismatch (-want +got):\n%s", diff)
 	}
 }
 
 // Found by a review with random programs. Before, the first and the last were
 // refused, and in the second the comment left the dict.
 func TestCommentedConditionalReviewCases(t *testing.T) {
-	for name, tc := range map[string]struct{ src, want string }{
-		"CRLF in a string": {
-			"x = (a if b  # one\r\n    else \"\"\"x\r\ny\"\"\")\r\n\r\ny=1\r\n",
-			"x = (a if b  # one\n    else \"\"\"x\r\ny\"\"\")\n\ny = 1\n",
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "CRLF in a string",
+			src:  "x = (a if b  # one\r\n    else \"\"\"x\r\ny\"\"\")\r\n\r\ny=1\r\n",
+			want: "x = (a if b  # one\n    else \"\"\"x\r\ny\"\"\")\n\ny = 1\n",
 		},
-		"dict in a parameter": {
-			"def f(p = {a if b\n     else c  # why\n     : 1}):\n    pass\n",
-			"def f(p = {a if b\n     else c  # why\n     : 1}):\n    pass\n",
+		{
+			name: "dict in a parameter",
+			src: dedent(`
+				def f(p = {a if b
+				     else c  # why
+				     : 1}):
+				    pass
+			`),
+			want: dedent(`
+				def f(p = {a if b
+				     else c  # why
+				     : 1}):
+				    pass
+			`),
 		},
-		"tuple without parentheses": {
-			"x = (a if  # one\n     b else c  # two\n     ), (not  # three\n     d)\n",
-			"x = (\n    (\n        a if  # one\n        b else c  # two\n    ),\n    # three\n    (not d),\n)\n",
+		{
+			name: "tuple without parentheses",
+			src: dedent(`
+				x = (a if  # one
+				     b else c  # two
+				     ), (not  # three
+				     d)
+			`),
+			want: dedent(`
+				x = (
+				    (
+				        a if  # one
+				        b else c  # two
+				    ),
+				    # three
+				    (not d),
+				)
+			`),
 		},
-	} {
-		t.Run(name, func(t *testing.T) { checkFormatted(t, tc.src, tc.want) })
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			checkFormatted(t, tc.src, tc.want)
+		})
 	}
 }
 
@@ -334,30 +938,63 @@ func checkFormatted(t *testing.T, src, want string) {
 	t.Helper()
 	for _, kind := range []filekind.Kind{filekind.KindBzl, filekind.KindBUILD, filekind.KindStarlark} {
 		out, err := formatter.Buildtools.Format([]byte(src), "test", kind)
-		if err != nil || string(out) != want {
-			t.Errorf("%s: got\n%q (%v)\nwant\n%q", kind, out, err, want)
+		if err != nil {
+			t.Errorf("%s: format failed: %v", kind, err)
+			continue
+		}
+		if diff := cmp.Diff(want, string(out)); diff != "" {
+			t.Errorf("%s: format mismatch (-want +got):\n%s", kind, diff)
 			continue
 		}
 		again, err := formatter.Buildtools.Format(out, "test", kind)
-		if err != nil || string(again) != want {
-			t.Errorf("%s: a second run gives\n%q (%v)", kind, again, err)
+		if err != nil {
+			t.Errorf("%s: second format failed: %v", kind, err)
+			continue
+		}
+		if diff := cmp.Diff(want, string(again)); diff != "" {
+			t.Errorf("%s: second format mismatch (-want +got):\n%s", kind, diff)
 		}
 	}
 }
 
 func TestCommentedConditionalKeepsDict(t *testing.T) {
-	src := "x = [{a if b\n     else c  # why\n     : 1}, f(a=1), {2:3}]\n"
-	want := "x = [{a if b\n     else c  # why\n     : 1}, f(a = 1), {2: 3}]\n"
-	if out, err := formatter.Buildtools.Format([]byte(src), "test", filekind.KindBzl); err != nil || string(out) != want {
-		t.Errorf("got\n%s (%v)", out, err)
+	src := dedent(`
+		x = [{a if b
+		     else c  # why
+		     : 1}, f(a=1), {2:3}]
+	`)
+	want := dedent(`
+		x = [{a if b
+		     else c  # why
+		     : 1}, f(a = 1), {2: 3}]
+	`)
+	out, err := formatter.Buildtools.Format([]byte(src), "test", filekind.KindBzl)
+	if err != nil {
+		t.Fatalf("format failed: %v", err)
+	}
+	if diff := cmp.Diff(want, string(out)); diff != "" {
+		t.Errorf("format mismatch (-want +got):\n%s", diff)
 	}
 }
 
 func TestCommentedConditionalKeepsNoMoreThanNeeded(t *testing.T) {
-	const kept = "({a if b\nelse c  # why\n: 1})(%s)((1\nif 6\nelse\n4)  # end\nif d else g)\n"
-	src, want := strings.Replace(kept, "%s", "{2==3}", 1), strings.Replace(kept, "%s", "{2 == 3}", 1)
-	if out, err := formatter.Buildtools.Format([]byte(src), "test", filekind.KindBzl); err != nil || string(out) != want {
-		t.Errorf("got\n%s (%v)", out, err)
+	kept := dedent(`
+		({a if b
+		else c  # why
+		: 1})(%s)((1
+		if 6
+		else
+		4)  # end
+		if d else g)
+	`)
+	src := strings.Replace(kept, "%s", "{2==3}", 1)
+	want := strings.Replace(kept, "%s", "{2 == 3}", 1)
+	out, err := formatter.Buildtools.Format([]byte(src), "test", filekind.KindBzl)
+	if err != nil {
+		t.Fatalf("format failed: %v", err)
+	}
+	if diff := cmp.Diff(want, string(out)); diff != "" {
+		t.Errorf("format mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -368,14 +1005,19 @@ const unkeepable = "x = a if (\n    b) else c  # d\u00a0\n"
 
 func TestCommentedConditionalFallback(t *testing.T) {
 	const cleaned = unkeepable + "\n\ny = 1\n"
+	wantBazel := "x = a if (\n    b\n) else c  # d\u00a0\n\ny = 1\n"
 	for kind, want := range map[filekind.Kind]string{
-		filekind.KindBzl:      "x = a if (\n    b\n) else c  # d\u00a0\n\ny = 1\n",
-		filekind.KindBUILD:    "x = a if (\n    b\n) else c  # d\u00a0\n\ny = 1\n",
+		filekind.KindBzl:      wantBazel,
+		filekind.KindBUILD:    wantBazel,
 		filekind.KindStarlark: cleaned,
 	} {
 		out, err := checkIdempotent(t, formatter.Buildtools, []byte(unkeepable+"\n\n\n\ny = 1   \n"), kind)
-		if err != nil || string(out) != want {
-			t.Errorf("%s: got\n%q (%v)\nwant\n%q", kind, out, err, want)
+		if err != nil {
+			t.Errorf("%s: format failed: %v", kind, err)
+			continue
+		}
+		if diff := cmp.Diff(want, string(out)); diff != "" {
+			t.Errorf("%s: format mismatch (-want +got):\n%s", kind, diff)
 		}
 	}
 }
