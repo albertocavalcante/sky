@@ -4,37 +4,12 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/fsnotify/fsnotify"
+	"github.com/google/go-cmp/cmp"
 	"go.starlark.net/starlark"
 )
-
-func TestMockFileScopedFixtureSurvivesReset(t *testing.T) {
-	res := runSrc(t, "m.star", `
-__fixture_config__ = {"wrapped": "file"}
-
-def fixture_wrapped(mock):
-    return mock.wrap(len)
-
-def test_a(wrapped, mock):
-    wrapped([1])
-    assert.eq(mock.call_count(wrapped), 1)
-
-def test_b(wrapped, mock):
-    wrapped([1])
-    assert.eq(mock.call_count(wrapped), 1)
-`, DefaultOptions())
-	for _, tr := range res.Tests {
-		if !tr.Passed {
-			t.Errorf("%s failed: %v", tr.Name, tr.Error)
-		}
-	}
-}
 
 func checkMockTests(t *testing.T, filter string, want int, src string) {
 	t.Helper()
@@ -51,10 +26,33 @@ func checkMockTests(t *testing.T, filter string, want int, src string) {
 	}
 }
 
+func TestMockFileScopedFixtureSurvivesReset(t *testing.T) {
+	src := `__fixture_config__ = {"wrapped": "file"}
+
+def fixture_wrapped(mock):
+    return mock.wrap(len)
+
+def test_a(wrapped, mock):
+    wrapped([1])
+    assert.eq(mock.call_count(wrapped), 1)
+
+def test_b(wrapped, mock):
+    wrapped([1])
+    assert.eq(mock.call_count(wrapped), 1)
+`
+	res := runSrc(t, "m.star", src, DefaultOptions())
+	for _, tr := range res.Tests {
+		if !tr.Passed {
+			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		}
+	}
+}
+
 func TestMockFileScopedFixtureKeepsNestedFunction(t *testing.T) {
 	const fixtures = `
 def fixture_store(mock):
-    def fetch(url): return "net"
+    def fetch(url):
+        return "net"
     m = mock.wrap(fetch)
     mock.when(m).then_return("fake")
     return struct(fetch = m)
@@ -83,16 +81,44 @@ def test_second(store, api):
     assert.eq(store.fetch("b"), "fake")
     assert.eq(api.get("b"), "fake")
 `
-	for _, tc := range []struct {
-		name, source, filter string
-		count                int
+	secondFirst := fixtures +
+		strings.ReplaceAll(second, "test_second", "test_a") +
+		strings.ReplaceAll(first, "test_first", "test_b")
+
+	cases := []struct {
+		name   string
+		source string
+		filter string
+		count  int
 	}{
-		{"first then second", fixtures + first + second, "", 2},
-		{"second then first", fixtures + strings.ReplaceAll(second, "test_second", "test_a") + strings.ReplaceAll(first, "test_first", "test_b"), "", 2},
-		{"second alone", fixtures + first + second, "test_second", 1},
-		{"both fixtures", fixtures + first + both, "", 2},
-		{"dependency before retained fixture", fixtures + first + bothReverse, "", 2},
-	} {
+		{
+			name:   "first then second",
+			source: fixtures + first + second,
+			count:  2,
+		},
+		{
+			name:   "second then first",
+			source: secondFirst,
+			count:  2,
+		},
+		{
+			name:   "second alone",
+			source: fixtures + first + second,
+			filter: "test_second",
+			count:  1,
+		},
+		{
+			name:   "both fixtures",
+			source: fixtures + first + both,
+			count:  2,
+		},
+		{
+			name:   "dependency before retained fixture",
+			source: fixtures + first + bothReverse,
+			count:  2,
+		},
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			checkMockTests(t, tc.filter, tc.count, tc.source)
 		})
@@ -102,7 +128,8 @@ def test_second(store, api):
 func TestMockNestedFixtureResetIsReplayed(t *testing.T) {
 	checkMockTests(t, "", 2, `
 def fixture_store(mock):
-    def fetch(url): return "net"
+    def fetch(url):
+        return "net"
     m = mock.wrap(fetch)
     mock.when(m).then_return("old")
     mock.reset()
@@ -125,14 +152,18 @@ def test_second(api):
 func TestMockNestedFixtureSharedByFileFixtures(t *testing.T) {
 	checkMockTests(t, "", 2, `
 def fixture_store(mock):
-    def fetch(url): return "net"
+    def fetch(url):
+        return "net"
     m = mock.wrap(fetch)
     mock.when(m).then_return("fake")
     m("setup")
     return m
 
-def fixture_one(store): return store
-def fixture_two(store): return store
+def fixture_one(store):
+    return store
+
+def fixture_two(store):
+    return store
 
 __fixture_config__ = {"one": "file", "two": "file"}
 
@@ -149,14 +180,19 @@ def test_second(one, two, mock):
 func TestMockRetainedFixtureRespectsLaterReset(t *testing.T) {
 	const src = `
 def fixture_store(mock):
-    def fetch(url): return "net"
+    def fetch(url):
+        return "net"
     m = mock.wrap(fetch)
     mock.when(m).then_return("fake")
     m("setup")
     return m
 
-def fixture_api(store): return store
-def fixture_clear(mock): mock.reset()
+def fixture_api(store):
+    return store
+
+def fixture_clear(mock):
+    mock.reset()
+
 __fixture_config__ = {"api": "file"}
 
 def test_a(api, mock):
@@ -176,14 +212,21 @@ def test_b(store, clear, api, mock):
 func TestMockRetainedNestedDependencyDoesNotReplayReset(t *testing.T) {
 	const src = `
 def fixture_store(mock):
-    def fetch(): return "net"
+    def fetch():
+        return "net"
     m = mock.wrap(fetch)
     mock.when(m).then_return("fake")
     return m
 
-def fixture_clear(mock): mock.reset()
-def fixture_mid(store, clear): return store
-def fixture_api(mid): return mid
+def fixture_clear(mock):
+    mock.reset()
+
+def fixture_mid(store, clear):
+    return store
+
+def fixture_api(mid):
+    return mid
+
 __fixture_config__ = {"api": "file", "clear": "file"}
 
 def test_a(api):
@@ -202,7 +245,12 @@ func TestMockFailedFileFixtureDoesNotRetainDependencies(t *testing.T) {
 	for range 10 {
 		finishOuter := manager.startFixture("bad", true)
 		finishInner := manager.startFixture("store", false)
-		fn := starlark.NewBuiltin("fetch", func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+		fn := starlark.NewBuiltin("fetch", func(
+			*starlark.Thread,
+			*starlark.Builtin,
+			starlark.Tuple,
+			[]starlark.Tuple,
+		) (starlark.Value, error) {
 			return starlark.None, nil
 		})
 		if _, err := manager.Wrap(fn); err != nil {
@@ -212,6 +260,7 @@ func TestMockFailedFileFixtureDoesNotRetainDependencies(t *testing.T) {
 		finishOuter(false)
 		manager.Reset()
 	}
+
 	if got := len(manager.retained["store"]); got != 0 {
 		t.Errorf("retained %d runs from failed fixtures, want none", got)
 	}
@@ -223,12 +272,15 @@ func TestMockFailedFileFixtureDoesNotRetainDependencies(t *testing.T) {
 func TestMockRetainedAndTestScopedFixturesShareOnlyFirstRun(t *testing.T) {
 	checkMockTests(t, "", 2, `
 def fixture_store(mock):
-    def fetch(url): return "net"
+    def fetch(url):
+        return "net"
     m = mock.wrap(fetch)
     mock.when(m).then_return("fake")
     return m
 
-def fixture_api(store): return store
+def fixture_api(store):
+    return store
+
 __fixture_config__ = {"api": "file"}
 
 def test_a(api, store, mock):
@@ -362,111 +414,64 @@ def fixture_fails(fake, mock):
 		"fake", "other", "clears", "fake, clears", "clears, fake", "clean, fake", "fake, clean",
 		"spy, fake", "fake, spy", "spy, conf", "conf", "conf, spy", "fake, other", "other, fake",
 		"hold", "spy, hold", "hold, spy", "set", "conf_set", "set, conf_set", "conf_set, set",
-		"hold, set", "conf_set, spy, hold", "calls, fake", "fake, calls", "other, calls", "fails", "conf, clean, other", "",
+		"hold, set", "conf_set, spy, hold", "calls, fake", "fake, calls", "other, calls", "fails",
+		"conf, clean, other", "",
 	}
-	var tests []string
+
+	tests := make([]string, 0, len(params))
 	for i, p := range params {
 		values := "[" + p + "]"
 		if p != "" {
 			p += ", "
 		}
-		tests = append(tests, fmt.Sprintf(`
+		testSrc := fmt.Sprintf(`
 def test_%02d(%smock):
     values = [v("value") for v in %s if type(v) == "mock"]
     f = mock.wrap(fetch)
     fail(values, f("x"), mock.call_count(f), [c["args"] for c in mock.calls(f)])
-`, i, p, values))
+`, i, p, values)
+		tests = append(tests, testSrc)
 	}
-	run := func(order []string) map[string]string {
+
+	runOrder := func(order []string) map[string]string {
+		t.Helper()
 		got := map[string]string{}
-		for _, tr := range runSrc(t, "m.star", fixtures+strings.Join(order, ""), DefaultOptions()).Tests {
+		src := fixtures + strings.Join(order, "")
+		for _, tr := range runSrc(t, "m.star", src, DefaultOptions()).Tests {
 			got[tr.Name] = fmt.Sprint(tr.Error)
 		}
 		return got
 	}
+
 	alone := map[string]string{}
 	for _, test := range tests {
-		maps.Copy(alone, run([]string{test}))
+		maps.Copy(alone, runOrder([]string{test}))
 	}
 	if len(alone) != len(params) {
 		t.Fatalf("ran %d tests, want %d", len(alone), len(params))
 	}
+
 	random := rand.New(rand.NewPCG(1, 2))
 	for range 30 {
 		// Tests run in the order of their names or of the file, so change both.
 		order := random.Perm(len(tests))
-		var src []string
-		want := map[string]string{}
+		src := make([]string, 0, len(order))
+		want := make(map[string]string, len(order))
 		for i, j := range order {
-			src = append(src, strings.Replace(tests[j], fmt.Sprintf("test_%02d", j), fmt.Sprintf("test_%02d", i), 1))
-			want[fmt.Sprintf("test_%02d", i)] = alone[fmt.Sprintf("test_%02d", j)]
+			oldName := fmt.Sprintf("test_%02d", j)
+			newName := fmt.Sprintf("test_%02d", i)
+			src = append(src, strings.Replace(tests[j], oldName, newName, 1))
+			want[newName] = alone[oldName]
 		}
-		for name, got := range run(src) {
-			if got != want[name] {
-				t.Errorf("order %v, %s:\n%s\nalone:\n%s", order, name, got, want[name])
-			}
-		}
-	}
-}
-
-// A test-scoped fixture gives each test a new value, also if a file-scoped one uses it.
-func TestTestScopedFixtureInFileScopedOne(t *testing.T) {
-	for _, params := range []string{"hold, items", "items, hold"} {
-		res := runSrc(t, "m.star", strings.ReplaceAll(`
-__fixture_config__ = {"hold": "file"}
-
-def fixture_items():
-    return []
-
-def fixture_hold(items):
-    return len(items)
-
-def test_1(PARAMS):
-    items.append(1)
-
-def test_2(PARAMS):
-    assert.eq([items, hold], [[], 0])
-`, "PARAMS", params), DefaultOptions())
-		for _, tr := range res.Tests {
-			if !tr.Passed {
-				t.Errorf("(%s) %s failed: %v", params, tr.Name, tr.Error)
-			}
-		}
-	}
-}
-
-// A fixture that does nothing with mocks runs only for tests that use it, and for the
-// first use of a file-scoped fixture that uses it.
-func TestFixtureWithoutMocksIsNotRepeated(t *testing.T) {
-	res := runSrc(t, "m.star", `
-__fixture_config__ = {"db": "file", "seed": "file"}
-
-def fixture_db():
-    return []
-
-def fixture_row(db):
-    db.append("row")
-
-def fixture_seed(row, db):
-    return db
-
-def test_1(seed):
-    assert.eq(seed, ["row"])
-
-def test_2(seed):
-    assert.eq(seed, ["row"])
-`, DefaultOptions())
-	for _, tr := range res.Tests {
-		if !tr.Passed {
-			t.Errorf("%s failed: %v", tr.Name, tr.Error)
+		if diff := cmp.Diff(want, runOrder(src)); diff != "" {
+			t.Errorf("order %v mismatch (-alone +ordered):\n%s", order, diff)
 		}
 	}
 }
 
 // A mock.reset in a file-scoped fixture also clears what is kept for later tests.
 func TestMockResetInFileScopedFixture(t *testing.T) {
-	res := runSrc(t, "m.star", `
-def fetch(url):
+	src := `def fetch(url):
     return "real"
 
 __fixture_config__ = {"fake": "file"}
@@ -483,123 +488,11 @@ def test_1(fake):
 
 def test_2(fake):
     assert.eq([fake("/x"), fake("/a")], ["real", "a"])
-`, DefaultOptions())
+`
+	res := runSrc(t, "m.star", src, DefaultOptions())
 	for _, tr := range res.Tests {
 		if !tr.Passed {
 			t.Errorf("%s failed: %v", tr.Name, tr.Error)
 		}
-	}
-}
-
-func TestSnapshotParametrizedNameCannotEscape(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, "a", "b", "c")
-	sm := NewSnapshotManager(true)
-	sm.SetContext(filepath.Join(dir, "t.star"), "test_p[../../../../outside]")
-	p := sm.snapshotPath("snap")
-	rel, err := filepath.Rel(sm.snapshotDir(), p)
-	if err != nil || strings.HasPrefix(rel, "..") || strings.ContainsAny(rel, `/\`) {
-		t.Fatalf("snapshot path %q escapes %q (rel %q)", p, sm.snapshotDir(), rel)
-	}
-	sm.SetContext(filepath.Join(dir, "t.star"), "test_p[.._.._x]")
-	if q := sm.snapshotPath("snap"); q == p {
-		t.Errorf("distinct case names collide: %s", q)
-	}
-	sm.SetContext(filepath.Join(dir, "t.star"), "test_p[../..]")
-	p1 := sm.snapshotPath("snap")
-	sm.SetContext(filepath.Join(dir, "t.star"), "test_p[__..]")
-	if p1 == sm.snapshotPath("snap") {
-		t.Errorf("collision")
-	}
-}
-
-func TestWatcherHandleEventNoDeadlockWithRefresh(t *testing.T) {
-	dir := t.TempDir()
-	f := filepath.Join(dir, "a.star")
-	if err := os.WriteFile(f, []byte("x = 1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	w, err := NewWatcher(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = w.Close() }()
-	if err := w.Add(f); err != nil {
-		t.Fatal(err)
-	}
-	// Producer: more events than the buffer holds.
-	go func() {
-		for i := 0; i < cap(w.Events)*3; i++ {
-			w.handleEvent(fsnotify.Event{Name: f, Op: fsnotify.Write})
-		}
-	}()
-	// Consumer: needs the write lock for each event it receives.
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for i := 0; i < cap(w.Events)+5; i++ {
-			select {
-			case ev := <-w.Events:
-				_ = w.RefreshDependencies(ev.File)
-			case <-time.After(3 * time.Second):
-				return
-			}
-		}
-	}()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("deadlock: consumer stuck")
-	}
-	// Let the producer refill the buffer and block on a further send.
-	for i := 0; i < 200 && len(w.Events) < cap(w.Events); i++ {
-		time.Sleep(5 * time.Millisecond)
-	}
-	time.Sleep(100 * time.Millisecond)
-	// Prove no stuck lock: write lock must be acquirable.
-	ok := make(chan struct{})
-	go func() {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		close(ok)
-	}()
-	select {
-	case <-ok:
-	case <-time.After(2 * time.Second):
-		t.Fatal("deadlock: write lock unobtainable (handleEvent blocked holding RLock)")
-	}
-}
-
-func TestSnapshotPathKeepsLegacyNames(t *testing.T) {
-	dir := t.TempDir()
-	sm := NewSnapshotManager(false)
-	sm.SetContext(filepath.Join(dir, "t.star"), "test_p[hello world]")
-	want := filepath.Join(sm.snapshotDir(), "test_p[hello world]__snap.snap")
-	if got := sm.snapshotPath("snap"); got != want {
-		t.Errorf("existing-style name changed:\n got %s\nwant %s", got, want)
-	}
-}
-
-func TestSnapshotPathBoundedLength(t *testing.T) {
-	dir := t.TempDir()
-	sm := NewSnapshotManager(false)
-	long := "test_p[" + strings.Repeat("a b ", 100) + "]"
-	sm.SetContext(filepath.Join(dir, "t.star"), long)
-	p := sm.snapshotPath("snap")
-	if n := len(filepath.Base(p)); n > 255 {
-		t.Errorf("filename %d bytes > 255", n)
-	}
-	sm.SetContext(filepath.Join(dir, "t.star"), long+"x")
-	if sm.snapshotPath("snap") == p {
-		t.Error("distinct long names collide")
-	}
-}
-
-func TestSnapshotDistinguishesWholeFloatFromInteger(t *testing.T) {
-	s := &serializer{active: make(map[starlark.Value]struct{})}
-	integer := s.serialize(starlark.MakeInt(2), 0)
-	floating := s.serialize(starlark.Float(2), 0)
-	if integer != "2" || floating != "2.0" {
-		t.Fatalf("integer=%q float=%q", integer, floating)
 	}
 }

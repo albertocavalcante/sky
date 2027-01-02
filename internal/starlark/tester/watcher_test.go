@@ -1,10 +1,14 @@
 package tester
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
+	"github.com/google/go-cmp/cmp"
 )
 
 // AffectedTestFiles asks, for a path that may be relative, the function that
@@ -379,5 +383,272 @@ func TestWatcher_RefreshDependenciesOfSeveralFiles(t *testing.T) {
 	}
 	if got := watcher.AffectedTestFiles(old); len(got) != 0 {
 		t.Errorf("tests affected by old.star = %v, want none", got)
+	}
+}
+
+func TestWatcher_LoadCycles(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	a := write("a.star", `load("b.star", "y")
+x = 1
+`)
+	b := write("b.star", `load("a.star", "x")
+y = 1
+`)
+	self := write("self.star", `load("self.star", "z")
+z = 1
+`)
+
+	w, err := NewWatcher(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+
+	for _, f := range []string{a, self} {
+		if err := w.Add(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if diff := cmp.Diff([]string{a}, w.AffectedTestFiles(b)); diff != "" {
+		t.Errorf("AffectedTestFiles(b) mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestWatcher_CloseTwice(t *testing.T) {
+	w, err := NewWatcher(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	_ = w.Close()
+}
+
+func TestWatcher_AddManyBadFilesDoesNotBlock(t *testing.T) {
+	dir := t.TempDir()
+	w, err := NewWatcher(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+
+	done := make(chan struct{})
+	go func() {
+		for i := range 30 {
+			p := filepath.Join(dir, fmt.Sprintf("bad%d.star", i))
+			_ = os.WriteFile(p, []byte("def ("), 0o644)
+			_ = w.Add(p)
+		}
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Add blocked on full Errors channel")
+	}
+}
+
+func TestWatcher_RefreshDependencies_Helper(t *testing.T) {
+	dir := t.TempDir()
+	h := filepath.Join(dir, "h.star")
+	h2 := filepath.Join(dir, "h2.star")
+	tf := filepath.Join(dir, "test_x.star")
+
+	files := map[string]string{
+		h:  "x = 1\n",
+		h2: "y = 1\n",
+		tf: `load("h.star", "x")` + "\n",
+	}
+	for p, b := range files {
+		if err := os.WriteFile(p, []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w, err := NewWatcher(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+
+	if err := w.Add(tf); err != nil {
+		t.Fatal(err)
+	}
+	updatedHelper := `load("h2.star", "y")
+x = 1
+`
+	if err := os.WriteFile(h, []byte(updatedHelper), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.RefreshDependencies(h); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{tf}, w.AffectedTestFiles(h2)); diff != "" {
+		t.Errorf("AffectedTestFiles(h2) mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestWatcher_AtomicSave(t *testing.T) {
+	dir := t.TempDir()
+	tf := filepath.Join(dir, "test_x.star")
+	if err := os.WriteFile(tf, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w, err := NewWatcher(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+
+	if err := w.Add(tf); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range 2 {
+		tmp := filepath.Join(dir, ".tmp.swp")
+		if err := os.WriteFile(tmp, []byte("x = 2\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, tf); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-w.Events:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("save %d: no event after atomic rename", i)
+		}
+		// Drain any trailing duplicates.
+		time.Sleep(100 * time.Millisecond)
+		for len(w.Events) > 0 {
+			<-w.Events
+		}
+	}
+}
+
+func TestWatcher_DiscoverNewTestFile(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "a_test.star")
+	existingSrc := `def test_a():
+    pass
+`
+	if err := os.WriteFile(existing, []byte(existingSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w, err := newWatcher(dir, 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+
+	if err := w.Add(existing); err != nil {
+		t.Fatal(err)
+	}
+	w.SetDiscovery([]string{dir}, nil, true)
+
+	// Non-test file should not emit an event.
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-w.Events:
+		t.Fatalf("unexpected event for non-test file: %+v", ev)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// New test file in a newly created subdirectory should be discovered.
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	added := filepath.Join(sub, "b_test.star")
+	addedSrc := `def test_b():
+    pass
+`
+	if err := os.WriteFile(added, []byte(addedSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-w.Events:
+		if diff := cmp.Diff([]string{added}, ev.AffectedTests); diff != "" {
+			t.Fatalf("AffectedTests mismatch (-want +got):\n%s", diff)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for newly created test file event")
+	}
+}
+
+func TestWatcherHandleEventNoDeadlockWithRefresh(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "a.star")
+	if err := os.WriteFile(f, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w, err := NewWatcher(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+
+	if err := w.Add(f); err != nil {
+		t.Fatal(err)
+	}
+
+	// Producer: more events than the buffer holds.
+	go func() {
+		for range cap(w.Events) * 3 {
+			w.handleEvent(fsnotify.Event{Name: f, Op: fsnotify.Write})
+		}
+	}()
+
+	// Consumer: needs the write lock for each event it receives.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range cap(w.Events) + 5 {
+			select {
+			case ev := <-w.Events:
+				_ = w.RefreshDependencies(ev.File)
+			case <-time.After(3 * time.Second):
+				return
+			}
+		}
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("deadlock: consumer stuck")
+	}
+
+	// Let the producer refill the buffer and block on a further send.
+	for i := 0; i < 200 && len(w.Events) < cap(w.Events); i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+
+	// Prove no stuck lock: write lock must be acquirable.
+	ok := make(chan struct{})
+	go func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		close(ok)
+	}()
+
+	select {
+	case <-ok:
+	case <-time.After(2 * time.Second):
+		t.Fatal("deadlock: write lock unobtainable (handleEvent blocked holding RLock)")
 	}
 }
