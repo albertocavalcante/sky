@@ -34,7 +34,6 @@ if [[ $(sed -n '3,4p' "$repo/README.md") != $'> [!WARNING]\n'"$warning" ]]; then
   echo "Keep the pre-release warning directly below the README title." >&2
   exit 1
 fi
-require_example README.md 'skycheck image.star'
 grep -Fxq 'brew install albertocavalcante/tap/sky' "$repo/README.md"
 grep -Fxq 'brew install albertocavalcante/tap/sky' "$repo/docs/website/src/content/docs/getting-started/installation.mdx"
 grep -Fxq 'sky check image.star' "$repo/README.md"
@@ -42,12 +41,16 @@ grep -Fxq "sky repl -e '[x * x for x in range(5)]'" "$repo/README.md"
 preload="repl -preload image.star -e \"image_ref('team/api', 'v2')\""
 grep -Fxq "sky $preload" "$repo/README.md"
 require_example .github/scripts/test-release.sh ".\\sky.exe $preload"
-require_example README.md 'skycheck app.star'
-require_example README.md 'skycheck --dialect=./deploy.pyi app.star'
-require_example README.md "skyquery --output=location 'calls(image_tag, //...)'"
+require_example README.md 'sky check app.star'
+require_example README.md 'sky check --dialect=./deploy.pyi app.star'
+require_example README.md "sky query 'loadedby(\"//lib:image.bzl\")'"
+require_example README.md "sky query --output=location 'calls(image_tag, //...)'"
 grep -Fxq 'sky test -v -coverage -coverprofile cov.json .' "$repo/README.md"
 grep -Fxq 'sky cov cov.json' "$repo/README.md"
-grep -Fxq '$ skycheck app/defs.bzl' "$repo/README.md"
+grep -Fxq 'sky check app/defs.bzl' "$repo/README.md"
+require_example README.md 'sky lint --fix --diff image.star'
+require_example README.md 'sky fmt -d image.star'
+require_example README.md 'sky doc -format json image.star'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -w .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt --check .'
 require_example docs/website/src/content/docs/tools/skyfmt.mdx 'skyfmt -d lib.bzl'
@@ -186,12 +189,13 @@ expect_exit 0 skydap --version
 grep -Fq 'skydap' "$task_tmp/stdout"
 
 # Extract only Starlark fixtures. Keep the shell commands in this script.
-# Run the first examples with the self-contained release build. No companion
-# executable should be needed, even when Sky is missing from PATH.
+# Run the README with only the bundle on PATH. Use explicit paths for
+# comparisons with the standalone tools.
 mkdir readme
 (cd "$repo" && go build -p=1 -tags=sky_full -o "$task_tmp/work/readme/sky" ./cmd/sky)
 (
   cd readme
+  export PATH="$PWD:/usr/bin:/bin"
   extract_block() {
     awk -v first="$1" -v language="${2:-starlark}" '
       $0 == "```" { copy = 0 }
@@ -204,30 +208,30 @@ mkdir readme
     extract_block "# $name" >"$name"
     [[ -s $name ]]
   done
-  PATH=/usr/bin:/bin expect_exit 0 ./sky repl -e '[x * x for x in range(5)]'
+  expect_exit 0 sky repl -e '[x * x for x in range(5)]'
   grep -Fxq '[0, 1, 4, 9, 16]' "$task_tmp/stdout"
-  expect_exit 1 skycheck image.star
+  expect_exit 1 "$task_tmp/bin/skycheck" image.star
   finding=$(grep -F 'image.star:' "$task_tmp/stdout" "$task_tmp/stderr" -h)
   grep -Fxq -- "$finding" "$repo/README.md"
-  PATH=/usr/bin:/bin expect_exit 1 ./sky check image.star
+  expect_exit 1 sky check image.star
   grep -Fxq -- "$finding" "$task_tmp/stdout" "$task_tmp/stderr"
   sed 's/tga/tag/' image.star >fixed.star
   mv fixed.star image.star
-  expect_exit 0 skycheck image.star
-  PATH=/usr/bin:/bin expect_exit 0 ./sky check image.star
-  PATH=/usr/bin:/bin expect_exit 0 ./sky repl -preload image.star -e "image_ref('team/api', 'v2')"
+  expect_exit 0 "$task_tmp/bin/skycheck" image.star
+  expect_exit 0 sky check image.star
+  expect_exit 0 sky repl -preload image.star -e "image_ref('team/api', 'v2')"
   grep -Fxq '"team/api:v2"' "$task_tmp/stdout"
-  PATH=/usr/bin:/bin expect_exit 0 ./sky test -v -coverage -coverprofile cov.json .
+  expect_exit 0 sky test -v -coverage -coverprofile cov.json .
   grep -Fq '1 passed, 0 failed' "$task_tmp/stdout"
-  PATH=/usr/bin:/bin expect_exit 0 ./sky cov cov.json
+  expect_exit 0 sky cov cov.json
   grep -Fq '85.7% (6/7 lines)' "$task_tmp/stdout"
-  expect_exit 0 skytest -v -coverage -coverprofile cov.json .
+  expect_exit 0 "$task_tmp/bin/skytest" -v -coverage -coverprofile cov.json .
   pass=$(grep -F 'PASS  ' "$task_tmp/stdout")
   grep -Fxq -- "$pass" "$repo/README.md"
-  expect_exit 0 skycov cov.json
+  expect_exit 0 "$task_tmp/bin/skycov" cov.json
   total=$(grep -F 'Total:' "$task_tmp/stdout")
   grep -Fxq -- "$total" "$repo/README.md"
-  expect_exit 0 skycov -v cov.json
+  expect_exit 0 sky cov -v cov.json
   missing=$(sed -n 's/^  Missing: //p' "$task_tmp/stdout")
   grep -Fq -- "line $missing, the \`fail\`" "$repo/README.md"
   grep -Eq '^image\.star[[:space:]]+75\.0% \(3/4 lines\)$' "$task_tmp/stdout"
@@ -237,20 +241,20 @@ mkdir readme
   extract_block 'set -o pipefail' bash >"$task_tmp/readme-pipeline"
   diff -u "$task_tmp/readme-pipeline" - <<'BASH'
 set -o pipefail
-skytest -json -coverage -coverprofile cov.json . |
-  sky-ci -coverage-file cov.json -coverage-threshold 90
+sky test -json -coverage -coverprofile cov.json . |
+  sky ci -coverage-file cov.json -coverage-threshold 90
 BASH
 
-  # skytest must succeed even when sky-ci rejects the coverage percentage.
+  # Tests must succeed even when the coverage threshold fails.
   check_readme_gate() {
     local threshold=$1 expected=$2
     local -a statuses=(0 0)
     rm cov.json
-    skytest -json -coverage -coverprofile cov.json . |
-      sky-ci -coverage-file cov.json -coverage-threshold "$threshold" >"$task_tmp/readme-ci.out" 2>"$task_tmp/readme-ci.err" ||
+    sky test -json -coverage -coverprofile cov.json . |
+      sky ci -coverage-file cov.json -coverage-threshold "$threshold" >"$task_tmp/readme-ci.out" 2>"$task_tmp/readme-ci.err" ||
       statuses=("${PIPESTATUS[@]}")
     if [[ ${statuses[0]} -ne 0 || ${statuses[1]} -ne $expected ]]; then
-      printf 'README threshold %s: skytest exited %s, sky-ci exited %s (expected %s)\n' "$threshold" "${statuses[0]}" "${statuses[1]}" "$expected" >&2
+      printf 'README threshold %s: sky test exited %s, sky ci exited %s (expected %s)\n' "$threshold" "${statuses[0]}" "${statuses[1]}" "$expected" >&2
       cat "$task_tmp/readme-ci.out" "$task_tmp/readme-ci.err" >&2
       exit 1
     fi
@@ -263,19 +267,19 @@ BASH
   grep -Fq 'def test_empty_repo():' image_test.star
   check_readme_gate 90 0
   grep -Eq '^Passed:[[:space:]]+2$' "$task_tmp/readme-ci.out"
-  expect_exit 0 skycov cov.json
+  expect_exit 0 sky cov cov.json
   grep -Fq '100.0% (9/9 lines)' "$task_tmp/stdout"
   grep -Fq '100.0% (9/9 lines)' "$repo/README.md"
 
   # The host supplies deploy. Check the same script with and without its API.
   extract_block '# app.star' >app.star
   extract_block '# deploy.pyi' python >deploy.pyi
-  expect_exit 1 skycheck app.star
+  expect_exit 1 sky check app.star
   finding=$(grep -F 'app.star:' "$task_tmp/stdout" "$task_tmp/stderr" -h)
   grep -Fxq -- "$finding" "$repo/README.md"
-  expect_exit 0 skycheck --dialect=./deploy.pyi app.star
+  expect_exit 0 sky check --dialect=./deploy.pyi app.star
   sed 's/deploy(/deply(/' app.star >typo.star
-  expect_exit 1 skycheck --dialect=./deploy.pyi typo.star
+  expect_exit 1 sky check --dialect=./deploy.pyi typo.star
   grep -Fq 'did you mean deploy?' "$task_tmp/stdout" "$task_tmp/stderr"
 
   # Find the working caller, then rename only the definition.
@@ -292,16 +296,16 @@ BASH
   fi
   (
     cd rename
-    expect_exit 0 skycheck .
+    expect_exit 0 sky check .
     grep -Fxq 'Checked 5 file(s), no issues found' "$task_tmp/stdout"
-    expect_exit 0 skyquery 'loadedby("//lib:image.bzl")'
+    expect_exit 0 sky query 'loadedby("//lib:image.bzl")'
     grep -Fxq 'app/defs.bzl' "$task_tmp/stdout"
-    expect_exit 0 skyquery --output=location 'calls(image_tag, //...)'
+    expect_exit 0 sky query --output=location 'calls(image_tag, //...)'
     grep -Fxq 'app/defs.bzl:2: image_tag' "$task_tmp/stdout"
     grep -Fxq 'app/defs.bzl:2: image_tag' "$repo/README.md"
     sed 's/image_tag/image_ref/g' lib/image.bzl >lib/renamed.bzl
     mv lib/renamed.bzl lib/image.bzl
-    expect_exit 1 skycheck app/defs.bzl
+    expect_exit 1 sky check app/defs.bzl
     [[ $(grep -Fc 'app/defs.bzl:' "$task_tmp/stdout") -eq 1 ]]
     finding=$(grep -F '[load-missing-symbol]' "$task_tmp/stdout")
     grep -Fxq -- "$finding" "$repo/README.md"
@@ -310,7 +314,7 @@ BASH
     done
     sed 's/image_tag/image_ref/g' app/defs.bzl >app/fixed.bzl
     mv app/fixed.bzl app/defs.bzl
-    expect_exit 0 skycheck .
+    expect_exit 0 sky check .
     grep -Fxq 'Checked 5 file(s), no issues found' "$task_tmp/stdout"
   )
 )
