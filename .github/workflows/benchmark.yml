@@ -4,13 +4,12 @@ on:
   push:
     branches: [main, trunk]
     paths: &benchmark_paths
-      - "internal/**"
+      - "internal/starlark/**"
+      - "internal/types/**"
       - "go.mod"
       - "go.sum"
       - "tools/benchmark/**"
-      - ".github/actions/ci-scratch/**"
-      - ".github/actions/setup-cst-private-auth/**"
-      - ".github/actions/setup-go-verified/**"
+      - ".github/actions/**"
       - ".github/workflows/benchmark.yml"
   pull_request:
     branches: [main, trunk]
@@ -26,8 +25,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 defaults:
   run:

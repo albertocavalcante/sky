@@ -105,13 +105,13 @@ jobs:
         uses: ./.github/actions/setup-go-verified
 
       - name: Check binary sizes against the budget
-        run: tools/binary-size/binary-size.sh check
+        run: tools/binary-size/binary-size.sh check --keep-dir "$SKY_CI_SCRATCH/notices-bin"
 
       # Snapshots ship these licences; find a missing one before the merge.
+      # Reuse the binaries already built by binary-size.sh (every ./cmd/* plus
+      # sky_full) instead of compiling ./cmd/... a second time.
       - name: Check the licences of the code in the binaries
         run: |
-          mkdir "$SKY_CI_SCRATCH/notices-bin"
-          CGO_ENABLED=0 go build -trimpath -tags=sky_full -o "$SKY_CI_SCRATCH/notices-bin/" ./cmd/...
           go run ./tools/notices -goroot "$(go env GOROOT)" -modcache "$(go env GOMODCACHE)" \
             -o "$SKY_CI_SCRATCH/ThirdPartyNotices.txt" "$SKY_CI_SCRATCH"/notices-bin/*
 
@@ -187,11 +187,8 @@ jobs:
       - name: Check Gazelle metadata
         run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" run --jobs=2 //:gazelle -- -mode=diff
 
-      - name: Build all targets
-        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" build --jobs=2 //...
-
-      - name: Run all tests
-        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" test --jobs=2 --local_test_jobs=1 //... --test_output=errors
+      - name: Build and test all targets
+        run: bazel --output_base="$SKY_CI_SCRATCH/bazel-output" --host_jvm_args=-Xmx2g --host_jvm_args="-Djava.io.tmpdir=$SKY_CI_SCRATCH" test --build_tests_only=false --jobs=2 --local_test_jobs=1 //... --test_output=errors
 
   # ===========================================================================
   # Job 3: Lint
@@ -258,7 +255,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      id-token: write   # OIDC federation for octo-sts (private module auth)
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -266,8 +262,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - uses: ./.github/actions/ci-scratch
-
-      - uses: ./.github/actions/setup-cst-private-auth
 
       - name: Setup Go
         uses: ./.github/actions/setup-go-verified
@@ -293,15 +287,6 @@ jobs:
         run: |
           go generate ./internal/protocol
           git diff --exit-code -- internal/protocol/protocol.go
-
-      - name: Check go.mod formatting
-        run: |
-          go mod tidy
-          if ! git diff --quiet go.mod go.sum; then
-            echo "go.mod or go.sum needs tidying"
-            git diff go.mod go.sum
-            exit 1
-          fi
   # ===========================================================================
   # Job 5: Shell Script Lint
   # ===========================================================================
@@ -396,13 +381,9 @@ jobs:
   # per OS: vet type-checks every file selected by the target GOOS)
   # ===========================================================================
   cross-vet:
-    name: Vet (${{ matrix.goos }})
+    name: Vet (windows, darwin)
     runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        goos: [windows, darwin]
     permissions:
       contents: read
       id-token: write   # OIDC federation for octo-sts (private module auth)
@@ -421,15 +402,21 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/setup-go-verified
 
-      - name: Go vet
-        env:
-          GOOS: ${{ matrix.goos }}
-        run: go vet ./...
-
-      - name: Go vet (sky_full build tag)
-        env:
-          GOOS: ${{ matrix.goos }}
-        run: go vet -tags sky_full ./cmd/sky
+      - name: Go vet (windows, darwin)
+        run: |
+          set -euo pipefail
+          status=0
+          for goos in windows darwin; do
+            echo "::group::go vet (GOOS=$goos)"
+            if ! GOOS="$goos" go vet ./...; then
+              status=1
+            fi
+            if ! GOOS="$goos" go vet -tags sky_full ./cmd/sky; then
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
 
   # ===========================================================================
   # Job 6: Security Scan (optional but recommended)

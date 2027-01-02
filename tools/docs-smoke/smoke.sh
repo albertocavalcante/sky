@@ -123,7 +123,7 @@ require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov -v covera
 require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov -demo'
 
 # Keep the launcher and standalone programs on PATH for integration examples.
-(cd "$repo" && GOBIN="$task_tmp/bin" go install -p=1 ./cmd/sky ./cmd/skyfmt ./cmd/skylint ./cmd/skycheck ./cmd/skydoc ./cmd/skyquery ./cmd/skytest ./cmd/skycov ./cmd/sky-ci ./cmd/skyrepl ./cmd/skyls ./cmd/skydap)
+(cd "$repo" && GOBIN="$task_tmp/bin" go install ./cmd/sky ./cmd/skyfmt ./cmd/skylint ./cmd/skycheck ./cmd/skydoc ./cmd/skyquery ./cmd/skytest ./cmd/skycov ./cmd/sky-ci ./cmd/skyrepl ./cmd/skyls ./cmd/skydap)
 export PATH="$task_tmp/bin:$PATH"
 cd "$task_tmp/work"
 # Prevent host-specific CI detection and user configuration from changing the
@@ -192,7 +192,7 @@ grep -Fq 'skydap' "$task_tmp/stdout"
 # Run the README with only the bundle on PATH. Use explicit paths for
 # comparisons with the standalone tools.
 mkdir readme
-(cd "$repo" && go build -p=1 -tags=sky_full -o "$task_tmp/work/readme/sky" ./cmd/sky)
+(cd "$repo" && go build -tags=sky_full -o "$task_tmp/work/readme/sky" ./cmd/sky)
 (
   cd readme
   export PATH="$PWD:/usr/bin:/bin"
