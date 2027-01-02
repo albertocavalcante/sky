@@ -274,8 +274,12 @@ func TestInjectedClassificationAcrossRequests(t *testing.T) {
 	root := t.TempDir()
 	main := filepath.Join(root, "main.star")
 	target := filepath.Join(root, "defs.star")
+	// References are searched in several files at the same time.
+	var mu sync.Mutex
 	seen := map[string]bool{}
 	cls := classifier.ClassifierFunc(func(path string) (classifier.Classification, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		seen[path] = true
 		return classifier.Classification{Dialect: "recipe", FileKind: filekind.KindBUILD}, nil
 	})
