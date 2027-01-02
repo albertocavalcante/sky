@@ -46,8 +46,7 @@ func Run(args []string) int {
 // RunWithIO allows custom IO for embedding/testing.
 func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var (
-		enableFlag         string
-		disableFlag        string
+		selections         []ruleFlagSelection
 		formatFlag         string
 		sarifRoot          string
 		configFlag         string
@@ -70,8 +69,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	fs := flag.NewFlagSet("skylint", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&enableFlag, "enable", "", "enable comma-separated rules or categories ('all' skips cartesian-expansion)")
-	fs.StringVar(&disableFlag, "disable", "", "disable rules (comma-separated, supports patterns like 'native-*')")
+	fs.Func("enable", "enable comma-separated rules or categories ('all' skips cartesian-expansion)", func(value string) error {
+		selections = append(selections, ruleFlagSelection{enable: true, value: value})
+		return nil
+	})
+	fs.Func("disable", "disable rules (comma-separated, supports patterns like 'native-*')", func(value string) error {
+		selections = append(selections, ruleFlagSelection{enable: false, value: value})
+		return nil
+	})
 	fs.StringVar(&formatFlag, "format", "text", "output format: text, rich, compact, json, github, sarif")
 	var richOptions diagnostic.Options
 	richOptions.Bind(fs)
@@ -271,7 +276,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	// Apply command-line selections in the order supplied, after config.
-	for _, selection := range ruleFlagSelections(fs, args) {
+	for _, selection := range selections {
 		var err error
 		if selection.enable {
 			err = registry.Enable(parseCommaSeparated(selection.value)...)
@@ -387,7 +392,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	// Fatal processing failures are reported on stderr without an incomplete
 	// SARIF document that could resolve existing code-scanning alerts.
-	fail := func(_ *linter.Result, prefix string, err error) int {
+	fail := func(prefix string, err error) int {
 		cli.Writef(stderr, "skylint: %s%v\n", prefix, err)
 		return exitError
 	}
@@ -417,7 +422,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	discoveryErr := err
 	if err != nil {
 		if result == nil || ctx.Err() != nil {
-			return fail(result, "", err)
+			return fail("", err)
 		}
 		result.Errors = append(result.Errors, linter.FileError{Err: err})
 		if formatFlag != "sarif" && (formatFlag != "rich" || diffFlag) {
@@ -426,13 +431,13 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	}
 
 	if testFlag {
-		return test.report(stdout, stderr, config, result)
+		return test.report(stdout, stderr, result)
 	}
 
 	if known != nil {
 		rules, err := ranRules(registry, config, pluginsFlag)
 		if err != nil {
-			return fail(result, "", err)
+			return fail("", err)
 		}
 		if writeBaselineFlag != "" {
 			// What a failed run did not find must not be taken as fixed, nor
@@ -447,12 +452,12 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				return exitError
 			}
 			if err := known.write(writeBaselineFlag, stderr, result, rules); err != nil {
-				return fail(result, "failed to write the baseline: ", err)
+				return fail("failed to write the baseline: ", err)
 			}
 			return exitOK
 		}
 		if err := known.apply(stderr, result, rules); err != nil {
-			return fail(result, "", err)
+			return fail("", err)
 		}
 	}
 
@@ -486,7 +491,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			fixResults, fixErr := driver.FixFilesUntilStable(ctx, result.Findings, 10)
 			if fixErr != nil {
 				if ctx.Err() != nil {
-					return fail(result, "failed to compute fixes: ", fixErr)
+					return fail("failed to compute fixes: ", fixErr)
 				}
 				cli.Writef(stderr, "skylint: failed to compute some fixes: %v\n", fixErr)
 			}
@@ -507,7 +512,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 			retainCheckFailures(result, checkErrors)
 			if err := ctx.Err(); err != nil {
-				return fail(result, "", err)
+				return fail("", err)
 			}
 			if diffFlag {
 				// Show diff without applying
@@ -524,7 +529,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			} else {
 				// Apply fixes
 				if err := linter.WriteFixResults(fixResults); err != nil {
-					return fail(result, "failed to write fixes: ", err)
+					return fail("failed to write fixes: ", err)
 				}
 				cli.Writef(stderr, "Fixed %d issue(s) in %d file(s)", totalApplied, filesChanged)
 				if totalSkipped > 0 {
@@ -536,7 +541,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				if filesChanged > 0 {
 					relinted, err := driver.Run(ctx, paths)
 					if err != nil && (relinted == nil || ctx.Err() != nil) {
-						return fail(relinted, "", err)
+						return fail("", err)
 					}
 					if formatFlag == "sarif" && relinted.Files == 0 {
 						if err != nil {
@@ -822,45 +827,12 @@ func explainRule(stdout, stderr io.Writer, registry *linter.Registry, ruleName s
 	return exitOK
 }
 
-// parseCommaSeparated parses a comma-separated string into a slice.
 type ruleFlagSelection struct {
 	enable bool
 	value  string
 }
 
-// ruleFlagSelections walks the same prefix accepted by flag.Parse. Inspecting
-// registered flag types avoids treating another flag's value as a selection.
-func ruleFlagSelections(fs *flag.FlagSet, args []string) []ruleFlagSelection {
-	var result []ruleFlagSelection
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" || arg == "-" || !strings.HasPrefix(arg, "-") {
-			break
-		}
-		nameValue := strings.TrimPrefix(arg, "-")
-		nameValue = strings.TrimPrefix(nameValue, "-")
-		name, value, hasValue := strings.Cut(nameValue, "=")
-		f := fs.Lookup(name)
-		if f == nil {
-			break
-		} // flag.Parse already rejects this case
-		if !hasValue {
-			b, isBool := f.Value.(interface{ IsBoolFlag() bool })
-			if !isBool || !b.IsBoolFlag() {
-				i++
-				if i >= len(args) {
-					break
-				}
-				value = args[i]
-			}
-		}
-		if name == "enable" || name == "disable" {
-			result = append(result, ruleFlagSelection{enable: name == "enable", value: value})
-		}
-	}
-	return result
-}
-
+// parseCommaSeparated parses a comma-separated string into a slice.
 func parseCommaSeparated(s string) []string {
 	if s == "" {
 		return nil

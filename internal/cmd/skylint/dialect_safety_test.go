@@ -3,7 +3,6 @@ package skylint
 import (
 	"bytes"
 	"context"
-	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -230,19 +229,24 @@ func TestPortableUnusedVariableStillReports(t *testing.T) {
 	}
 }
 
-func TestRuleFlagSelectionsSkipOtherFlagValues(t *testing.T) {
-	fs := flag.NewFlagSet("test", flag.ContinueOnError)
-	fs.String("config", "", "")
-	fs.String("enable", "", "")
-	fs.String("disable", "", "")
-	fs.Bool("fix", false, "")
-	args := []string{"--config", "--enable=not-a-flag", "--disable=all", "--fix", "--enable", "print", "file.star", "--disable=print"}
-	if err := fs.Parse(args); err != nil {
+func TestEnableDisableFlagsPreserveOrderAndSkipOtherValues(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "--disable=unused-variable")
+	if err := os.WriteFile(cfgPath, []byte(`{}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := ruleFlagSelections(fs, args)
-	if len(got) != 2 || got[0].enable || got[0].value != "all" || !got[1].enable || got[1].value != "print" {
-		t.Fatalf("selections = %+v", got)
+	srcPath := filepath.Join(dir, "a.star")
+	if err := os.WriteFile(srcPath, []byte("def f():\n    unused = 1\n    return 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, stderr bytes.Buffer
+	args := []string{"--disable=all", "--enable", "unused-variable", "--config", cfgPath, srcPath}
+	if code := RunWithIO(context.Background(), args, nil, &out, &stderr); code != exitWarning {
+		t.Fatalf("exit = %d, want %d\nstdout:\n%s\nstderr:\n%s", code, exitWarning, out.String(), stderr.String())
+	}
+	if !strings.Contains(out.String(), "unused-variable") {
+		t.Fatalf("expected unused-variable finding, got stdout:\n%s", out.String())
 	}
 }
 

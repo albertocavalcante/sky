@@ -242,9 +242,9 @@ Flags:
         dialect of files whose name does not settle it, such as .bzl: bazel, buck2, starlark, the path of a dialect file, or a name that the [dialect] config defines. A dialect file applies to each file you name, and in a directory to those that its patterns match (default: the [dialect] config, then the nearest .buckconfig or MODULE.bazel, then the file name)
   -diff
         show diff of fixes without applying (use with --fix)
-  -disable string
+  -disable value
         disable rules (comma-separated, supports patterns like 'native-*')
-  -enable string
+  -enable value
         enable comma-separated rules or categories ('all' skips cartesian-expansion)
   -exclude string
         comma-separated directory names to skip during recursive discovery
