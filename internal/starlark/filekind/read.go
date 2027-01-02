@@ -28,37 +28,61 @@ func ReadRegularFile(path string) ([]byte, error) {
 }
 
 func readRegularFile(path string, limit int64) ([]byte, error) {
-	f, err := OpenRegularFile(path)
+	f, size, err := openRegular(path, os.Stat, os.OpenFile)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	return io.ReadAll(io.LimitReader(f, limit))
+	return readAll(io.LimitReader(f, limit), min(size, limit))
+}
+
+// maxReadHint is the largest buffer that is allocated before anything is read.
+const maxReadHint = 16 << 20
+
+// readAll is io.ReadAll with a hint of the size. The hint can be wrong: a file can
+// change, one in /proc has the size 0, and a sparse one can claim any size.
+func readAll(r io.Reader, size int64) ([]byte, error) {
+	if size > maxReadHint {
+		return io.ReadAll(r)
+	}
+	data := make([]byte, size+1) // one more byte to see the end
+	n, err := io.ReadFull(r, data)
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return data[:n], nil
+	}
+	if err != nil {
+		return data[:n], err
+	}
+	rest, err := io.ReadAll(r)
+	return append(data, rest...), err
 }
 
 // OpenRegularFile opens a file for reading as ReadRegularFile does.
 func OpenRegularFile(path string) (*os.File, error) {
-	return openRegular(path, os.Stat, os.OpenFile)
+	f, _, err := openRegular(path, os.Stat, os.OpenFile)
+	return f, err
 }
 
 // OpenRegularFileIn is OpenRegularFile for a path that must stay inside root.
 func OpenRegularFileIn(root *os.Root, path string) (*os.File, error) {
-	return openRegular(path, root.Stat, root.OpenFile)
+	f, _, err := openRegular(path, root.Stat, root.OpenFile)
+	return f, err
 }
 
 var errNotRegular = errors.New("not a regular file")
 
-func openRegular(path string, stat func(string) (os.FileInfo, error), open func(string, int, os.FileMode) (*os.File, error)) (*os.File, error) {
+// openRegular also returns the size of the file.
+func openRegular(path string, stat func(string) (os.FileInfo, error), open func(string, int, os.FileMode) (*os.File, error)) (*os.File, int64, error) {
 	info, err := stat(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errNotRegular
+		return nil, 0, errNotRegular
 	}
 	f, err := open(path, os.O_RDONLY|sourceReadFlags(), 0)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	info, err = f.Stat()
 	if err == nil && !info.Mode().IsRegular() {
@@ -66,7 +90,7 @@ func openRegular(path string, stat func(string) (os.FileInfo, error), open func(
 	}
 	if err != nil {
 		_ = f.Close()
-		return nil, err
+		return nil, 0, err
 	}
-	return f, nil
+	return f, info.Size(), nil
 }
