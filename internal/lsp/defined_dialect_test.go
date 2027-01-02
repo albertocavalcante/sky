@@ -449,6 +449,50 @@ func TestBuiltinHoverWithoutProjectEvidence(t *testing.T) {
 	}
 }
 
+// A label is relative to the nearest root file and not to the opened folder, also if
+// projects are nested.
+func TestDefinedDialectRootFiles(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	const load = "load(\"//lib.conf\", \"a\")\n"
+	createTestFile(t, base, "sky.toml", "[dialect]\ndefinitions = [\"app.pyi\"]\n")
+	createTestFile(t, base, "app.pyi", `dialect(name = "app", files = ["*.conf"], root_files = ["ROOT.conf"])`)
+	for _, dir := range []string{"", "outer", "outer/inner"} {
+		createTestFile(t, base, filepath.Join(filepath.FromSlash(dir), "lib.conf"), "a = 1\n")
+	}
+	createTestFile(t, base, filepath.Join("outer", "ROOT.conf"), "")
+	createTestFile(t, base, filepath.Join("outer", "inner", "ROOT.conf"), "")
+
+	s, _ := projectServer(t)
+	s.mu.Lock()
+	s.rootURI = pathToURI(base)
+	s.workspace = nil
+	s.mu.Unlock()
+	for from, want := range map[string]string{
+		"main.conf":                 "lib.conf", // no root file: the opened folder
+		"outer/main.conf":           "outer/lib.conf",
+		"outer/sub/dir/main.conf":   "outer/lib.conf",
+		"outer/inner/main.conf":     "outer/inner/lib.conf",
+		"outer/inner/sub/main.conf": "outer/inner/lib.conf",
+	} {
+		createTestFile(t, base, filepath.FromSlash(from), load)
+		uri := pathToURI(filepath.Join(base, filepath.FromSlash(from)))
+		openDoc(s, uri, load)
+		params, err := json.Marshal(protocol.DocumentLinkParams{TextDocument: protocol.TextDocumentIdentifier{Uri: uri}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := s.handleDocumentLink(t.Context(), params, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		links, _ := raw.([]protocol.DocumentLink)
+		if target := pathToURI(filepath.Join(base, filepath.FromSlash(want))); len(links) != 1 || links[0].Target != target {
+			t.Errorf("%s: %+v, want %s", from, links, target)
+		}
+	}
+}
+
 func TestDefinedDialectLoadSuffix(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()

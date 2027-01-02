@@ -49,6 +49,8 @@ type File struct {
 	Implementation string
 	// LoadSuffix is appended by the host to load() module paths that do not already end with it.
 	LoadSuffix string
+	// RootFiles are the names of files that mark a directory as the one that "//" means.
+	RootFiles []string
 	// FormatStyle is the name of the formatter to match, or "" for the style of Sky.
 	FormatStyle string
 	Doc         string
@@ -150,6 +152,23 @@ func checkLoadSuffix(suffix string) string {
 		return "it is a file suffix, so it cannot contain a directory"
 	}
 	if strings.ContainsFunc(suffix, func(r rune) bool { return r < ' ' }) {
+		return "it contains a control character"
+	}
+	return ""
+}
+
+// checkRootFile returns what is wrong with a name in root_files, or "".
+func checkRootFile(name string) string {
+	switch {
+	case name == "" || name == "." || name == "..":
+		return "it must be the name of a file"
+	case len(name) > maxPattern:
+		return "no file has such a long name"
+	case strings.ContainsAny(name, `/\`):
+		return "it is the name of a file, so it cannot contain a directory"
+	case strings.ContainsAny(name, "*?["):
+		return "it is the exact name of a file and not a pattern"
+	case strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }):
 		return "it contains a control character"
 	}
 	return ""
