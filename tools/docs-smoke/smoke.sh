@@ -95,7 +95,7 @@ require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov -format=h
 require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov -min=80 coverage.json'
 require_example docs/website/src/content/docs/getting-started/quick-start.mdx 'skyfmt -check hello.star'
 require_example docs/website/src/content/docs/getting-started/quick-start.mdx 'skylint hello.star'
-require_example docs/website/src/content/docs/getting-started/quick-start.mdx 'skytest --prelude=hello.star hello_test.star'
+grep -Fxq 'skytest' "$repo/docs/website/src/content/docs/getting-started/quick-start.mdx"
 
 require_example docs/website/src/content/docs/tools/skycov.mdx 'skycov coverage.json'
 require_example docs/website/src/content/docs/tools/sky-ci.mdx 'skytest -json -coverage -coverprofile coverage.json -r tests/ |'
@@ -744,36 +744,47 @@ for name in hello.star hello_test.star; do
   test -s "$name"
   greeting_file coverage/getting-started "$name" | diff -u "$name" -
 done
-for command in 'repl hello.star' 'fmt -check hello.star' 'lint hello.star' 'test --prelude=hello.star hello_test.star'; do
+for command in 'repl hello.star' 'fmt -check hello.star' 'lint hello.star' 'test'; do
   grep -Fxq "sky $command" "$guides/getting-started/quick-start.mdx"
 done
 expect_exit 0 sky repl hello.star
 grep -Fxq 'Hello, Sky!' "$task_tmp/stdout"
 expect_exit 0 sky fmt -check hello.star
 expect_exit 0 sky lint hello.star
-expect_exit 0 sky test --prelude=hello.star hello_test.star
+expect_exit 0 sky test
+grep -Fq '2 passed, 0 failed' "$task_tmp/stdout"
+# A change to the fallback breaks only the empty-name test; restoring it repairs it.
+sed 's/Hello, World!/Hello, friend!/' hello.star >hello-broken.star
+mv hello.star hello-original.star
+mv hello-broken.star hello.star
+expect_exit 1 sky test
+grep -Fq 'PASS  test_greet' "$task_tmp/stdout"
+grep -Fxq 'FAIL  test_greet_empty' "$task_tmp/stdout"
+grep -Fq '1 passed, 1 failed, 2 total' "$task_tmp/stdout"
+mv hello-original.star hello.star
+expect_exit 0 sky test
 grep -Fq '2 passed, 0 failed' "$task_tmp/stdout"
 expect_exit 0 skyfmt -check hello.star
 expect_exit 0 skylint hello.star
-expect_exit 0 skytest --prelude=hello.star hello_test.star
+expect_exit 0 skytest
 grep -Fq 'PASS  test_greet' "$task_tmp/stdout"
 grep -Fq 'PASS  test_greet_empty' "$task_tmp/stdout"
 
 # Reuse both Quick Start files to run one test, then both, with the bundle.
 lesson=docs/website/src/content/docs/coverage/getting-started.mdx
-grep -Fxq 'sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet' "$repo/$lesson"
-grep -Fxq 'sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star' "$repo/$lesson"
+grep -Fxq 'sky test -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet' "$repo/$lesson"
+grep -Fxq 'sky test -coverage -coverage-source -coverprofile after.json hello_test.star' "$repo/$lesson"
 mv "$task_tmp/sky-full" ./sky
-PATH=/usr/bin:/bin expect_exit 0 ./sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet
+PATH=/usr/bin:/bin expect_exit 0 ./sky test -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet
 grep -Fq '1 passed, 0 failed' "$task_tmp/stdout"
 PATH=/usr/bin:/bin expect_exit 0 ./sky cov -v before.json
 grep -Fxq '  Missing: 6' "$task_tmp/stdout"
-grep -Fxq '  Missing: 5' "$task_tmp/stdout"
-grep -Fq '77.8% (7/9 lines)' "$task_tmp/stdout"
-PATH=/usr/bin:/bin expect_exit 0 ./sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star
+grep -Fxq '  Missing: 9' "$task_tmp/stdout"
+grep -Fq '80.0% (8/10 lines)' "$task_tmp/stdout"
+PATH=/usr/bin:/bin expect_exit 0 ./sky test -coverage -coverage-source -coverprofile after.json hello_test.star
 grep -Fq '2 passed, 0 failed' "$task_tmp/stdout"
 PATH=/usr/bin:/bin expect_exit 0 ./sky cov -v after.json
-grep -Fq '100.0% (9/9 lines)' "$task_tmp/stdout"
+grep -Fq '100.0% (10/10 lines)' "$task_tmp/stdout"
 cd ..
 
 # Failure exit is part of the CLI contract, not a successful empty report.
