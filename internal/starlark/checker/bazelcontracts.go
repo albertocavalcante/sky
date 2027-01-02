@@ -528,7 +528,8 @@ func checkAttrInvalidCfg(f *syntax.File) []Diagnostic {
 			return true
 		}
 		switch dot.Name.Name {
-		case "label", "label_list", "label_keyed_string_dict", "string_keyed_label_dict":
+		case "label", "label_list", "label_keyed_string_dict", "string_keyed_label_dict",
+			"label_list_dict": // since Bazel 9
 		default:
 			return true
 		}

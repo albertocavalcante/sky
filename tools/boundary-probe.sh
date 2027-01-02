@@ -80,6 +80,8 @@ add cfg_data 7 'cfg must be' "X = attr.label(cfg = \"data\")
 $noop"
 add cfg_empty 7 'cfg must be' "X = attr.label(cfg = \"\")
 $noop"
+add cfg_of_label_list_dict 9 'cfg must be' "X = attr.label_list_dict(cfg = \"data\") if hasattr(attr, \"label_list_dict\") else None
+$noop"
 add cfg_host never '' "X = attr.label(cfg = \"host\")
 $noop"
 add unset_on_one_path 7 "local variable 'late' is referenced before assignment" 'def run(flag = False):

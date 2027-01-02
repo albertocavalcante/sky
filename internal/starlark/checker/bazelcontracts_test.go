@@ -157,6 +157,8 @@ func TestBazelContracts_AttrInvalidCfg(t *testing.T) {
 		{"list", `A = attr.label_list(cfg = "data")`, fmt.Sprintf(message, "label_list", "data")},
 		{"label keys", `A = attr.label_keyed_string_dict(cfg = "data")`, fmt.Sprintf(message, "label_keyed_string_dict", "data")},
 		{"label values", `A = attr.string_keyed_label_dict(cfg = "data")`, fmt.Sprintf(message, "string_keyed_label_dict", "data")},
+		{"lists of labels", `A = attr.label_list_dict(cfg = "data")`, fmt.Sprintf(message, "label_list_dict", "data")},
+		{"parentheses", `A = (attr.label)(cfg = ("data"))`, fmt.Sprintf(message, "label", "data")},
 		{"executable", `A = attr.label(executable = True, cfg = "data")`, fmt.Sprintf(message, "label", "data")},
 		{"with other arguments", "def f(**kwargs):\n    return attr.label(cfg = \"data\", **kwargs)", fmt.Sprintf(message, "label", "data")},
 
@@ -167,6 +169,8 @@ func TestBazelContracts_AttrInvalidCfg(t *testing.T) {
 		{"transition", `A = attr.label(cfg = config.exec("group"))`, ""},
 		{"unknown value", "def f(cfg):\n    return attr.label(cfg = cfg)", ""},
 		{"own attr", "attr = struct(label = dict)\nA = attr.label(cfg = \"data\")", ""},
+		{"parameter attr", "def f(attr):\n    return attr.label(cfg = \"data\")", ""},
+		{"function without cfg", `A = attr.string(cfg = "data")`, ""},
 		{"loaded attr", "load(\":a.bzl\", \"attr\")\nA = attr.label(cfg = \"data\")", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

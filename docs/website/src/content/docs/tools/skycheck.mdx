@@ -197,8 +197,8 @@ names unchecked because the original dictionary may be incomplete.
 ### Attribute configuration
 
 In Bazel `.bzl` files, skycheck reports a `cfg` string that Bazel rejects in
-`attr.label`, `attr.label_list`, `attr.label_keyed_string_dict` and
-`attr.string_keyed_label_dict`:
+`attr.label`, `attr.label_list`, `attr.label_list_dict`,
+`attr.label_keyed_string_dict` and `attr.string_keyed_label_dict`:
 
 ```starlark
 SRC = attr.label(cfg = "data")
