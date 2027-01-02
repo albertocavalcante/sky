@@ -177,12 +177,16 @@ const stdinName = "<stdin>"
 type rule struct {
 	kind  filekind.Kind
 	while bool // the dialect allows while: see formatter.AllowWhile
+	tight bool // the formatter of the host does this: see formatter.TightClosing
 }
 
 // engine returns e with the extensions that the rule allows.
 func (r rule) engine(e formatter.Engine) formatter.Engine {
 	if r.while {
-		return formatter.AllowWhile(e)
+		e = formatter.AllowWhile(e)
+	}
+	if r.tight {
+		e = formatter.TightClosing(e)
 	}
 	return e
 }
@@ -211,9 +215,11 @@ func fileRules(kind filekind.Kind, dialect string, paths []string, stderr io.Wri
 	if note != "" {
 		cli.Writef(stderr, "skyfmt: note: formatting without what a dialect file says: %s\n", note)
 	}
-	flagWhile := dialects.AllowsWhile(dialects.FlagDialect())
+	ofDialect := func(kind filekind.Kind, dialect string) rule {
+		return rule{kind, dialects.AllowsWhile(dialect), dialects.TightClosing(dialect)}
+	}
 	if kind != "" {
-		fixed := rule{choice.TypeKind(dialect, kind), flagWhile}
+		fixed := ofDialect(choice.TypeKind(dialect, kind), dialects.FlagDialect())
 		return func(string) rule { return fixed }, dialects.IsSource, nil
 	}
 	if note := dialects.NameFiles(paths); note != "" {
@@ -221,13 +227,13 @@ func fileRules(kind filekind.Kind, dialect string, paths []string, stderr io.Wri
 	}
 	return func(path string) rule {
 		if path == stdinName && (dialect == "" || choice.NeedsTable(dialect)) {
-			return rule{filekind.KindStarlark, flagWhile}
+			return ofDialect(filekind.KindStarlark, dialects.FlagDialect())
 		}
 		class, err := dialects.Classify(path)
 		if err != nil {
 			return rule{kind: filekind.KindUnknown}
 		}
-		return rule{choice.FormatKind(class), dialects.AllowsWhile(class.Dialect)}
+		return ofDialect(choice.FormatKind(class), class.Dialect)
 	}, dialects.IsSource, nil
 }
 

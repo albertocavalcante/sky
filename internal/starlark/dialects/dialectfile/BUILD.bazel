@@ -9,6 +9,7 @@ go_library(
         "load.go",
         "parse.go",
         "set.go",
+        "style.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/dialectfile",
     visibility = ["//:__subpackages__"],

@@ -89,6 +89,12 @@ func (c *Classifier) AllowsWhile(dialect string) bool {
 	return d != nil && slices.Contains(d.Syntax, "while")
 }
 
+// TightClosing reports whether the formatter of the host closes brackets as older
+// versions of buildifier do: see formatter.TightClosing.
+func (c *Classifier) TightClosing(dialect string) bool {
+	return c.defined.Style(dialect).TightClosing
+}
+
 // FlagDialect returns the name of the dialect that the --dialect flag asks for, or "".
 func (c *Classifier) FlagDialect() string { return c.flag }
 

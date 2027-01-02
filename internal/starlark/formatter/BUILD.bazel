@@ -12,6 +12,7 @@ go_library(
         "formatter.go",
         "order.go",
         "semantic_guard.go",
+        "tight_closing.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/formatter",
     visibility = ["//:__subpackages__"],
@@ -69,6 +70,7 @@ go_test(
         "stable_internal_test.go",
         "stable_test.go",
         "strings_test.go",
+        "tight_closing_test.go",
         "visibility_test.go",
     ],
     data = glob([

@@ -19,6 +19,8 @@ func AllowWhile(engine Engine) Engine {
 	case defaultEngine:
 		e.while = true
 		return e
+	case tightClosing:
+		return tightClosing{AllowWhile(e.Engine)}
 	}
 	return engine
 }

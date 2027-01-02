@@ -297,7 +297,7 @@ skyfmt keeps comments that `buildifier` deletes. When it drops a repeated list e
 
 skyfmt never loses a comment or joins two. If the result would do that, skyfmt refuses the file and leaves it unchanged. A comment at the end of a `def`, `if` or `for` header stays there, also after a line with only `):`. If a comment inside brackets has no place in the result, for example the second of two at the end of a joined line, it goes above the list element, argument or statement that it is in. One run gives the final result, so `skyfmt -check` passes after `skyfmt -w`.
 
-skyfmt has no style options, like `gofmt`. The Bazel corpus is compared with a pinned `buildifier`. A separate `BUCK` corpus is compared with Buck2's pinned `starlark_fmt` and configuration. Each oracle checks both engines and tracks any approved differences separately.
+skyfmt has no style options, like `gofmt`. A [dialect file](/sky/reference/dialect-files/#format-style) can name the formatter of your tool to match as a whole. The Bazel corpus is compared with a pinned `buildifier`. A separate `BUCK` corpus is compared with Buck2's pinned `starlark_fmt` and configuration. Each oracle checks both engines and tracks any approved differences separately.
 
 The Buck2 oracle currently covers `BUCK` files. Buck2 `.bzl` files are not covered. Plain `.star` and `.sky` files have parse and idempotence checks, but no host-specific oracle.
 

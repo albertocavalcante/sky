@@ -49,10 +49,12 @@ type File struct {
 	Implementation string
 	// LoadSuffix is appended by the host to load() module paths that do not already end with it.
 	LoadSuffix string
-	Doc        string
-	Decls      []Decl
-	Classes    []Class
-	More       bool // the host has names that the file does not list
+	// FormatStyle is the name of the formatter to match, or "" for the style of Sky.
+	FormatStyle string
+	Doc         string
+	Decls       []Decl
+	Classes     []Class
+	More        bool // the host has names that the file does not list
 
 	line               int // of the header
 	implementationLine int

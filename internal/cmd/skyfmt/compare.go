@@ -126,7 +126,7 @@ const statusUnsupported = 99
 // reportCompare runs both engines on src and writes a unified diff to
 // stdout when they disagree.
 func reportCompare(ctx context.Context, stdout, stderr io.Writer, path string, src []byte, r rule) int {
-	btOut, btErr := formatter.Buildtools.Format(src, path, r.kind)
+	btOut, btErr := r.engine(formatter.Buildtools).Format(src, path, r.kind)
 	cstOut, cstErr := r.engine(formatter.CST).Format(src, path, r.kind)
 	if canceled(ctx, stderr) {
 		return exitError

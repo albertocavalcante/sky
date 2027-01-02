@@ -122,7 +122,9 @@ func FormatFileWith(engine Engine, path string, kind filekind.Kind) *Result {
 // returns the note for the user.
 func FormatSource(engine Engine, src []byte, path string, kind filekind.Kind) *Result {
 	result := &Result{Path: path, Original: src, Engine: engine.Name()}
-	if e, ok := engine.(defaultEngine); ok {
+	if e, ok := engine.(interface {
+		format(src []byte, path string, kind filekind.Kind) ([]byte, string, error)
+	}); ok {
 		result.Formatted, result.Note, result.Err = e.format(src, path, kind)
 		if result.Note != "" {
 			result.Engine = CST.Name()
