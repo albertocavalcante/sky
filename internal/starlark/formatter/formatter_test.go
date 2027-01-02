@@ -243,12 +243,7 @@ func TestResult_Changed(t *testing.T) {
 }
 
 func TestFormatFile(t *testing.T) {
-	// Create temp directory
-	tmpDir, err := os.MkdirTemp("", "skyfmt-test-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(tmpDir) })
+	tmpDir := t.TempDir()
 
 	tests := []struct {
 		name       string
@@ -324,12 +319,7 @@ func TestFormatFile_NotFound(t *testing.T) {
 }
 
 func TestFormatFileWithKind(t *testing.T) {
-	// Create temp directory
-	tmpDir, err := os.MkdirTemp("", "skyfmt-test-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(tmpDir) })
+	tmpDir := t.TempDir()
 
 	// Write a file with non-standard name
 	path := filepath.Join(tmpDir, "myfile.txt")

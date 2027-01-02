@@ -114,26 +114,22 @@ func TestFindWorkspaceRootFrom(t *testing.T) {
 }
 
 func TestFindWorkspaceRoot(t *testing.T) {
-	// Save and restore working directory
-	origWd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = os.Chdir(origWd) }()
-
 	tmpDir := t.TempDir()
 	// Resolve symlinks for macOS (/var -> /private/var)
-	tmpDir, err = filepath.EvalSymlinks(tmpDir)
+	tmpDir, err := filepath.EvalSymlinks(tmpDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_ = os.WriteFile(filepath.Join(tmpDir, "sky.toml"), []byte(""), 0644)
-	_ = os.MkdirAll(filepath.Join(tmpDir, "sub", "dir"), 0755)
-
-	if err := os.Chdir(filepath.Join(tmpDir, "sub", "dir")); err != nil {
+	if err := os.WriteFile(filepath.Join(tmpDir, "sky.toml"), []byte(""), 0644); err != nil {
 		t.Fatal(err)
 	}
+	subDir := filepath.Join(tmpDir, "sub", "dir")
+	if err := os.MkdirAll(subDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(subDir)
 
 	got := FindWorkspaceRoot()
 	if got != tmpDir {

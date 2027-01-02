@@ -593,6 +593,7 @@ func fileSeeds(t testing.TB) []seed {
 
 // allSeeds returns inline and file seeds.
 func allSeeds(t testing.TB) []seed {
+	t.Helper()
 	return append(append([]seed{}, inlineSeeds...), fileSeeds(t)...)
 }
 

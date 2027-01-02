@@ -191,6 +191,7 @@ func requireShellScripts(t *testing.T) {
 }
 
 func newFakeEnv(t *testing.T) *fakeEnv {
+	t.Helper()
 	requireShellScripts(t)
 	dir := t.TempDir()
 	e := &fakeEnv{t: t, oracle: filepath.Join(dir, "oracle"), sky: filepath.Join(dir, "sky"), corpus: filepath.Join(dir, "corpus")}

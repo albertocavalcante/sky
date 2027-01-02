@@ -49,6 +49,7 @@ func must(t *testing.T, err error) {
 
 // inLint returns the files as one lint sees them.
 func inLint(t *testing.T, root *os.Root) *workspaceFiles {
+	t.Helper()
 	files := &workspaceFiles{open: func() *os.Root { return root }}
 	t.Cleanup(files.close)
 	return files

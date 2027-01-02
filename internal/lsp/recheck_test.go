@@ -24,6 +24,7 @@ type recheckFixture struct {
 }
 
 func newRecheckFixture(t *testing.T, files map[string]string) *recheckFixture {
+	t.Helper()
 	t.Setenv("SKY_CONFIG", "")
 	f := &recheckFixture{T: t, base: t.TempDir()}
 	for name, src := range files {

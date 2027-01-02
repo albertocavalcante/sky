@@ -399,15 +399,8 @@ func TestPluginInstallPathRecordsMetadata(t *testing.T) {
 }
 
 func TestPluginInitWasmLimitsMatchRunner(t *testing.T) {
-	origWd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(origWd) })
+	t.Chdir(dir)
 
 	var out, stderr bytes.Buffer
 	if code := run([]string{"plugin", "init", "--wasm", "demo"}, &out, &stderr); code != 0 {

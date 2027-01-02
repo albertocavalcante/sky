@@ -75,6 +75,7 @@ func TestSamples(t *testing.T) {
 
 // run returns the output of the tools for a project.
 func run(t *testing.T, workspace string, project tree, version string) tree {
+	t.Helper()
 	dir := isolated(t)
 	write(t, dir, project, "")
 	t.Chdir(dir)

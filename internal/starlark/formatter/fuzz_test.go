@@ -76,6 +76,7 @@ func fuzzKind(i uint8) filekind.Kind {
 }
 
 func addFuzzSeeds(f *testing.F) {
+	f.Helper()
 	kindIndex := map[filekind.Kind]uint8{}
 	for i, k := range propertyKinds {
 		kindIndex[k.kind] = uint8(i)
@@ -89,6 +90,7 @@ func addFuzzSeeds(f *testing.F) {
 }
 
 func fuzzFormat(t *testing.T, e formatter.Engine, ki uint8, data []byte) {
+	t.Helper()
 	kind := fuzzKind(ki)
 	path := kindPath(kind)
 	// Invalid UTF-8 is not Starlark source. Both engines must reject it

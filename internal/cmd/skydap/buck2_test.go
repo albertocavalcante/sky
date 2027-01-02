@@ -113,6 +113,7 @@ func TestRunWithIO_AttachBuck2Stdio(t *testing.T) {
 }
 
 func testBuck2Stdio(t *testing.T, guarded bool) {
+	t.Helper()
 	t.Setenv(buck2HelperEnv, "1")
 	exe, err := os.Executable()
 	if err != nil {
