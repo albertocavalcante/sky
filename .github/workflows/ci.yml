@@ -364,6 +364,10 @@ jobs:
         run: bash sky-action/action_test.sh
       - name: Test local absolute path check
         run: bash tools/lefthook/check_local_paths_test.sh
+      - name: Test production emoji check
+        run: bash tools/lefthook/check_no_emojis_test.sh
+      - name: Check production code for emojis
+        run: bash tools/lefthook/check-no-emojis.sh --tree
       - name: Check commits and added lines for local absolute paths
         env:
           EVENT_NAME: ${{ github.event_name }}

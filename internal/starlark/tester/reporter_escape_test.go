@@ -145,7 +145,7 @@ func TestSelectionErrorReportEscaping(t *testing.T) {
 	}
 	out.Reset()
 	(&GitHubReporter{}).ReportSummary(&out, result)
-	if !strings.Contains(out.String(), "dir%2520/<a>&`b`%0Anext line") || strings.Contains(out.String(), "✅") {
+	if !strings.Contains(out.String(), "dir%2520/<a>&`b`%0Anext line") || strings.Contains(out.String(), "✓") {
 		t.Errorf("GitHub summary: %s", out.String())
 	}
 	out.Reset()

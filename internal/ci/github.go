@@ -80,15 +80,15 @@ func (h *GitHubHandler) writeSummaryTo(w io.Writer, results *TestResults) error 
 	passed, failed, skipped, total := results.Summary()
 
 	// Header
-	buf.WriteString("## 🧪 Starlark Test Results\n\n")
+	buf.WriteString("## Starlark Test Results\n\n")
 
 	// Summary table
 	buf.WriteString("| Status | Count |\n")
 	buf.WriteString("|--------|-------|\n")
-	fmt.Fprintf(&buf, "| ✅ Passed | %d |\n", passed)
-	fmt.Fprintf(&buf, "| ❌ Failed | %d |\n", failed)
+	fmt.Fprintf(&buf, "| ✓ Passed | %d |\n", passed)
+	fmt.Fprintf(&buf, "| ✗ Failed | %d |\n", failed)
 	if skipped > 0 {
-		fmt.Fprintf(&buf, "| ⏭️ Skipped | %d |\n", skipped)
+		fmt.Fprintf(&buf, "| - Skipped | %d |\n", skipped)
 	}
 	fmt.Fprintf(&buf, "| **Total** | **%d** |\n\n", total)
 
@@ -102,13 +102,13 @@ func (h *GitHubHandler) writeSummaryTo(w io.Writer, results *TestResults) error 
 
 	// Duration
 	if results.DurationMS > 0 {
-		fmt.Fprintf(&buf, "⏱️ Duration: %s\n\n", results.Duration())
+		fmt.Fprintf(&buf, "Duration: %s\n\n", results.Duration())
 	}
 
 	// Failed tests details
 	if failed > 0 {
 		buf.WriteString("<details>\n")
-		buf.WriteString("<summary>❌ Failed Tests</summary>\n\n")
+		buf.WriteString("<summary>Failed Tests</summary>\n\n")
 		var body strings.Builder
 		for _, file := range results.Results {
 			for _, test := range file.Tests {

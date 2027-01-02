@@ -3,6 +3,7 @@ package tester
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -382,23 +383,23 @@ func TestMarkdownReporter(t *testing.T) {
 	output := buf.String()
 
 	// Check header
-	if !strings.Contains(output, "## \U0001F9EA Test Results") {
+	if !strings.Contains(output, "## Test Results") {
 		t.Error("expected markdown header")
 	}
 
 	// Check summary counts
-	if !strings.Contains(output, "| \u2705 Passed | 2 |") {
+	if !strings.Contains(output, "| ✓ Passed | 2 |") {
 		t.Error("expected 2 passed tests in summary")
 	}
-	if !strings.Contains(output, "| \u274C Failed | 1 |") {
+	if !strings.Contains(output, "| ✗ Failed | 1 |") {
 		t.Error("expected 1 failed test in summary")
 	}
-	if !strings.Contains(output, "| \u23ED\uFE0F Skipped | 1 |") {
+	if !strings.Contains(output, "| - Skipped | 1 |") {
 		t.Error("expected 1 skipped test in summary")
 	}
 
 	// Check failed test details section
-	if !strings.Contains(output, "### \u274C Failed Tests") {
+	if !strings.Contains(output, "### Failed Tests") {
 		t.Error("expected Failed Tests section")
 	}
 	if !strings.Contains(output, "<details>") {
@@ -409,7 +410,7 @@ func TestMarkdownReporter(t *testing.T) {
 	}
 
 	// Check skipped test section
-	if !strings.Contains(output, "### \u23ED\uFE0F Skipped Tests") {
+	if !strings.Contains(output, "### Skipped Tests") {
 		t.Error("expected Skipped Tests section")
 	}
 	if !strings.Contains(output, "Not implemented yet") {
@@ -439,12 +440,12 @@ func TestMarkdownReporterNoFailures(t *testing.T) {
 	output := buf.String()
 
 	// Should not have failed tests section
-	if strings.Contains(output, "### \u274C Failed Tests") {
+	if strings.Contains(output, "### Failed Tests") {
 		t.Error("should not have Failed Tests section when no failures")
 	}
 
 	// Should not have skipped tests section
-	if strings.Contains(output, "### \u23ED\uFE0F Skipped Tests") {
+	if strings.Contains(output, "### Skipped Tests") {
 		t.Error("should not have Skipped Tests section when no skips")
 	}
 }
@@ -483,7 +484,7 @@ func TestGitHubReporter(t *testing.T) {
 	output := buf.String()
 
 	// Check group commands
-	if !strings.Contains(output, "::group::📁 math_test.star") {
+	if !strings.Contains(output, "::group::math_test.star") {
 		t.Error("expected ::group:: command for file")
 	}
 	if !strings.Contains(output, "::endgroup::") {
@@ -516,7 +517,7 @@ func TestGitHubReporter(t *testing.T) {
 	reporter.ReportSummary(&buf, result)
 	summary := buf.String()
 
-	if !strings.Contains(summary, "❌") {
+	if !strings.Contains(summary, "✗") {
 		t.Error("expected failure indicator in summary")
 	}
 	if !strings.Contains(summary, "1/3 tests failed") {
@@ -543,11 +544,35 @@ func TestGitHubReporterAllPassed(t *testing.T) {
 	reporter.ReportSummary(&buf, result)
 	summary := buf.String()
 
-	if !strings.Contains(summary, "✅") {
+	if !strings.Contains(summary, "✓") {
 		t.Error("expected success indicator in summary")
 	}
 	if !strings.Contains(summary, "2 tests passed") {
 		t.Error("expected pass count in summary")
+	}
+	if strings.Contains(summary, "\x1b[") {
+		t.Errorf("non-TTY writer should not emit ANSI color codes, got %q", summary)
+	}
+}
+
+func TestFormatStatusMarkRespectsNonTTYAndNoColor(t *testing.T) {
+	var buf strings.Builder
+	if got := formatStatusMark(&buf, "✓", "32"); got != "✓" {
+		t.Errorf("non-TTY formatStatusMark = %q, want %q", got, "✓")
+	}
+	t.Setenv("NO_COLOR", "1")
+	if useTerminalColor(os.Stdout) {
+		t.Error("useTerminalColor should be false when NO_COLOR is set")
+	}
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("SKY_NO_COLOR", "1")
+	if useTerminalColor(os.Stdout) {
+		t.Error("useTerminalColor should be false when SKY_NO_COLOR=1")
+	}
+	t.Setenv("SKY_NO_COLOR", "")
+	t.Setenv("TERM", "dumb")
+	if useTerminalColor(os.Stdout) {
+		t.Error("useTerminalColor should be false when TERM=dumb")
 	}
 }
 

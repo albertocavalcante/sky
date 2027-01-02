@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -328,7 +329,7 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 	}
 
 	// Header
-	_, _ = fmt.Fprintln(w, "## \U0001F9EA Test Results")
+	_, _ = fmt.Fprintln(w, "## Test Results")
 	_, _ = fmt.Fprintln(w)
 
 	// Summary line
@@ -339,9 +340,9 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 	// Status table
 	_, _ = fmt.Fprintln(w, "| Status | Count |")
 	_, _ = fmt.Fprintln(w, "|--------|-------|")
-	_, _ = fmt.Fprintf(w, "| \u2705 Passed | %d |\n", passed)
-	_, _ = fmt.Fprintf(w, "| \u274C Failed | %d |\n", failed)
-	_, _ = fmt.Fprintf(w, "| \u23ED\uFE0F Skipped | %d |\n", skipped)
+	_, _ = fmt.Fprintf(w, "| ✓ Passed | %d |\n", passed)
+	_, _ = fmt.Fprintf(w, "| ✗ Failed | %d |\n", failed)
+	_, _ = fmt.Fprintf(w, "| - Skipped | %d |\n", skipped)
 	_, _ = fmt.Fprintln(w)
 
 	if len(result.SelectionErrors) > 0 {
@@ -355,7 +356,7 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 
 	// Failed tests section
 	if failed > 0 {
-		_, _ = fmt.Fprintln(w, "### \u274C Failed Tests")
+		_, _ = fmt.Fprintln(w, "### Failed Tests")
 		_, _ = fmt.Fprintln(w)
 
 		for _, fr := range result.Files {
@@ -387,7 +388,7 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 
 	// Skipped tests section (if any)
 	if skipped > 0 {
-		_, _ = fmt.Fprintln(w, "### \u23ED\uFE0F Skipped Tests")
+		_, _ = fmt.Fprintln(w, "### Skipped Tests")
 		_, _ = fmt.Fprintln(w)
 
 		for _, fr := range result.Files {
@@ -523,7 +524,7 @@ type GitHubReporter struct{}
 // Report implements Reporter.
 func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 	// Start a collapsible group for this file
-	if _, err := fmt.Fprintf(w, "::group::\U0001F4C1 %s\n", escapeGitHubMessage(result.File)); err != nil {
+	if _, err := fmt.Fprintf(w, "::group::%s\n", escapeGitHubMessage(result.File)); err != nil {
 		return err
 	}
 
@@ -642,12 +643,31 @@ func (r *GitHubReporter) ReportSummary(w io.Writer, result *RunResult) {
 		}
 		_, _ = fmt.Fprintf(w, "Incomplete selection: %d passed, %d failed (%d skipped) in %d file(s)\n", passed, failed, skipped, files)
 	} else if failed > 0 {
-		_, _ = fmt.Fprintf(w, "❌ %d/%d tests failed (%d skipped) in %d file(s)\n",
-			failed, total, skipped, files)
+		_, _ = fmt.Fprintf(w, "%s %d/%d tests failed (%d skipped) in %d file(s)\n",
+			formatStatusMark(w, "✗", "31"), failed, total, skipped, files)
 	} else {
-		_, _ = fmt.Fprintf(w, "✅ %d tests passed (%d skipped) in %d file(s)\n",
-			passed, skipped, files)
+		_, _ = fmt.Fprintf(w, "%s %d tests passed (%d skipped) in %d file(s)\n",
+			formatStatusMark(w, "✓", "32"), passed, skipped, files)
 	}
+}
+
+func formatStatusMark(w io.Writer, mark, sgr string) string {
+	if useTerminalColor(w) {
+		return "\x1b[" + sgr + "m" + mark + "\x1b[0m"
+	}
+	return mark
+}
+
+func useTerminalColor(w io.Writer) bool {
+	if os.Getenv("NO_COLOR") != "" || os.Getenv("SKY_NO_COLOR") == "1" || os.Getenv("TERM") == "dumb" {
+		return false
+	}
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // errorText retains wrapped/joined error context while exposing Starlark frames.

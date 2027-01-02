@@ -63,8 +63,8 @@ cat >"$OUTPUT_FILE" <<EOF
 
 | Metric | Delta | Status |
 |--------|-------|--------|
-| **Time (geomean)** | $GEOMEAN_TIME | $(if [[ "$GEOMEAN_TIME" == *"-"* ]] || [[ "$GEOMEAN_TIME" == "+0"* ]] || [[ "$GEOMEAN_TIME" == "~" ]]; then echo "✅ Good"; else echo "⚠️ Review"; fi) |
-| **Memory (geomean)** | $GEOMEAN_MEM | $(if [[ "$GEOMEAN_MEM" == *"-"* ]] || [[ "$GEOMEAN_MEM" == "+0"* ]] || [[ "$GEOMEAN_MEM" == "~" ]]; then echo "✅ Good"; else echo "⚠️ Review"; fi) |
+| **Time (geomean)** | $GEOMEAN_TIME | $(if [[ "$GEOMEAN_TIME" == *"-"* ]] || [[ "$GEOMEAN_TIME" == "+0"* ]] || [[ "$GEOMEAN_TIME" == "~" ]]; then echo "✓ Good"; else echo "! Review"; fi) |
+| **Memory (geomean)** | $GEOMEAN_MEM | $(if [[ "$GEOMEAN_MEM" == *"-"* ]] || [[ "$GEOMEAN_MEM" == "+0"* ]] || [[ "$GEOMEAN_MEM" == "~" ]]; then echo "✓ Good"; else echo "! Review"; fi) |
 
 ## Analysis
 
@@ -80,7 +80,7 @@ ALL_TILDE=$(echo "$COMPARISON" | grep -cE "^(Benchmark|Starlark|String|Hash|Prog
 
 if [[ "$ALL_TILDE" -eq 0 ]] || [[ -z "$SIGNIFICANT_REGRESSIONS" ]]; then
   cat >>"$OUTPUT_FILE" <<EOF
-**Result**: ✅ No statistically significant performance regressions detected.
+**Result**: ✓ No statistically significant performance regressions detected.
 
 All benchmarks show \`~\` (no significant difference) with p > 0.05.
 The hooks have **zero measurable overhead** when disabled.
@@ -88,7 +88,7 @@ The hooks have **zero measurable overhead** when disabled.
 EOF
 else
   cat >>"$OUTPUT_FILE" <<EOF
-**Result**: ⚠️ Some benchmarks show statistically significant regressions.
+**Result**: ! Some benchmarks show statistically significant regressions.
 
 \`\`\`
 $SIGNIFICANT_REGRESSIONS

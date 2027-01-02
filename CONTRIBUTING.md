@@ -23,6 +23,10 @@ Keep patches small, with clear behavior.
 - **Do not guess with regular expressions.** Use the lexer, the syntax tree, a
   typed error or a parser for the format. The linter refuses a new `regexp` import
   outside tests and `tools/`; `.golangci.toml` lists the files that still have one.
+- **No emojis in production code.** Use plain ASCII/Unicode symbols (`✓`, `✗`,
+  `-`, `!`, `->`) and ANSI color helpers that respect `NO_COLOR` and non-TTY
+  output. Emojis stay allowed in test inputs that exercise Unicode or UTF-16
+  handling. Enforced by `tools/lefthook/check-no-emojis.sh`.
 - **Test hostile input** for anything that parses protocol, config or files.
 - **Known traps:** LSP positions are UTF-16 code units
   (`internal/lsp/position.go`); file URIs are percent-encoded; handle every

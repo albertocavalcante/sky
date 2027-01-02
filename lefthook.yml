@@ -36,6 +36,10 @@ pre-commit:
     local-paths:
       run: bash tools/lefthook/check-local-paths.sh --staged
 
+    # Refuse emojis in production source files
+    no-emojis:
+      run: bash tools/lefthook/check-no-emojis.sh --staged
+
 commit-msg:
   commands:
     local-paths:
