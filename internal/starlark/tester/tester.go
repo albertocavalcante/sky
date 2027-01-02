@@ -154,6 +154,9 @@ type RunResult struct {
 	// Files contains results for each file.
 	Files []FileResult
 
+	// SelectionErrors lists requested selections that matched no test.
+	SelectionErrors []string
+
 	// Duration is total time for the entire run.
 	Duration time.Duration
 }

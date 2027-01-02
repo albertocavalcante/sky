@@ -2,6 +2,7 @@ package tester
 
 import (
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"strings"
 	"testing"
@@ -123,5 +124,33 @@ func TestErrorTextIncludesNestedLoadFrames(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %s", want, text)
 		}
+	}
+}
+
+func TestSelectionErrorReportEscaping(t *testing.T) {
+	problem := "no match in dir%20/<a>&`b`\nnext line"
+	result := &RunResult{SelectionErrors: []string{problem}}
+	var out strings.Builder
+	(&JUnitReporter{}).ReportSummary(&out, result)
+	var suites junitTestSuites
+	if err := xml.Unmarshal([]byte(out.String()), &suites); err != nil {
+		t.Fatal(err)
+	}
+	if suites.Tests != 1 || suites.Errors != 1 || len(suites.Suites) != 1 || len(suites.Suites[0].TestCases) != 1 {
+		t.Fatalf("invalid suites: %+v", suites)
+	}
+	detail := suites.Suites[0].TestCases[0].Error
+	if detail == nil || detail.Type != "SelectionError" || detail.Message != problem || detail.Content != problem {
+		t.Fatalf("selection error = %+v", detail)
+	}
+	out.Reset()
+	(&GitHubReporter{}).ReportSummary(&out, result)
+	if !strings.Contains(out.String(), "dir%2520/<a>&`b`%0Anext line") || strings.Contains(out.String(), "✅") {
+		t.Errorf("GitHub summary: %s", out.String())
+	}
+	out.Reset()
+	(&MarkdownReporter{}).ReportSummary(&out, result)
+	if !strings.Contains(out.String(), "- ``no match in dir%20/<a>&`b` next line``") {
+		t.Errorf("Markdown summary: %s", out.String())
 	}
 }

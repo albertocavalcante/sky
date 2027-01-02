@@ -217,6 +217,9 @@ func TestRunTests_WatchReportsBadSelection(t *testing.T) {
 	if !strings.Contains(errb.String(), `no test named "nope"`) {
 		t.Errorf("stderr = %q", errb.String())
 	}
+	if !strings.Contains(out.String(), `Selection error: no test named "nope"`) {
+		t.Errorf("summary = %q", out.String())
+	}
 }
 
 func TestParseSelectors_GlobRejectionSkipsExistingPaths(t *testing.T) {

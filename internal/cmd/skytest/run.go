@@ -516,11 +516,14 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 
+	reportSelection(result, selection, stderr)
+	selectionOK := len(result.SelectionErrors) == 0
+
 	// Write coverage output before the summary: `skytest -json -coverage |
 	// sky-ci` treats the end of the JSON as "run complete", so the coverage
 	// file must already be fully on disk by then.
 	coverageErr := false
-	if effectiveCoverage && coverageRunner != nil {
+	if effectiveCoverage && coverageRunner != nil && selectionOK {
 		// A stale report's exact mode is applied to the temp file before the
 		// rename (no umask, no path-based chmod that could follow a symlink).
 		if err := writeCoverageReportVersion(coverageRunner, effectiveCoverageOut, coverageMode, hadStaleReport, stderr, coverageJSONVersion); err != nil {
@@ -547,15 +550,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 	}
 
-	// A requested selection that ran nothing is an error, not a pass: a typo
-	// in a test name or -k pattern must not look like a green run.
-	selectionErr := reportSelection(result, selection, stderr)
-
 	// Enforce coverage.fail_under after the report is on disk, with the same
 	// contract as sky-ci --coverage-threshold: exit 2 when the threshold
 	// cannot be evaluated, exit 1 when coverage is below it.
 	gateCode := exitOK
-	if failUnder > 0 {
+	if selectionOK && failUnder > 0 {
 		var measured *coverage.Report
 		if coverageRunner != nil {
 			measured = coverageRunner.CoverageReport()
@@ -566,23 +565,22 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if _, failed, _ := result.Summary(); failed > fileErrors {
 		return exitFailed
 	}
-	if fileErrors > 0 || selectionErr || coverageErr {
+	if fileErrors > 0 || !selectionOK || coverageErr {
 		return exitError
 	}
 	return gateCode
 }
 
-// reportSelection prints the problems and notes from checkSelection and
-// returns true if there was a problem.
-func reportSelection(result *tester.RunResult, in selectionInput, stderr io.Writer) bool {
+// reportSelection records selection errors for the summary and prints diagnostics.
+func reportSelection(result *tester.RunResult, in selectionInput, stderr io.Writer) {
 	problems, notes := checkSelection(result, in)
 	for _, n := range notes {
 		cli.Writef(stderr, "skytest: %s\n", n)
 	}
+	result.SelectionErrors = problems
 	for _, p := range problems {
-		cli.Writef(stderr, "skytest: %s\n", p)
+		writeRunError(stderr, errors.New(p))
 	}
-	return len(problems) > 0
 }
 
 func writeRunError(w io.Writer, err error) {
@@ -835,13 +833,11 @@ func runTests(
 	}
 	result.Duration = time.Since(start)
 
-	// Report summary
-	reporter.ReportSummary(stdout, result)
-
 	// Watch mode never exits on a bad selection, but must still say so.
 	// sel.Files stays the full discovered list: with --affected-only, files is
 	// only a subset and a selector covering none of it is not an error.
 	reportSelection(result, sel, stderr)
+	reporter.ReportSummary(stdout, result)
 }
 
 func validParallelism(value string) bool {

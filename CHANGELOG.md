@@ -18,6 +18,9 @@ Sky is a pre-release: commands, flags and output can still change.
   and provider fields added through loops such as `enumerate([attrs])` or
   a dictionary literal's `.items()`.
 
+- **`sky test`** includes unmatched selections in saved reports. `sky ci`
+  rejects the incomplete run, and `-coverage` leaves no partial profile.
+
 ## v0.1.0-rc.4 (2027-01-02)
 
 [Download](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.4) ·
