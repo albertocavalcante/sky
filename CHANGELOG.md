@@ -27,6 +27,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - Starting a valid test from Sky’s palette or inline actions no longer
   requests a save of other editors. Find **Run Test** results in the
   **Sky - Test Results** output channel.
+- VS Code refreshes language-server workspace roots when folders are added
+  or removed, so definitions use the current workspace.
 
 - `sky test . hello_test.star::test_greet` runs every test found by `.` once.
   Adding a named test can no longer hide failures in the same file.
