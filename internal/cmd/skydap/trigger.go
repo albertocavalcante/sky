@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"path"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -15,23 +13,21 @@ import (
 	buck2debug "github.com/albertocavalcante/buck2-debug-go"
 	"github.com/albertocavalcante/dap-go/proxy"
 	"github.com/albertocavalcante/sky/internal/cmd/skydap/buck2trigger"
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/targetlabel"
 )
 
 type buck2Plan struct {
 	attach, trigger []string
 }
 
-// A managed command takes one literal label. Query expressions, response
-// files and additional flags are outside this interface.
-var literalLabel = regexp.MustCompile(`^([a-zA-Z0-9_.-]+)?//([a-zA-Z0-9_./+-]*):[a-zA-Z0-9_.+-]+$`)
-
 func planBuck2(kind, label string, flags []string) (buck2Plan, error) {
 	if kind == "" && label == "" {
 		return buck2Plan{attach: append([]string{"starlark", "debug-attach"}, flags...)}, nil
 	}
-	match := literalLabel.FindStringSubmatch(label)
-	if match == nil || strings.HasPrefix(label, "-") || strings.HasPrefix(match[2], "/") || (match[2] != "" && (path.Clean(match[2]) != match[2] || match[2] == "." || match[2] == ".." || strings.HasPrefix(match[2], "../"))) {
-		return buck2Plan{}, errors.New("--buck2-label requires one explicit label such as //pkg:target or //demo.bxl:main")
+	// A managed command takes one literal label. Query expressions, response
+	// files and additional flags are outside this interface.
+	if _, err := targetlabel.Buck2(label); err != nil {
+		return buck2Plan{}, fmt.Errorf("--buck2-label: %w", err)
 	}
 	var isolation string
 	switch {

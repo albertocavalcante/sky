@@ -31,8 +31,6 @@ files = [
   "!**/internal/plugins/names.go",
   "!**/internal/starlark/testconfig/loads.go",
   # To replace.
-  "!**/internal/cmd/skydap/trigger.go",
-  "!**/internal/cmd/skyquery/inspect/compare.go",
   "!**/internal/starlark/coverage/reporter.go",
   "!**/internal/starlark/linter/buildtools/unnamed_macro.go",
   "!**/internal/starlark/linter/keep.go",

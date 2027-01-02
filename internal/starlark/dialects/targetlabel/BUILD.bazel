@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "targetlabel",
+    srcs = ["targetlabel.go"],
+    importpath = "github.com/albertocavalcante/sky/internal/starlark/dialects/targetlabel",
+    visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "targetlabel_test",
+    srcs = ["targetlabel_test.go"],
+    embed = [":targetlabel"],
+)

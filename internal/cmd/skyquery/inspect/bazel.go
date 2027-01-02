@@ -9,8 +9,9 @@ import (
 
 // bazelProviderExpr requests one provider and its target in a single cquery row.
 func bazelProviderExpr(provider string) string {
-	quoted, _ := json.Marshal(provider)
-	return `json.encode({"label": str(target.label), "provider": providers(target).get(` + string(quoted) + `)})`
+	// Starlark in Bazel does not read the \u0026 that encoding/json writes for "&".
+	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(provider)
+	return `json.encode({"label": str(target.label), "provider": providers(target).get("` + quoted + `")})`
 }
 
 type bazelGraph struct {
