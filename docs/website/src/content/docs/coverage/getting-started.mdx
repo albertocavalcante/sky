@@ -42,6 +42,10 @@ print(greet("Sky"))
 ```
 
 ```starlark title="hello_test.star" showLineNumbers
+"""Tests for greet."""
+
+load("hello.star", "greet")
+
 def test_greet():
     assert.eq(greet("Sky"), "Hello, Sky!")
 
@@ -55,13 +59,13 @@ def test_greet_empty():
 
 Run only `test_greet` and save the line counts in `before.json`.
 The `::test_greet` suffix selects one test from `hello_test.star`.
-The `--prelude` option loads `hello.star` so the test can call `greet`.
+The test file loads `greet` from `hello.star`.
 
 `-coverage-source` copies the measured files into the JSON and HTML reports.
 Check their contents before sharing either file.
 
 ```bash wrap
-sky test --prelude=hello.star -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet
+sky test -coverage -coverage-source -coverprofile before.json hello_test.star::test_greet
 ```
 
 Check that only `test_greet` passed. Then list the lines it missed.
@@ -70,11 +74,11 @@ Check that only `test_greet` passed. Then list the lines it missed.
 sky cov -v before.json
 ```
 
-Sky reports **7 of 9 lines** (77.8%). It counts both files.
+Sky reports **8 of 10 lines** (80.0%). It counts both files.
 
 - **`hello.star`** shows `Missing: 6`. The test passed `"Sky"`, so
   `greet` skipped `return "Hello, World!"`.
-- **`hello_test.star`** shows `Missing: 5`. That assertion belongs to
+- **`hello_test.star`** shows `Missing: 9`. That assertion belongs to
   `test_greet_empty`, the test you left out.
 
 ## Open the report in a browser
@@ -105,7 +109,7 @@ Remove `::test_greet` to run both tests in `hello_test.star`. Save the
 counts in `after.json` so you can compare the runs.
 
 ```bash wrap
-sky test --prelude=hello.star -coverage -coverage-source -coverprofile after.json hello_test.star
+sky test -coverage -coverage-source -coverprofile after.json hello_test.star
 ```
 
 Check that both tests pass. Rebuild the report, then refresh
@@ -119,10 +123,10 @@ sky cov -format=html -o coverage.html after.json
 | --- | ---: | ---: |
 | Calls that reached line 6 | 0 | 1 |
 | Lines covered in `hello.star` | 4 of 5 | 5 of 5 |
-| Lines covered in `hello_test.star` | 3 of 4 | 4 of 4 |
-| Total | 7 of 9 | 9 of 9 |
+| Lines covered in `hello_test.star` | 4 of 5 | 5 of 5 |
+| Total | 8 of 10 | 10 of 10 |
 
-The assertion on line 5 of `hello_test.star` calls `greet("")`. That call
+The assertion on line 9 of `hello_test.star` calls `greet("")`. That call
 reaches line 6 of `hello.star`, covering both missing lines.
 
 ## Can a test fail at 100% coverage?
@@ -131,17 +135,17 @@ Try changing `"Hello, World!"` to `"Hello, friend!"` on line 6 of
 `hello.star`. Leave the tests alone.
 
 ```bash wrap
-sky test --prelude=hello.star -coverage -coverprofile wrong.json hello_test.star
+sky test -coverage -coverprofile wrong.json hello_test.star
 ```
 
 Expect `FAIL  test_greet_empty`. Sky still writes the counts after a
-failed assertion. Read them with `sky cov -v wrong.json`. All nine
+failed assertion. Read them with `sky cov -v wrong.json`. All ten
 lines ran. The assertion caught the wrong greeting.
 
 Restore `"Hello, World!"` and run the tests again. Both should pass.
 
 ```bash wrap
-sky test --prelude=hello.star hello_test.star
+sky test
 ```
 
 ## How coverage works
@@ -227,7 +231,7 @@ command in the greeting example folder.
 sky cov -min=80 after.json
 ```
 
-The example passes because all nine measured lines ran. A minimum checks
+The example passes because all ten measured lines ran. A minimum checks
 the percentage of lines covered. Always check the test result too.
 
 When you set `fail_under` in `sky.toml`, Sky checks coverage during the test

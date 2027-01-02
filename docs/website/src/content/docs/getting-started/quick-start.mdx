@@ -71,6 +71,10 @@ Save **`hello_test.star`** beside `hello.star`. Sky runs functions whose names
 start with `test_`. Each assertion compares the greeting with the text you expect.
 
 ```starlark title="hello_test.star"
+"""Tests for greet."""
+
+load("hello.star", "greet")
+
 def test_greet():
     assert.eq(greet("Sky"), "Hello, Sky!")
 
@@ -78,11 +82,11 @@ def test_greet_empty():
     assert.eq(greet(""), "Hello, World!")
 ```
 
-Run the tests. The `--prelude` option runs `hello.star` first so the tests
-can call `greet`.
+The `load` statement makes `greet` available to the tests. Run both tests
+from this folder:
 
 ```bash wrap
-sky test --prelude=hello.star hello_test.star
+sky test
 ```
 
 Look for a `PASS` line for each input. Sky captures the greeting printed by
@@ -108,7 +112,7 @@ In **`hello.star`**, change `World` to `friend` on line 6.
 Run the tests again. Only the test for the empty name should fail.
 
 ```bash wrap
-sky test --prelude=hello.star hello_test.star
+sky test
 ```
 
 ```text
@@ -135,7 +139,7 @@ the same two files.
 skyrepl hello.star
 skyfmt -check hello.star
 skylint hello.star
-skytest --prelude=hello.star hello_test.star
+skytest
 ```
 
 </details>
