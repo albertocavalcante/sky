@@ -42,6 +42,9 @@ func (h *GitHubHandler) Handle(results *TestResults, stdout, stderr io.Writer) e
 
 // writeAnnotations outputs GitHub workflow commands for PR annotations.
 func (h *GitHubHandler) writeAnnotations(results *TestResults, w io.Writer) {
+	for _, problem := range results.SelectionErrors {
+		cli.Writef(w, "::error title=Test selection::%s\n", EscapeData(problem))
+	}
 	for _, file := range results.Results {
 		for _, test := range file.Tests {
 			if test.Passed {
@@ -87,6 +90,15 @@ func (h *GitHubHandler) writeSummary(results *TestResults) error {
 	}
 	cli.Writef(f, "| **Total** | **%d** |\n", total)
 	cli.Writeln(f)
+
+	if len(results.SelectionErrors) > 0 {
+		cli.Writeln(f, "### Selection errors")
+		cli.Writeln(f)
+		for _, problem := range results.SelectionErrors {
+			cli.Writef(f, "- %s\n", mdfence.Code(problem))
+		}
+		cli.Writeln(f)
+	}
 
 	// Duration
 	if results.DurationMS > 0 {
@@ -137,8 +149,10 @@ func (h *GitHubHandler) writeOutputs(results *TestResults) error {
 	// writes can't be meaningfully recovered from here, so explicitly
 	// discard the (n, err) returns.
 	cli.Writef(f, "passed=%d\n", passed)
-	cli.Writef(f, "failed=%d\n", failed)
-	cli.Writef(f, "coverage=%.1f\n", h.Config.Coverage)
+	cli.Writef(f, "failed=%d\n", failed+len(results.SelectionErrors))
+	if len(results.SelectionErrors) == 0 {
+		cli.Writef(f, "coverage=%.1f\n", h.Config.Coverage)
+	}
 
 	return nil
 }

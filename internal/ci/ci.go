@@ -11,6 +11,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"strings"
 
 	"github.com/albertocavalcante/sky/internal/cli"
 	"github.com/albertocavalcante/sky/internal/skyconfig"
@@ -126,6 +127,28 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	results, err := readResults(stdin)
 	if err != nil {
 		cli.Writef(stderr, "sky-ci: reading input: %v\n", err)
+		return exitError
+	}
+
+	if len(results.SelectionErrors) > 0 {
+		for _, problem := range results.SelectionErrors {
+			// Prefix each line and neutralize legacy workflow commands in user paths.
+			problem = strings.ReplaceAll(problem, "##[", `#\x23[`)
+			problem = strings.ReplaceAll(problem, "\r", `\r`)
+			for _, line := range strings.Split(problem, "\n") {
+				cli.Writef(stderr, "sky-ci: selection error: %s\n", line)
+			}
+		}
+		// Still publish the executed tests, including their failure details.
+		// No coverage profile belongs to an incomplete selection.
+		if err := getHandler(cfg).Handle(results, stdout, stderr); err != nil {
+			cli.Writef(stderr, "sky-ci: %v\n", err)
+			return exitError
+		}
+		// Preserve a failing test's exit status even when a selection also failed.
+		if _, failed, _, _ := results.Summary(); failed > 0 {
+			return exitFailed
+		}
 		return exitError
 	}
 

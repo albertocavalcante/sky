@@ -139,6 +139,10 @@ func (r *TextReporter) ReportSummary(w io.Writer, result *RunResult) {
 	_, _ = fmt.Fprintf(w, "Results: %d passed, %d failed, %d total in %d file(s)\n",
 		passed, failed, total, files)
 
+	for _, problem := range result.SelectionErrors {
+		_, _ = fmt.Fprintf(w, "Selection error: %s\n", safeLogText(problem))
+	}
+
 	if r.ShowDuration {
 		_, _ = fmt.Fprintf(w, "Duration: %s\n", result.Duration.Round(time.Millisecond))
 	}
@@ -281,6 +285,19 @@ func (r *JUnitReporter) ReportSummary(w io.Writer, result *RunResult) {
 		suites.Errors += suite.Errors
 	}
 
+	if count := len(result.SelectionErrors); count > 0 {
+		suite := junitTestSuite{Name: "Test selection", Tests: count, Errors: count}
+		for i, problem := range result.SelectionErrors {
+			suite.TestCases = append(suite.TestCases, junitTestCase{
+				Name:  fmt.Sprintf("selection %d", i+1),
+				Error: &junitError{Message: problem, Type: "SelectionError", Content: problem},
+			})
+		}
+		suites.Suites = append(suites.Suites, suite)
+		suites.Tests += count
+		suites.Errors += count
+	}
+
 	enc := xml.NewEncoder(w)
 	enc.Indent("", "  ")
 	_, _ = fmt.Fprint(w, xml.Header)
@@ -329,6 +346,15 @@ func (r *MarkdownReporter) ReportSummary(w io.Writer, result *RunResult) {
 	_, _ = fmt.Fprintf(w, "| \u274C Failed | %d |\n", failed)
 	_, _ = fmt.Fprintf(w, "| \u23ED\uFE0F Skipped | %d |\n", skipped)
 	_, _ = fmt.Fprintln(w)
+
+	if len(result.SelectionErrors) > 0 {
+		_, _ = fmt.Fprintln(w, "### Selection errors")
+		_, _ = fmt.Fprintln(w)
+		for _, problem := range result.SelectionErrors {
+			_, _ = fmt.Fprintf(w, "- %s\n", mdfence.Code(problem))
+		}
+		_, _ = fmt.Fprintln(w)
+	}
 
 	// Failed tests section
 	if failed > 0 {
@@ -423,21 +449,26 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 	}
 
 	type jsonOutput struct {
-		Passed   int        `json:"passed"`
-		Failed   int        `json:"failed"`
-		Total    int        `json:"total"`
-		Files    int        `json:"files"`
-		Duration float64    `json:"duration_ms"`
-		Results  []jsonFile `json:"results"`
+		Passed          int        `json:"passed"`
+		Failed          int        `json:"failed"`
+		Total           int        `json:"total"`
+		Files           int        `json:"files"`
+		Duration        float64    `json:"duration_ms"`
+		SelectionErrors []string   `json:"selection_errors,omitempty"`
+		Results         []jsonFile `json:"results"`
 	}
 
+	// Count selection errors in the aggregate so older sky-ci versions also
+	// reject an incomplete run. Per-file tests still describe only executed cases.
+	failed += len(result.SelectionErrors)
 	out := jsonOutput{
-		Passed:   passed,
-		Failed:   failed,
-		Total:    passed + failed,
-		Files:    files,
-		Duration: float64(result.Duration.Milliseconds()),
-		Results:  []jsonFile{},
+		SelectionErrors: result.SelectionErrors,
+		Passed:          passed,
+		Failed:          failed,
+		Total:           passed + failed,
+		Files:           files,
+		Duration:        float64(result.Duration.Milliseconds()),
+		Results:         []jsonFile{},
 	}
 
 	for _, fr := range result.Files {
@@ -608,7 +639,12 @@ func (r *GitHubReporter) ReportSummary(w io.Writer, result *RunResult) {
 	_, _ = fmt.Fprintln(w)
 
 	// Output summary
-	if failed > 0 {
+	if len(result.SelectionErrors) > 0 {
+		for _, problem := range result.SelectionErrors {
+			_, _ = fmt.Fprintf(w, "::error title=Test selection::%s\n", escapeGitHubMessage(problem))
+		}
+		_, _ = fmt.Fprintf(w, "Incomplete selection: %d passed, %d failed (%d skipped) in %d file(s)\n", passed, failed, skipped, files)
+	} else if failed > 0 {
 		_, _ = fmt.Fprintf(w, "❌ %d/%d tests failed (%d skipped) in %d file(s)\n",
 			failed, total, skipped, files)
 	} else {

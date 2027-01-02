@@ -595,6 +595,14 @@ skytest -json .
 }
 ```
 
+When the runner finishes but a required selection matched nothing, the JSON includes a `selection_errors`
+array with a message for each error. Each message counts once toward `failed`
+and `total`. The per-file `tests` arrays list the cases the runner processed.
+For example, one passing test and one unknown name produce `passed: 1`,
+`failed: 1` and `total: 2`. `sky ci` rejects the saved report.
+A coverage run removes its previous profile at startup and writes a fresh one
+only if selection succeeds. A failing assertion still produces coverage.
+
 ### JUnit XML Output
 
 ```bash

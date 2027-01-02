@@ -392,3 +392,95 @@ func TestCoverageDefaultAndLegacyProfilesWorkAcrossTools(t *testing.T) {
 		})
 	}
 }
+
+func TestInvalidSelectionReportsAndCoverage(t *testing.T) {
+	dir, file := writeSelectionFile(t)
+	profile := filepath.Join(dir, "coverage.json")
+	for _, selected := range [][]string{{file + "::missing"}, {file + "::test_one", file + "::missing"}} {
+		if code, _, stderr := runSkytest(t, "-coverage", "-coverprofile", profile, file); code != exitOK {
+			t.Fatal(code, stderr)
+		}
+		args := append([]string{"-json", "-coverage", "-coverprofile", profile}, selected...)
+		code, report, stderr := runSkytest(t, args...)
+		if code != exitError || !strings.Contains(stderr, "missing") {
+			t.Fatalf("exit=%d stderr=%s", code, stderr)
+		}
+		var got struct {
+			Passed, Failed, Total int
+			Errors                []string `json:"selection_errors"`
+		}
+		if err := json.Unmarshal([]byte(report), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Passed != len(selected)-1 || got.Failed != 1 || got.Total != len(selected) {
+			t.Errorf("invalid counts: %+v", got)
+		}
+		if len(got.Errors) != 1 || !strings.Contains(got.Errors[0], "missing") {
+			t.Errorf("selection errors: %v", got.Errors)
+		}
+		if _, err := os.Stat(profile); !os.IsNotExist(err) {
+			t.Errorf("invalid selection left coverage at %s (stat: %v)", profile, err)
+		}
+		var out, errOut bytes.Buffer
+		if code := ci.Run([]string{"--system=generic", "--coverage-threshold=0"}, strings.NewReader(report), &out, &errOut); code != exitError || !strings.Contains(errOut.String(), "missing") {
+			t.Errorf("sky ci exit=%d stdout=%s stderr=%s", code, &out, &errOut)
+		}
+	}
+}
+
+func TestInvalidSelectionReportFormats(t *testing.T) {
+	_, file := writeSelectionFile(t)
+	for _, tc := range []struct{ flag, want string }{
+		{"-junit", `errors="1"`},
+		{"-markdown", "Selection errors"},
+		{"-github", "::error"},
+	} {
+		code, report, _ := runSkytest(t, tc.flag, file+"::test_one", file+"::missing")
+		if code != exitError || !strings.Contains(report, tc.want) || !strings.Contains(report, "missing") {
+			t.Errorf("%s exit=%d report=%s", tc.flag, code, report)
+		}
+	}
+}
+
+func TestCoverageWithFailedAssertionAndSelection(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "fail_test.star")
+	if err := os.WriteFile(file, []byte("def test_bad():\n    assert.eq(1, 2)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	profile := filepath.Join(dir, "coverage.json")
+	args := []string{"-json", "-coverage", "-coverprofile", profile, file + "::test_bad"}
+	if code, _, stderr := runSkytest(t, args...); code != exitFailed {
+		t.Fatalf("failed assertion: exit=%d stderr=%s", code, stderr)
+	}
+	if _, err := os.Stat(profile); err != nil {
+		t.Fatalf("missing failed test coverage: %v", err)
+	}
+	code, report, stderr := runSkytest(t, append(args, file+"::missing")...)
+	if code != exitFailed || !strings.Contains(report, "missing") || !strings.Contains(report, "test_bad") {
+		t.Fatalf("mixed failure: exit=%d report=%s stderr=%s", code, report, stderr)
+	}
+	var out, errOut bytes.Buffer
+	if code := ci.Run([]string{"--system=generic"}, strings.NewReader(report), &out, &errOut); code != exitFailed || !strings.Contains(errOut.String(), "missing") || !strings.Contains(out.String(), "test_bad") {
+		t.Errorf("sky ci exit=%d stdout=%s stderr=%s", code, &out, &errOut)
+	}
+	summary := filepath.Join(dir, "summary.md")
+	output := filepath.Join(dir, "output")
+	t.Setenv("GITHUB_STEP_SUMMARY", summary)
+	t.Setenv("GITHUB_OUTPUT", output)
+	out.Reset()
+	errOut.Reset()
+	code = ci.Run([]string{"--system=github", "--coverage-threshold=75"}, strings.NewReader(report), &out, &errOut)
+	if code != exitFailed || !strings.Contains(out.String(), "test_bad") || !strings.Contains(out.String(), "missing") {
+		t.Errorf("GitHub exit=%d stdout=%s stderr=%s", code, &out, &errOut)
+	}
+	if data, err := os.ReadFile(summary); err != nil || !bytes.Contains(data, []byte("test_bad")) || !bytes.Contains(data, []byte("missing")) {
+		t.Errorf("summary=%s err=%v", data, err)
+	}
+	if data, err := os.ReadFile(output); err != nil || !bytes.Contains(data, []byte("failed=2\n")) || bytes.Contains(data, []byte("coverage=")) {
+		t.Errorf("output=%s err=%v", data, err)
+	}
+	if _, err := os.Stat(profile); !os.IsNotExist(err) {
+		t.Errorf("invalid selection left coverage at %s (stat: %v)", profile, err)
+	}
+}

@@ -8,12 +8,13 @@ import (
 // TestResults mirrors the JSON emitted by `skytest -json`
 // (see tester.JSONReporter in internal/starlark/tester/reporter.go).
 type TestResults struct {
-	Passed     int          `json:"passed"`
-	Failed     int          `json:"failed"`
-	Total      int          `json:"total"`
-	Files      int          `json:"files"`
-	DurationMS float64      `json:"duration_ms"`
-	Results    []FileResult `json:"results"`
+	Passed          int          `json:"passed"`
+	Failed          int          `json:"failed"`
+	Total           int          `json:"total"`
+	Files           int          `json:"files"`
+	DurationMS      float64      `json:"duration_ms"`
+	SelectionErrors []string     `json:"selection_errors,omitempty"`
+	Results         []FileResult `json:"results"`
 
 	// hasAggregate is set when the input carried the aggregate counts.
 	hasAggregate bool
@@ -79,10 +80,11 @@ func (r *TestResults) Summary() (passed, failed, skipped, total int) {
 	// Only trust the aggregate when it is complete and consistent with the
 	// individual results; otherwise a partial or stale aggregate could hide
 	// failures that the per-test entries show.
-	if !r.hasAggregate || r.Failed != tFailed || r.Passed > tPassed || r.Total != r.Passed+r.Failed {
+	// A selection error contributes to the aggregate but has no per-test entry.
+	if !r.hasAggregate || r.Failed != tFailed+len(r.SelectionErrors) || r.Passed > tPassed || r.Total != r.Passed+r.Failed {
 		return tPassed, tFailed, 0, tPassed + tFailed
 	}
-	passed, failed, total = r.Passed, r.Failed, r.Total
+	passed, failed, total = r.Passed, tFailed, r.Passed+tFailed
 	if extra := tPassed - passed; extra > 0 {
 		skipped = extra
 	}

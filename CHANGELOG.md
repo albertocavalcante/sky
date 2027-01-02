@@ -34,6 +34,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skydap`** directs you to `skytest` when a fixture could override a test
   parameter's default. Previously, the debugger could pass a failing test.
 
+- **`sky test`** includes unmatched selections in saved reports. `sky ci`
+  rejects the incomplete run, and `-coverage` leaves no partial profile.
+
 ## v0.1.0-rc.4 (2027-01-02)
 
 [Download](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.4) ·
