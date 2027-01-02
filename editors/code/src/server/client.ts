@@ -53,6 +53,16 @@ export function createServer(
     )
   );
 
+  // skyls takes its workspace roots at initialize. The server lifecycle
+  // replaces an in-flight start and ignores restart requests after disposal.
+  ctx.registerDisposable(
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      if (vscode.workspace.isTrusted) {
+        void server.restart();
+      }
+    })
+  );
+
   server.onDidChangeState((state) => {
     switch (state.status) {
       case "starting":

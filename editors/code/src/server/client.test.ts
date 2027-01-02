@@ -16,11 +16,18 @@ const mocks = vi.hoisted(() => ({
   showErrorMessage: vi.fn().mockResolvedValue(undefined),
   createWatcher: vi.fn(),
   registerProvider: vi.fn().mockReturnValue({ dispose: vi.fn() }),
+  folderChange: vi.fn(),
+  trusted: true,
+  restart: vi.fn().mockResolvedValue({ status: "running" }),
   createLanguageServer: vi.fn(),
 }));
 
 vi.mock("vscode", () => ({
   workspace: {
+    get isTrusted(): boolean {
+      return mocks.trusted;
+    },
+    onDidChangeWorkspaceFolders: mocks.folderChange,
     createFileSystemWatcher: mocks.createWatcher,
     registerTextDocumentContentProvider: mocks.registerProvider,
     getConfiguration: (): { get: () => string } => ({ get: (): string => mocks.config.path }),
@@ -47,6 +54,7 @@ function setUp(extensionMode = 1): Setup {
   mocks.createLanguageServer.mockImplementationOnce((given: LanguageServerOptions) => {
     options = given;
     return {
+      restart: mocks.restart,
       onDidChangeState: (listener: typeof report): void => {
         report = listener;
       },
@@ -68,6 +76,8 @@ const missing: ServerState = { status: "failed", reason: "not-found", message: "
 describe("createServer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.trusted = true;
+    mocks.folderChange.mockReturnValue({ dispose: vi.fn() });
     mocks.config.path = "";
     mocks.createWatcher
       .mockReset()
@@ -85,6 +95,20 @@ describe("createServer", () => {
     });
     mocks.config.path = "/second/skyls";
     expect(launch()).toMatchObject({ command: "/second/skyls" });
+  });
+
+  it("restarts for workspace additions and removals only while trusted", () => {
+    const { ctx } = setUp();
+    const listener = mocks.folderChange.mock.calls[0]?.[0] as (event: unknown) => void;
+    expect(listener).toBeTypeOf("function");
+    listener({ added: [{}], removed: [] });
+    listener({ added: [], removed: [{}] });
+    expect(mocks.restart).toHaveBeenCalledTimes(2);
+    mocks.trusted = false;
+    listener({ added: [{}], removed: [] });
+    expect(mocks.restart).toHaveBeenCalledTimes(2);
+    ctx.dispose();
+    expect(mocks.folderChange.mock.results[0]?.value.dispose).toHaveBeenCalledOnce();
   });
 
   it("runs skyls from PATH by default, and is verbose in development", () => {

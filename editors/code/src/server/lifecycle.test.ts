@@ -62,6 +62,9 @@ interface Ui {
   text: string;
   errors: string[];
   log: string[];
+  trusted: boolean;
+  folders: { uri: { toString: () => string }; name: string; index: number }[];
+  folderChanges: EventEmitter<unknown>;
 }
 
 class Disposable {
@@ -104,12 +107,18 @@ function createVscode(ui: Ui): object {
       tabGroups: anything({ all: [] }),
     }),
     workspace: anything({
+      get isTrusted() {
+        return ui.trusted;
+      },
+      get workspaceFolders() {
+        return ui.folders;
+      },
+      onDidChangeWorkspaceFolders: ui.folderChanges.event,
       getConfiguration: () => ({
         get: (key: string): unknown => (key === "server.path" ? ui.path : undefined),
       }),
       textDocuments: [],
       notebookDocuments: [],
-      workspaceFolders: undefined,
     }),
   });
 }
@@ -147,6 +156,7 @@ process.stdin.on("data", (data) => {
     if (mode === "silent" || mode === "stubborn") continue;
     if (mode === "wedged" && message.method !== "initialize") continue;
     if (message.method === "exit") process.exit(0);
+    if (message.method === "initialize") fs.appendFileSync(__dirname + "/roots", JSON.stringify(message.params.workspaceFolders) + "\\n");
     if (message.id === undefined) continue;
     const reply = { jsonrpc: "2.0", id: message.id };
     if (mode === "refuse") reply.error = { code: -32603, message: "no thanks" };
@@ -181,7 +191,15 @@ class Harness {
   private readonly directory = realpathSync(mkdtempSync(join(tmpdir(), "sky-server-")));
 
   constructor() {
-    this.ui = { path: join(this.directory, "skyls"), text: "", errors: [], log: [] };
+    this.ui = {
+      path: join(this.directory, "skyls"),
+      text: "",
+      errors: [],
+      log: [],
+      trusted: true,
+      folders: [],
+      folderChanges: new EventEmitter(),
+    };
     const vscodeStub = createVscode(this.ui);
     const nodeRequire = createRequire(__filename);
     const module = { exports: {} };
@@ -259,6 +277,16 @@ class Harness {
     );
   }
 
+  async waitForRoots(expected: unknown): Promise<void> {
+    await vi.waitFor(
+      () => {
+        const records = readFileSync(join(this.directory, "roots"), "utf8").trim().split("\n");
+        expect(JSON.parse(records.at(-1) ?? "null")).toEqual(expected);
+      },
+      { timeout: 5000 }
+    );
+  }
+
   crash(): void {
     const pid = this.runs().at(-1)?.pid;
     if (pid !== undefined) {
@@ -327,6 +355,44 @@ describe.skipIf(process.platform === "win32")("server process", options, () => {
       expect(h.alive()).toEqual([false, false]);
       expect(h.ui.errors).toEqual([]);
       expect(h.ui.log.join("\n")).not.toMatch(/did not shut down cleanly|process ended/u);
+    })
+  );
+
+  it(
+    "uses the latest roots after changes during startup, removal and disposal",
+    withHarness(async (h) => {
+      h.install("silent", "good");
+      const first = h.restart();
+      await h.waitForRuns(1);
+      const a = {
+        uri: { scheme: "file", fsPath: "/a", toString: (): string => "file:///a" },
+        name: "a",
+        index: 0,
+      };
+      const b = {
+        uri: { scheme: "file", fsPath: "/b", toString: (): string => "file:///b" },
+        name: "b",
+        index: 1,
+      };
+      h.ui.folders = [a];
+      h.ui.folderChanges.fire({ added: [a], removed: [] });
+      h.ui.folders = [a, b];
+      h.ui.folderChanges.fire({ added: [b], removed: [] });
+      await first;
+      await h.waitForRoots([
+        { uri: "file:///a", name: "a" },
+        { uri: "file:///b", name: "b" },
+      ]);
+      h.ui.folders = [b];
+      h.ui.folderChanges.fire({ added: [], removed: [a] });
+      await h.waitForRoots([{ uri: "file:///b", name: "b" }]);
+      const count = h.runs().length;
+      const stopping = h.dispose();
+      h.ui.folderChanges.fire({ added: [a], removed: [] });
+      await stopping;
+      h.ui.folderChanges.fire({ added: [a], removed: [] });
+      expect(h.runs()).toHaveLength(count);
+      expect(h.alive().every((alive) => !alive)).toBe(true);
     })
   );
 
