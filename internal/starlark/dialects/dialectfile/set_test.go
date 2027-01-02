@@ -375,6 +375,10 @@ func TestFormatStyleInheritance(t *testing.T) {
 		parse(t, "a.pyi", `dialect(name = "a", extends = "b")`),
 		parse(t, "b.pyi", `dialect(name = "b", extends = "a")`),
 	})
+	misnamed := Unchecked([]*File{
+		parse(t, "starlark.pyi", `dialect(name = "starlark", format_style = "lucicfg")`),
+		parse(t, "plain.pyi", `dialect(name = "plain")`),
+	})
 	for _, tc := range []struct {
 		set  *Set
 		name string
@@ -386,6 +390,8 @@ func TestFormatStyleInheritance(t *testing.T) {
 		{checked, "other", false},
 		{Unchecked(files), "child", true},
 		{loop, "a", false},
+		{misnamed, "starlark", false},
+		{misnamed, "plain", false},
 		{nil, "base", false},
 	} {
 		if got := tc.set.Style(tc.name).TightClosing; got != tc.want {

@@ -147,6 +147,21 @@ func TestDialectFileFormatStyleWithMistake(t *testing.T) {
 	}
 }
 
+// Sky refuses a dialect file with the name of a built-in dialect, so it has no effect.
+func TestDialectFileFormatStyleOfBuiltIn(t *testing.T) {
+	const comma = "f(\n    a,\n    **b,\n)\n"
+	for name, file := range map[string]string{"bazel": "a.bzl", "buck2": "BUCK", "starlark": "a.star"} {
+		enter(t, map[string]string{
+			"sky.toml": "[dialect]\ndefinitions = [\"d.pyi\"]\n",
+			"d.pyi":    "dialect(name = \"" + name + "\", format_style = \"lucicfg\")\n",
+			file:       comma,
+		})
+		if code, stdout, stderr := skyfmt("", file); code != exitOK || stdout != comma || !strings.Contains(stderr, name) {
+			t.Errorf("%s: code %d, stderr %q, got\n%s", name, code, stderr, stdout)
+		}
+	}
+}
+
 // Writing a directory leaves the dialect file alone, although it looks like Starlark.
 func TestDialectFileIsNotFormatted(t *testing.T) {
 	const text = "dialect(name='deploy', files=['*.deploy'])\n"

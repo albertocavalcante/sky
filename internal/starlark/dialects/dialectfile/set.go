@@ -274,7 +274,7 @@ func (s *Set) Dialect(name string) *Dialect {
 func (s *Set) Style(dialect string) Style {
 	for range maxExtends {
 		f := s.File(dialect)
-		if f == nil {
+		if f == nil || dialect == Base { // an Unchecked set can have a file with that name
 			break
 		}
 		if f.FormatStyle != "" {

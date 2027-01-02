@@ -92,7 +92,8 @@ func (c *Classifier) AllowsWhile(dialect string) bool {
 // TightClosing reports whether the formatter of the host closes brackets as older
 // versions of buildifier do: see formatter.TightClosing.
 func (c *Classifier) TightClosing(dialect string) bool {
-	return c.defined.Style(dialect).TightClosing
+	// The name of a built-in dialect in a file is a mistake. It must not change BUILD files.
+	return !builtIn(dialect) && c.defined.Style(dialect).TightClosing
 }
 
 // FlagDialect returns the name of the dialect that the --dialect flag asks for, or "".
