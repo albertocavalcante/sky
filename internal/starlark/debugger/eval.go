@@ -616,7 +616,7 @@ func (a *Adapter) execInstrumentedSource(thread *starlark.Thread, serverPath str
 	filename := serverPath // frame positions and relative loads retain this name
 	serverPath = a.cachedCanonicalPath(filename)
 	a.mu.Lock()
-	first := !containsString(a.loadedPaths, serverPath)
+	first := !slices.Contains(a.loadedPaths, serverPath)
 	refresh := first && !noDebug && (a.launch.UseTestConfig || a.launch.UseTestFixtures || a.launch.awaitPreludeCompilation(serverPath))
 	sess := a.sess
 	if first {
@@ -668,15 +668,6 @@ func removeLoaded(file *syntax.File, globals starlark.StringDict) {
 			}
 		}
 	}
-}
-
-func containsString(items []string, target string) bool {
-	for _, s := range items {
-		if s == target {
-			return true
-		}
-	}
-	return false
 }
 
 func (a *Adapter) makeBreakpointBuiltin() *starlark.Builtin {
@@ -895,40 +886,29 @@ func (a *Adapter) evalCondition(thread *starlark.Thread, pos syntax.Position, ex
 }
 
 func (a *Adapter) shouldTriggerFunctionBreakpoint(thread *starlark.Thread, pos syntax.Position, bp *functionBreakpoint) bool {
-	if bp.condition != "" {
-		match, err := a.evalCondition(thread, pos, bp.condition)
-		if err != nil {
-			a.mu.Lock()
-			sess := a.sess
-			a.mu.Unlock()
-			if sess != nil {
-				_ = sess.SendOutput("console", fmt.Sprintf("function breakpoint condition error (%q): %v\n", bp.condition, err))
-			}
-			return true
-		}
-		if !match {
-			return false
-		}
-	}
-
-	a.mu.Lock()
-	bp.hits++
-	hits := bp.hits
-	hc := bp.hitCond
-	a.mu.Unlock()
-
-	return hc.matches(hits)
+	return a.shouldTriggerBreakpointCond(thread, pos, bp.condition, &bp.hits, bp.hitCond, "function breakpoint")
 }
 
 func (a *Adapter) shouldTriggerBreakpoint(thread *starlark.Thread, pos syntax.Position, bp *lineBreakpoint) bool {
-	if bp.condition != "" {
-		match, err := a.evalCondition(thread, pos, bp.condition)
+	return a.shouldTriggerBreakpointCond(thread, pos, bp.condition, &bp.hits, bp.hitCond, "breakpoint")
+}
+
+func (a *Adapter) shouldTriggerBreakpointCond(
+	thread *starlark.Thread,
+	pos syntax.Position,
+	condition string,
+	hits *int,
+	hitCond hitCondOp,
+	label string,
+) bool {
+	if condition != "" {
+		match, err := a.evalCondition(thread, pos, condition)
 		if err != nil {
 			a.mu.Lock()
 			sess := a.sess
 			a.mu.Unlock()
 			if sess != nil {
-				_ = sess.SendOutput("console", fmt.Sprintf("breakpoint condition error (%q): %v\n", bp.condition, err))
+				_ = sess.SendOutput("console", fmt.Sprintf("%s condition error (%q): %v\n", label, condition, err))
 			}
 			return true
 		}
@@ -938,12 +918,11 @@ func (a *Adapter) shouldTriggerBreakpoint(thread *starlark.Thread, pos syntax.Po
 	}
 
 	a.mu.Lock()
-	bp.hits++
-	hits := bp.hits
-	hc := bp.hitCond
+	*hits++
+	count := *hits
 	a.mu.Unlock()
 
-	return hc.matches(hits)
+	return hitCond.matches(count)
 }
 
 func (h hitCondOp) matches(hits int) bool {
@@ -1276,18 +1255,12 @@ func (a *Adapter) expandScope(p *pausedContext, frameIdx int, scopeName string, 
 
 func (a *Adapter) expandValue(val starlark.Value, frameIdx, start, count int) []dap.Variable {
 	switch v := val.(type) {
-	case *starlark.List:
-		lo, hi := handles.Page(v.Len(), start, count)
+	case *starlark.List, starlark.Tuple:
+		seq := v.(starlark.Indexable)
+		lo, hi := handles.Page(seq.Len(), start, count)
 		out := make([]dap.Variable, 0, hi-lo)
 		for i := lo; i < hi; i++ {
-			out = append(out, a.formatVariable(strconv.Itoa(i), v.Index(i), frameIdx))
-		}
-		return out
-	case starlark.Tuple:
-		lo, hi := handles.Page(v.Len(), start, count)
-		out := make([]dap.Variable, 0, hi-lo)
-		for i := lo; i < hi; i++ {
-			out = append(out, a.formatVariable(strconv.Itoa(i), v.Index(i), frameIdx))
+			out = append(out, a.formatVariable(strconv.Itoa(i), seq.Index(i), frameIdx))
 		}
 		return out
 	case *starlark.Dict:
@@ -1307,17 +1280,6 @@ func (a *Adapter) expandValue(val starlark.Value, frameIdx, start, count int) []
 		out := make([]dap.Variable, 0, hi-lo)
 		for i, elem := range elems[lo:hi] {
 			out = append(out, a.formatVariable(strconv.Itoa(lo+i), elem, frameIdx))
-		}
-		return out
-	case *starlarkstruct.Struct:
-		names := v.AttrNames()
-		lo, hi := handles.Page(len(names), start, count)
-		out := make([]dap.Variable, 0, hi-lo)
-		for _, name := range names[lo:hi] {
-			attr, err := v.Attr(name)
-			if err == nil && attr != nil {
-				out = append(out, a.formatVariable(name, attr, frameIdx))
-			}
 		}
 		return out
 	case starlark.HasAttrs:

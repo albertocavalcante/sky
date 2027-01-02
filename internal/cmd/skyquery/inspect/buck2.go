@@ -3,6 +3,8 @@ package inspect
 import (
 	"fmt"
 	"strings"
+
+	"github.com/albertocavalcante/sky/internal/starlark/dialects/targetlabel"
 )
 
 // parseBuck2 reads the provider and action JSON for exactly one configured
@@ -85,18 +87,14 @@ func parseBuck2(label string, providers, actions []byte) (observation, error) {
 
 // buck2Label accepts an explicit cell or the root-cell shorthand only.
 func buck2Label(label string) (string, error) {
-	if strings.HasPrefix(label, "//") {
-		label = "root" + label
-	}
-	cell, rest, ok := strings.Cut(label, "//")
-	if !ok || cell == "" || strings.ContainsAny(cell, " /:\t\r\n`()") || strings.ContainsAny(rest, " \t\r\n`()") {
+	parsed, err := targetlabel.Buck2(label)
+	if err != nil {
 		return "", fmt.Errorf("invalid Buck2 target label %q", label)
 	}
-	pkg, name, ok := strings.Cut(rest, ":")
-	if !ok || name == "" || strings.Contains(name, ":") || strings.HasPrefix(pkg, "/") {
-		return "", fmt.Errorf("invalid Buck2 target label %q", label)
+	if parsed.Cell() == "" {
+		return "root" + parsed.String(), nil
 	}
-	return label, nil
+	return parsed.String(), nil
 }
 
 func buck2ConfiguredLabel(target string) (string, bool) {

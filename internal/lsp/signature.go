@@ -608,15 +608,6 @@ func (s *Server) getBuiltinSignature(name string, uri string) *builtins.Signatur
 		}
 	}
 
-	// Also check types (they can be called as constructors)
-	for i := range b.Types {
-		if b.Types[i].Name == name {
-			// Type constructors don't have explicit params, but some types have them
-			// in the Functions list (like dict()). For now, return nil for pure types.
-			continue
-		}
-	}
-
 	return nil
 }
 

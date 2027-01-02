@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -482,39 +481,12 @@ func parsePolicyList(d *starlark.Dict, key string, dst *[]string) error {
 
 // parseLintConfig parses the lint section from a Starlark dict.
 func parseLintConfig(d *starlark.Dict, cfg *skyconfig.LintConfig) error {
-	// enable
-	if v, found, _ := d.Get(starlark.String("enable")); found {
-		list, ok := v.(*starlark.List)
-		if !ok {
-			return fmt.Errorf("enable must be a list, got %s", v.Type())
-		}
-		cfg.Enable = nil
-		for i := 0; i < list.Len(); i++ {
-			s, ok := starlark.AsString(list.Index(i))
-			if !ok {
-				return fmt.Errorf("enable[%d] must be a string", i)
-			}
-			cfg.Enable = append(cfg.Enable, s)
-		}
+	if err := parseStringList(d, "enable", &cfg.Enable); err != nil {
+		return err
 	}
-
-	// disable
-	if v, found, _ := d.Get(starlark.String("disable")); found {
-		list, ok := v.(*starlark.List)
-		if !ok {
-			return fmt.Errorf("disable must be a list, got %s", v.Type())
-		}
-		cfg.Disable = nil
-		for i := 0; i < list.Len(); i++ {
-			s, ok := starlark.AsString(list.Index(i))
-			if !ok {
-				return fmt.Errorf("disable[%d] must be a string", i)
-			}
-			cfg.Disable = append(cfg.Disable, s)
-		}
+	if err := parseStringList(d, "disable", &cfg.Disable); err != nil {
+		return err
 	}
-
-	// warnings_as_errors
 	if v, found, _ := d.Get(starlark.String("warnings_as_errors")); found {
 		b, ok := v.(starlark.Bool)
 		if !ok {
@@ -639,9 +611,22 @@ func parseTables(d *starlark.Dict, key string, parse func(*starlark.Dict) error)
 // but are never read.
 func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
 	isKnown := make(map[string]bool, len(known))
+	hasChildren := make(map[string]bool, len(known))
 	for _, k := range known {
 		isKnown[k] = true
+		for i := strings.IndexByte(k, '.'); i >= 0; {
+			hasChildren[k[:i]] = true
+			next := strings.IndexByte(k[i+1:], '.')
+			if next < 0 {
+				break
+			}
+			i += 1 + next
+		}
 	}
+	return collectUnknownDictKeys(d, prefix, isKnown, hasChildren)
+}
+
+func collectUnknownDictKeys(d *starlark.Dict, prefix string, isKnown, hasChildren map[string]bool) []string {
 	var unknown []string
 	items := d.Items()
 	sort.Slice(items, func(i, j int) bool { return items[i][0].String() < items[j][0].String() })
@@ -663,15 +648,15 @@ func unknownDictKeys(d *starlark.Dict, prefix string, known []string) []string {
 		}
 		switch value := kv[1].(type) {
 		case *starlark.Dict:
-			unknown = append(unknown, unknownDictKeys(value, path+".", known)...)
+			unknown = append(unknown, collectUnknownDictKeys(value, path+".", isKnown, hasChildren)...)
 		case *starlark.List:
 			// Only a list of tables has keys. The others report a wrong element.
-			if !slices.ContainsFunc(known, func(k string) bool { return strings.HasPrefix(k, path+".") }) {
+			if !hasChildren[path] {
 				continue
 			}
 			for i := range value.Len() {
 				if sub, ok := value.Index(i).(*starlark.Dict); ok {
-					unknown = append(unknown, unknownDictKeys(sub, path+".", known)...)
+					unknown = append(unknown, collectUnknownDictKeys(sub, path+".", isKnown, hasChildren)...)
 				}
 			}
 		}
