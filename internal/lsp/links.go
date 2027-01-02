@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
@@ -393,4 +394,50 @@ func withinWorkspace(root, target string) bool {
 	}
 	rel, err := filepath.Rel(realRoot, realTarget)
 	return err == nil && rel != "." && filepath.IsLocal(rel)
+}
+
+// confinement answers withinWorkspace for many files, and resolves the links of each
+// directory once. It is for one request, because links can change, and safe for
+// concurrent use.
+type confinement struct {
+	mu       sync.Mutex
+	resolved map[string]string
+}
+
+func (c *confinement) within(root, target string) bool {
+	// Only the directories of a file can have links then.
+	info, err := os.Lstat(target)
+	if err != nil || !info.Mode().IsRegular() {
+		return withinWorkspace(root, target)
+	}
+	realRoot, err := c.resolve(root)
+	if err != nil {
+		return false
+	}
+	realDir, err := c.resolve(filepath.Dir(target))
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(realRoot, filepath.Join(realDir, filepath.Base(target)))
+	return err == nil && rel != "." && filepath.IsLocal(rel)
+}
+
+func (c *confinement) resolve(dir string) (string, error) {
+	c.mu.Lock()
+	resolved, ok := c.resolved[dir]
+	c.mu.Unlock()
+	if ok {
+		return resolved, nil
+	}
+	resolved, err := resolvedExistingPrefix(dir)
+	if err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.resolved == nil {
+		c.resolved = make(map[string]string)
+	}
+	c.resolved[dir] = resolved
+	return resolved, nil
 }
