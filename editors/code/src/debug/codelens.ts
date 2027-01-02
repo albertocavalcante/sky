@@ -25,7 +25,7 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
   const provider: vscode.CodeLensProvider = {
     onDidChangeCodeLenses: changed.event,
     provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
-      if (document.uri.scheme !== "file" || !isStarlarkTestFile(document.uri.fsPath)) {
+      if (!isTestUri(document.uri)) {
         return [];
       }
       if (
@@ -66,20 +66,7 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
     vscode.languages.registerCodeLensProvider({ language: "starlark", scheme: "file" }, provider)
   );
 
-  ctx.registerCommand("sky-starlark.debugTest", async (...rawArgs: unknown[]): Promise<void> => {
-    if (!vscode.workspace.isTrusted) {
-      void vscode.window.showWarningMessage(
-        "Trust this workspace before debugging Starlark tests."
-      );
-      return;
-    }
-    const uri = rawArgs[0] instanceof vscode.Uri ? rawArgs[0] : undefined;
-    const testName =
-      typeof rawArgs[1] === "string" && rawArgs[1].length > 0 ? rawArgs[1] : undefined;
-    const targetUri = await resolveSavedFileUri(uri, "Open a saved Starlark test file to debug.");
-    if (targetUri === undefined) {
-      return;
-    }
+  registerTestCommand(ctx, "sky-starlark.debugTest", async (targetUri, testName) => {
     const folder = vscode.workspace.getWorkspaceFolder(targetUri);
     const started = await vscode.debug.startDebugging(
       folder,
@@ -90,14 +77,7 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
     }
   });
 
-  ctx.registerCommand("sky-starlark.runTest", async (...rawArgs: unknown[]): Promise<void> => {
-    const uri = rawArgs[0] instanceof vscode.Uri ? rawArgs[0] : undefined;
-    const testName =
-      typeof rawArgs[1] === "string" && rawArgs[1].length > 0 ? rawArgs[1] : undefined;
-    const targetUri = await resolveSavedFileUri(uri, "Open a saved Starlark test file to run.");
-    if (targetUri === undefined) {
-      return;
-    }
+  registerTestCommand(ctx, "sky-starlark.runTest", async (targetUri, testName) => {
     const folder = vscode.workspace.getWorkspaceFolder(targetUri);
     const command = configuredTestPath();
     const selector = testName === undefined ? targetUri.fsPath : `${targetUri.fsPath}::${testName}`;
@@ -118,25 +98,55 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
   });
 }
 
-async function resolveSavedFileUri(
-  explicitUri: vscode.Uri | undefined,
-  emptyWarning: string
-): Promise<vscode.Uri | undefined> {
-  const targetUri = explicitUri ?? vscode.window.activeTextEditor?.document.uri;
-  if (targetUri?.scheme !== "file") {
-    void vscode.window.showWarningMessage(emptyWarning);
-    return undefined;
-  }
-  const openDoc = vscode.workspace.textDocuments.find(
-    (doc) => doc.uri.toString() === targetUri.toString()
-  );
-  if (openDoc?.isDirty === true) {
-    const saved = await openDoc.save();
-    if (!saved) {
-      return undefined;
+/** Both palette and inline actions must validate the selection before any side effect. */
+function registerTestCommand(
+  ctx: ExtensionContext,
+  command: string,
+  launch: (uri: vscode.Uri, testName: string | undefined) => Promise<void>
+): void {
+  ctx.registerCommand(command, async (...args: unknown[]) => {
+    if (!vscode.workspace.isTrusted) {
+      void vscode.window.showWarningMessage("Trust this workspace before running Starlark tests.");
+      return;
     }
+
+    // Only a palette invocation can fall back to the active editor.
+    const uri = args.length === 0 ? vscode.window.activeTextEditor?.document.uri : args[0];
+    const name = args[1];
+    if (
+      !(uri instanceof vscode.Uri) ||
+      !isTestUri(uri) ||
+      args.length > 2 ||
+      (name !== undefined && (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)))
+    ) {
+      void vscode.window.showWarningMessage(
+        "Open a saved *_test.star or test_*.star file to run tests."
+      );
+      return;
+    }
+
+    const doc = vscode.workspace.textDocuments.find(
+      (item) => item.uri.toString() === uri.toString()
+    );
+    if (doc && !(await saveTestDocument(doc))) {
+      void vscode.window.showWarningMessage("Save the test file and try again.");
+      return;
+    }
+    await launch(uri, name);
+  });
+}
+
+async function saveTestDocument(doc: vscode.TextDocument): Promise<boolean> {
+  try {
+    const saved = doc.isDirty ? await doc.save() : true;
+    return saved && !doc.isClosed && !doc.isDirty;
+  } catch {
+    return false;
   }
-  return targetUri;
+}
+
+function isTestUri(uri: vscode.Uri): boolean {
+  return uri.scheme === "file" && isStarlarkTestFile(uri.fsPath);
 }
 
 export function configuredTestPath(): string {
