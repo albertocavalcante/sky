@@ -24,7 +24,7 @@ func TestUnwritableOutputFails(t *testing.T) {
 	for _, args := range [][]string{{"-j", "1"}, {"-j", "2"}, {"-json"}, {"-junit"}, {"-markdown"}, {"-github"}} {
 		var stderr bytes.Buffer
 		code := RunWithIO(context.Background(), append(args, dir), nil, fullDisk{}, &stderr)
-		if code != exitError || !strings.Contains(stderr.String(), "no space left on device") {
+		if code != exitError || !strings.Contains(stderr.String(), "skytest: writing output: no space left on device") {
 			t.Errorf("%q: exit %d, stderr %q", args, code, stderr.String())
 		}
 	}

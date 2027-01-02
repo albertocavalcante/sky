@@ -25,9 +25,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
-- **skyfmt**, **skytest**, **skyrepl** and **sky-ci** fail if their output
-  cannot be written, for example on a full disk. They used to exit 0 with an
-  empty or cut file.
+- **skyfmt**, **skytest**, **skyrepl** and **sky-ci** fail if they cannot
+  write to standard output, for example on a full disk. They used to exit 0
+  with an empty or cut file.
 - **skyls** finds references in the workspace files that load the symbol, also
   under an alias. It used to list only those in the current file.
 - **`skytest -github`** names the right file when a test file has a syntax
