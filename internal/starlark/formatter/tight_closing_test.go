@@ -26,9 +26,13 @@ func TestTightClosing(t *testing.T) {
 		{"parameters", "def f(\n        a,\n        b = 1,\n):\n    pass\n", "def f(\n        a,\n        b = 1):\n    pass\n"},
 		{"starred parameters", "def f(\n        *a,\n        **b\n):\n    pass\n", "def f(\n        *a,\n        **b):\n    pass\n"},
 		{"default", "def f(\n        a = g(\n            **b,\n        ),\n):\n    pass\n", "def f(\n        a = g(\n            **b\n        )):\n    pass\n"},
-		// The old version moves these comments behind the colon and into the body.
-		{"comment behind a parameter", "def f(\n        a,  # c\n):\n    pass\n", "def f(\n        a,  # c\n):\n    pass\n"},
-		{"comment after the parameters", "def f(\n        a,\n        # c\n):\n    pass\n", "def f(\n        a,\n        # c\n):\n    pass\n"},
+		{"bracket alone on a line", "def f(a, b\n):\n    pass\n", "def f(a, b):\n    pass\n"},
+		{"comma and bracket on a line", "def f(a\n    , ):\n    pass\n", "def f(a):\n    pass\n"},
+		{"some parameters on a line", "def f(a, b,\n    c\n):\n    pass\n", "def f(\n        a,\n        b,\n        c):\n    pass\n"},
+		// Here 10.2.0 does this. The version of lucicfg moves the comments behind the colon
+		// and into the body.
+		{"comment behind a parameter", "def f(\n        a,  # c\n):\n    pass\n", "def f(\n        a  # c\n):\n    pass\n"},
+		{"comment after the parameters", "def f(\n        a,\n        # c\n):\n    pass\n", "def f(\n        a\n        # c\n):\n    pass\n"},
 	} {
 		for _, engine := range []formatter.Engine{formatter.Default, formatter.Buildtools, formatter.CST} {
 			sources := map[string]string{tc.src: tc.want}

@@ -216,7 +216,7 @@ func TestParseErrors(t *testing.T) {
 		{"dialect(name = \"a\", load_suffix = \"a/.sky\")", `load_suffix "a/.sky": it must start with "."`},
 		{"dialect(name = \"a\", load_suffix = \".a/b\")", `load_suffix ".a/b": it is a file suffix`},
 		{"dialect(name = \"a\", load_suffix = [])", `expected a string`},
-		{"dialect(name = \"a\", format_style = \"gofmt\")", `x:1:36: unknown format_style "gofmt" (known: lucicfg; if it is new, update Sky)`},
+		{"dialect(name = \"a\", format_style = \"gofmt\")", `x:1:36: unknown format_style "gofmt" (known: buildifier@10.2, lucicfg; if it is new, update Sky)`},
 		{"dialect(name = \"a\", format_style = \"\")", `unknown format_style ""`},
 		{"dialect(name = \"a\", format_style = [])", `expected a string`},
 		{"dialect(name = \"a\", format = 1)", `x:1:21: format must be the first setting`},
