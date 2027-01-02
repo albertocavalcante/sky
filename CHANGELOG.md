@@ -22,6 +22,9 @@ Sky is a pre-release: commands, flags and output can still change.
 - Running tests in VS Code leaves the coverage report configured in
   `sky.toml` intact, even when running one test or one file.
 
+- `sky test . hello_test.star::test_greet` runs every test found by `.` once.
+  Adding a named test can no longer hide failures in the same file.
+
 - **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
   and provider fields added through loops such as `enumerate([attrs])` or
   a dictionary literal's `.items()`.

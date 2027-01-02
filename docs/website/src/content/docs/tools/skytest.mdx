@@ -48,6 +48,10 @@ current directory for it. `dir::name` searches only that directory unless you gi
 `-r`. A glob before `::` is rejected. A selector that names a test that does not
 exist is an error. `-k` applies on top of a selector.
 
+Paths add tests to the run. For example, `skytest . math_test.star::test_addition`
+runs every test found by `.`, including `test_addition` just once. To run only
+that test, use `skytest math_test.star::test_addition`.
+
 ## Fixtures, parameters and snapshots
 
 ### Fixtures

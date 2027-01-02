@@ -388,7 +388,11 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	if effectiveVerbose {
 		onSkip = func(dir string) { cli.Writef(stderr, "skytest: skipping directory %s\n", dir) }
 	}
-	files, err := tester.ExpandPathsFunc(cleanPaths, nil, recursiveFlag, onSkip)
+	selection := selectionInput{
+		Paths: cleanPaths, Selectors: selectors, Filter: filterFlag, Marker: markerFilter,
+		Recursive: recursiveFlag, AllowEmpty: allowEmptyFlag,
+	}
+	files, err := selection.discover(onSkip)
 	if err != nil {
 		cli.Writef(stderr, "skytest: %v\n", err)
 		return exitError
@@ -481,11 +485,6 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		}
 	}
 
-	selection := selectionInput{
-		Files: files, Paths: cleanPaths, Selectors: selectors, Filter: filterFlag, Marker: markerFilter,
-		Recursive: recursiveFlag, AllowEmpty: allowEmptyFlag,
-	}
-
 	// Watch mode cancellation is a graceful stop, after validating flags and coverage.
 	if watchFlag {
 		if ctx.Err() != nil {
@@ -501,9 +500,9 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	var result *tester.RunResult
 	var runErr error
 	if workers > 1 && len(files) > 1 {
-		result, runErr = runParallel(ctx, files, workers, opts, selectors, reporter, stdout, stderr)
+		result, runErr = runParallel(ctx, files, workers, opts, selection.Names, reporter, stdout, stderr)
 	} else {
-		result, runErr = runSequential(ctx, files, opts, selectors, reporter, stdout, stderr)
+		result, runErr = runSequential(ctx, files, opts, selection.Names, reporter, stdout, stderr)
 	}
 
 	if runErr != nil {
@@ -737,10 +736,12 @@ func runWatchMode(
 		affectedOnly: affectedOnly,
 		files: func() []string {
 			if len(sel.Paths) > 0 {
-				if latest, err := tester.ExpandPathsFunc(sel.Paths, nil, sel.Recursive, nil); err == nil && len(latest) > 0 {
-					files = latest
-					sel.Files = latest
+				latest, err := sel.discover(nil)
+				if err != nil {
+					writeRunError(stderr, err)
+					return nil
 				}
+				files = latest
 			}
 			return files
 		},
@@ -802,7 +803,7 @@ func runTests(
 
 		// Create a runner with the appropriate test names for this file
 		fileOpts := opts
-		fileOpts.TestNames = testNamesFor(file, sel.Selectors)
+		fileOpts.TestNames = sel.Names[absPath]
 		fileRunner := tester.New(fileOpts)
 
 		fileResult, err := fileRunner.RunFileContext(ctx, absPath, src)
@@ -839,7 +840,7 @@ func runTests(
 	reporter.ReportSummary(stdout, result)
 
 	// Watch mode never exits on a bad selection, but must still say so.
-	// sel.Files stays the full discovered list: with --affected-only, files is
+	// sel.Matches keeps the full discovery results: with --affected-only, files is
 	// only a subset and a selector covering none of it is not an error.
 	reportSelection(result, sel, stderr)
 }
@@ -872,7 +873,7 @@ func parseParallelism(flag string) int {
 
 // runFile runs the tests of one file. The result of a file that cannot be read is a
 // failed test: it must not hide the other files, and every report has to show it.
-func runFile(ctx context.Context, file string, opts tester.Options, selectors []selector) (*tester.FileResult, error) {
+func runFile(ctx context.Context, file string, opts tester.Options, names testNames) (*tester.FileResult, error) {
 	// Convert to absolute path for clearer output
 	absPath, _ := filepath.Abs(file)
 	if absPath == "" {
@@ -895,7 +896,7 @@ func runFile(ctx context.Context, file string, opts tester.Options, selectors []
 	}
 
 	// Create a runner with the appropriate test names for this file
-	opts.TestNames = testNamesFor(file, selectors)
+	opts.TestNames = names[absPath]
 	fileResult, err := tester.New(opts).RunFileContext(ctx, absPath, src)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -951,7 +952,7 @@ func runSequential(
 	ctx context.Context,
 	files []string,
 	opts tester.Options,
-	selectors []selector,
+	names testNames,
 	reporter tester.Reporter,
 	stdout, _ io.Writer,
 ) (*tester.RunResult, error) {
@@ -965,7 +966,7 @@ func runSequential(
 			return nil, err
 		}
 
-		fileResult, err := runFileFn(ctx, file, opts, selectors)
+		fileResult, err := runFileFn(ctx, file, opts, names)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
@@ -1016,7 +1017,7 @@ func runParallel(
 	files []string,
 	workers int,
 	opts tester.Options,
-	selectors []selector,
+	names testNames,
 	reporter tester.Reporter,
 	stdout, _ io.Writer,
 ) (*tester.RunResult, error) {
@@ -1060,7 +1061,7 @@ func runParallel(
 					continue // Drain the channel but don't process
 				}
 
-				result := runFileForParallel(ctx, job.file, opts, selectors, reporter)
+				result := runFileForParallel(ctx, job.file, opts, names, reporter)
 				results <- result
 
 				// Record stop index on error or fail-fast failure
@@ -1137,12 +1138,12 @@ func runFileForParallel(
 	ctx context.Context,
 	file string,
 	opts tester.Options,
-	selectors []selector,
+	names testNames,
 	reporter tester.Reporter,
 ) fileRunResult {
 	result := fileRunResult{file: file}
 
-	fileResult, err := runFileFn(ctx, file, opts, selectors)
+	fileResult, err := runFileFn(ctx, file, opts, names)
 	if err != nil {
 		result.err = err
 		return result
