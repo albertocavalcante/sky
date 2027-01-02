@@ -9,6 +9,11 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+## v0.1.0-rc.4 (2027-01-02)
+
+[Download](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.4) ·
+[All changes](https://github.com/albertocavalcante/sky/compare/v0.1.0-rc.3...v0.1.0-rc.4)
+
 ### Added
 
 - **`sky new hello`** creates a greeting and two tests in a new folder.
@@ -16,14 +21,16 @@ Sky is a pre-release: commands, flags and output can still change.
   `new`, run it with `sky plugin run new`.
 - **`skydap --attach-buck2 --guard-buck2-logpoints`** keeps unsupported
   logpoints from unexpectedly pausing a Buck2 command.
-- **`skyquery --output=json`:** a call has `args`, with the name and the values of
-  each argument.
+- **`skyquery --output=json`** lists call arguments in `args` in source order.
+  Each entry includes the strings, numbers and names in the expression, plus
+  the keyword for a named argument.
 - **`skydap --buck2-trigger`** can run one target or BXL command after the
   Buck2 debugger is configured.
 - **`skyquery`:** `attr(name, "regex", query)` finds calls by the value of an
   argument, also inside lists and `select()`.
 - **`skyquery compare`** shows which provider values and planned file writes
-  change between two Bazel or Buck2 configurations.
+  change between two Bazel or Buck2 configurations. Use a trusted workspace.
+  The build tool can run project code and fetch dependencies.
 - **`skyquery`:** `hasarg(name, query)` finds the calls that pass an argument, such
   as `hasarg(testonly, calls("*", //...))`. With `-`, it finds those that do not
   name it.
@@ -36,7 +43,8 @@ Sky is a pre-release: commands, flags and output can still change.
   `[lint.rules.NAME]`.
 - **skylint** and **skyls** apply a project's own rules from `sky.toml`:
   `[[lint.ban]]` forbids a call or a load, and `[[lint.require]]` asks calls
-  for keyword arguments. No project code runs. A banned call also means a name
+  for keyword arguments. These rules are declarative, but Starlark configuration
+  files still run. A banned call also means a name
   that the file loads, unless the ban sets `allow_loaded = true`.
   Use `paths` and `exclude_paths` to limit a ban or requirement to part of
   the project, for example to skip generated files for just one rule.
@@ -100,7 +108,6 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skylint:** project policy messages and check descriptions no longer emit
   terminal controls or CI command markers.
-
 - **skydoc** refuses to overwrite its input with generated documentation, even
   when `-o` names a link to the same file.
 - A **`config.sky`** or `sky.star` that starts with a byte order mark loads. Before, it
