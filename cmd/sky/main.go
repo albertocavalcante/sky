@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/albertocavalcante/sky/internal/atomicdir"
 	"github.com/albertocavalcante/sky/internal/plugins"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -65,6 +66,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version", "--version", "-v":
 		writef(stdout, "sky %s\n", version.String())
 		return 0
+	case "new":
+		return runNew(args[1:], stdout, stderr)
 	case "plugin":
 		return runPlugin(args[1:], stdout, stderr)
 	case "help":
@@ -75,6 +78,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(args) != 2 {
 			writeln(stderr, "usage: sky help <command>")
 			return 2
+		}
+		if args[1] == "new" {
+			printNewUsage(stdout)
+			return 0
 		}
 		if args[1] == "plugin" {
 			printPluginUsage(stdout)
@@ -912,7 +919,13 @@ func writeln(w io.Writer, args ...any) {
 func printUsage(w io.Writer) {
 	writeln(w, "usage: sky <command> [args]")
 	writeln(w)
+	writeln(w, "try Sky:")
+	writeln(w, "  sky repl -e '[x * x for x in range(5)]'")
+	writeln(w, "  sky new hello")
+	writeln(w, "  https://albertocavalcante.github.io/sky/getting-started/quick-start/")
+	writeln(w)
 	writeln(w, "starlark tools:")
+	writeln(w, "  new          create a project with two tests")
 	writeln(w, "  fmt          format Starlark files")
 	writeln(w, "  lint         lint Starlark files")
 	writeln(w, "  check        static analysis for Starlark files")
@@ -931,6 +944,127 @@ func printUsage(w io.Writer) {
 	writeln(w)
 	writeln(w, "Run \"sky help <command>\" for examples and flags.")
 	writeln(w, "Unknown commands are resolved to installed plugins.")
+}
+
+func printNewUsage(w io.Writer) {
+	writeln(w, "Usage: sky new <name>")
+	writeln(w, "Create a new directory here with hello.star and hello_test.star.")
+	writeln(w, "Use letters, numbers, underscores and hyphens. Start with a letter or number.")
+	writeln(w)
+	writeln(w, "  sky new hello")
+	writeln(w, "  cd ./hello")
+	writeln(w, "  sky test")
+	writeln(w)
+	writeln(w, "To run an installed plugin named new, use sky plugin run new.")
+}
+
+// A single portable directory name keeps the printed cd command safe to paste.
+func validProjectName(name string) bool {
+	if !filepath.IsLocal(name) {
+		return false
+	}
+	for i, c := range name {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			continue
+		}
+		if i == 0 || c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func runNew(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && isHelp(args[0]) {
+		printNewUsage(stdout)
+		return 0
+	}
+	if len(args) != 1 || !validProjectName(args[0]) {
+		printNewUsage(stderr)
+		return 2
+	}
+	name := args[0]
+	// Refuse common conflicts before staging. Only the final exclusive rename
+	// can decide whether the name is still available.
+	if _, err := os.Lstat(name); err == nil {
+		writef(stderr, "sky: %q already exists. Choose a new directory name.\n", name)
+		return 1
+	} else if !errors.Is(err, os.ErrNotExist) {
+		writef(stderr, "sky: %v\n", err)
+		return 1
+	}
+	stage, err := os.MkdirTemp(".", ".sky-new-*")
+	if err != nil {
+		writef(stderr, "sky: %v\n", err)
+		return 1
+	}
+	if err = writeProject(stage); err == nil {
+		err = atomicdir.Publish(stage, name)
+	}
+	if err != nil {
+		// Other writers may have added files. Never remove a directory tree
+		// after losing the race to publish it.
+		writef(stderr, "sky: could not create %q: %v\n", name, err)
+		writef(stderr, "Check %s for staged files before retrying.\n", stage)
+		return 1
+	}
+	writef(stdout, "Created %s/hello.star and %s/hello_test.star\n\n", name, name)
+	writef(stdout, "  cd ./%s\n  sky test\n", name)
+	return 0
+}
+
+func writeProject(name string) (err error) {
+	dir, err := os.OpenRoot(name)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, dir.Close())
+	}()
+	// Pin both writes to the same directory and refuse a substituted symlink.
+	info, err := dir.Stat(".")
+	if err != nil {
+		return err
+	}
+	entry, err := os.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, entry) {
+		return errors.New("project directory changed")
+	}
+	for _, file := range []struct{ name, content string }{
+		{"hello.star", `"""Greeting helpers."""
+
+def greet(name):
+    """Greet someone by name."""
+    if not name:
+        return "Hello, World!"
+    return "Hello, " + name + "!"
+
+print(greet("Sky"))
+`},
+		{"hello_test.star", `"""Tests for greet."""
+
+load("hello.star", "greet")
+
+def test_greet():
+    assert.eq(greet("Sky"), "Hello, Sky!")
+
+def test_greet_empty():
+    assert.eq(greet(""), "Hello, World!")
+`},
+	} {
+		f, err := dir.OpenFile(file.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if err != nil {
+			return err
+		}
+		_, writeErr := f.WriteString(file.content)
+		if err := errors.Join(writeErr, f.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func runPluginInit(args []string, stdout, stderr io.Writer) int {
@@ -986,7 +1120,7 @@ func runPluginInit(args []string, stdout, stderr io.Writer) int {
 		writeln(stdout, "  go build -o plugin")
 		writef(stdout, "  sky plugin install --path ./plugin %s\n", name)
 	}
-	writef(stdout, "  sky %s\n", name)
+	writef(stdout, "  sky plugin run %s\n", name)
 
 	return 0
 }
@@ -1030,7 +1164,7 @@ const (
 func main() {
 	// Verify we're running as a Sky plugin
 	if os.Getenv("SKY_PLUGIN") != "1" {
-		fmt.Fprintf(os.Stderr, "This is a Sky plugin. Run it with: sky %%s\n", pluginName)
+		fmt.Fprintf(os.Stderr, "This is a Sky plugin. Run it with sky plugin run %%s\n", pluginName)
 		os.Exit(1)
 	}
 
@@ -1114,7 +1248,7 @@ const (
 func main() {
 	// Verify we're running as a Sky plugin
 	if os.Getenv("SKY_PLUGIN") != "1" {
-		fmt.Fprintf(os.Stderr, "This is a Sky plugin. Run it with: sky %%s\n", pluginName)
+		fmt.Fprintf(os.Stderr, "This is a Sky plugin. Run it with sky plugin run %%s\n", pluginName)
 		os.Exit(1)
 	}
 
@@ -1202,7 +1336,7 @@ A Sky WASM plugin.
 
 ## Usage
 
-`+"```bash\nsky %s\n```"+`
+`+"```bash\nsky plugin run %s\n```"+`
 
 ## WASI Limitations
 
@@ -1242,7 +1376,7 @@ A Sky plugin.
 
 ## Usage
 
-`+"```bash\nsky %s\n```"+`
+`+"```bash\nsky plugin run %s\n```"+`
 
 ## Environment Variables
 

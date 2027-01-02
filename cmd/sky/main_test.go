@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/albertocavalcante/sky/internal/atomicdir"
 	"github.com/albertocavalcante/sky/internal/cmd/skylint"
 	"github.com/albertocavalcante/sky/internal/plugins"
 )
@@ -460,7 +461,7 @@ func TestHelpRoutesCoreWithoutPluginFallback(t *testing.T) {
 }
 
 func TestManagementHelpRoutes(t *testing.T) {
-	for _, command := range []string{"plugin", "version"} {
+	for _, command := range []string{"plugin", "version", "new"} {
 		var guide, direct, stderr bytes.Buffer
 		a := run([]string{"help", command}, &guide, &stderr)
 		b := run([]string{command, "--help"}, &direct, &stderr)
@@ -502,5 +503,149 @@ func TestPluginInstallInterruptedDownload(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("left behind: %v", entries)
+	}
+}
+
+func TestNewProject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("SKY_CONFIG_DIR", t.TempDir())
+	var out, stderr bytes.Buffer
+	if code := run([]string{"--help"}, &out, &stderr); code != 0 || !strings.Contains(out.String(), "sky new hello") || !strings.Contains(out.String(), "sky repl -e") {
+		t.Fatalf("help: %d %s", code, out.String())
+	}
+	out.Reset()
+	if code := run([]string{"new", "hello"}, &out, &stderr); code != 0 || stderr.Len() != 0 || !strings.Contains(out.String(), "cd ./hello\n  sky test") {
+		t.Fatalf("new: %d stdout=%q stderr=%q", code, out.String(), stderr.String())
+	}
+	files, err := os.ReadDir("hello")
+	if err != nil || len(files) != 2 || files[0].Name() != "hello.star" || files[1].Name() != "hello_test.star" {
+		t.Fatalf("project: %v, %v", files, err)
+	}
+	if err := os.WriteFile("hello/hello.star", []byte("edited"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := run([]string{"new", "hello"}, &out, &stderr); code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "already exists") {
+		t.Fatalf("repeat: %d stdout=%q stderr=%q", code, out.String(), stderr.String())
+	}
+	if got, err := os.ReadFile("hello/hello.star"); err != nil || string(got) != "edited" {
+		t.Fatalf("existing file: %q, %v", got, err)
+	}
+}
+
+func TestNewProjectRefusals(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{}, {"a", "b"}, {""}, {"."}, {".."}, {"../outside"}, {"--force"}, {"a;b"}, {"a\nb"}} {
+		var out, stderr bytes.Buffer
+		if code := run(append([]string{"new"}, args...), &out, &stderr); code != 2 || out.Len() != 0 || stderr.Len() == 0 {
+			t.Errorf("new %q: %d stdout=%q stderr=%q", args, code, out.String(), stderr.String())
+		}
+	}
+	if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
+		t.Fatalf("unexpected writes: %v, %v", files, err)
+	}
+	if err := os.WriteFile("file", []byte("keep"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{"new", "file"}, io.Discard, io.Discard); code != 1 {
+		t.Fatalf("existing file: exit %d", code)
+	}
+	if runtime.GOOS != "windows" {
+		target := t.TempDir()
+		if err := os.Symlink(target, "link"); err != nil {
+			t.Fatal(err)
+		}
+		if code := run([]string{"new", "link"}, io.Discard, io.Discard); code != 1 {
+			t.Fatalf("symlink: exit %d", code)
+		}
+		if files, err := os.ReadDir(target); err != nil || len(files) != 0 {
+			t.Fatalf("symlink target: %v, %v", files, err)
+		}
+	}
+}
+
+func TestConcurrentNewProject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	codes := make(chan int, 2)
+	for range 2 {
+		go func() { codes <- run([]string{"new", "hello"}, io.Discard, io.Discard) }()
+	}
+	if a, b := <-codes, <-codes; !((a == 0 && b == 1) || (a == 1 && b == 0)) {
+		t.Fatalf("want one creator and one refusal, got %d, %d", a, b)
+	}
+}
+
+func TestNewProjectPlugin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell executable fixture")
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("SKY_CONFIG_DIR", t.TempDir())
+	path := filepath.Join(t.TempDir(), "new")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho plugin-ran\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run([]string{"plugin", "install", "--path", path, "new"}, io.Discard, &stderr); code != 0 {
+		t.Fatalf("install: %d %s", code, stderr.String())
+	}
+	if code := run([]string{"new", "hello"}, &out, &stderr); code != 0 || !strings.Contains(out.String(), "sky test") {
+		t.Fatalf("starter: %d stdout=%q stderr=%q", code, out.String(), stderr.String())
+	}
+	out.Reset()
+	if code := run([]string{"plugin", "run", "new"}, &out, &stderr); code != 0 || strings.TrimSpace(out.String()) != "plugin-ran" {
+		t.Fatalf("plugin: %d stdout=%q stderr=%q", code, out.String(), stderr.String())
+	}
+}
+
+func TestWriteProjectPreservesCompetingFile(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "hello_test.star")
+	if err := os.WriteFile(existing, []byte("keep"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeProject(dir); err == nil {
+		t.Fatal("overwrote a competing file")
+	}
+	if got, err := os.ReadFile(existing); err != nil || string(got) != "keep" {
+		t.Fatalf("competing file: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hello.star")); err != nil {
+		t.Fatalf("expected a partial project: %v", err)
+	}
+}
+
+func TestNewPluginInstructions(t *testing.T) {
+	for _, args := range [][]string{{"plugin", "init", "new"}, {"plugin", "init", "--wasm", "new"}} {
+		t.Chdir(t.TempDir())
+		var out, stderr bytes.Buffer
+		if code := run(args, &out, &stderr); code != 0 || !strings.Contains(out.String(), "sky plugin run new") {
+			t.Fatalf("%v: %d stdout=%q stderr=%q", args, code, out.String(), stderr.String())
+		}
+		for path, want := range map[string]string{"README.md": "sky plugin run new", "main.go": "sky plugin run %s"} {
+			got, err := os.ReadFile(filepath.Join("new", path))
+			if err != nil || !strings.Contains(string(got), want) {
+				t.Errorf("%v: %s missing %q (read error %v)", args, path, want, err)
+			}
+		}
+	}
+}
+
+func TestNewProjectDestinationAppears(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("staged", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeProject("staged"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir("taken", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicdir.Publish("staged", "taken"); err == nil {
+		t.Fatal("replaced a competing empty directory")
+	}
+	if entries, err := os.ReadDir("taken"); err != nil || len(entries) != 0 {
+		t.Fatalf("competing directory changed: %v, %v", entries, err)
 	}
 }
