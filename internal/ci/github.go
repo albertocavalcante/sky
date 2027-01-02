@@ -1,6 +1,8 @@
 package ci
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -68,49 +70,45 @@ func (h *GitHubHandler) writeSummary(results *TestResults) error {
 		return nil // Not in GitHub Actions
 	}
 
-	f, err := os.OpenFile(summaryPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
+	return appendChecked(summaryPath, func(w io.Writer) error {
+		return h.writeSummaryTo(w, results)
+	})
+}
 
+func (h *GitHubHandler) writeSummaryTo(w io.Writer, results *TestResults) error {
+	var buf bytes.Buffer
 	passed, failed, skipped, total := results.Summary()
 
 	// Header
-	cli.Writeln(f, "## 🧪 Starlark Test Results")
-	cli.Writeln(f)
+	buf.WriteString("## 🧪 Starlark Test Results\n\n")
 
 	// Summary table
-	cli.Writeln(f, "| Status | Count |")
-	cli.Writeln(f, "|--------|-------|")
-	cli.Writef(f, "| ✅ Passed | %d |\n", passed)
-	cli.Writef(f, "| ❌ Failed | %d |\n", failed)
+	buf.WriteString("| Status | Count |\n")
+	buf.WriteString("|--------|-------|\n")
+	fmt.Fprintf(&buf, "| ✅ Passed | %d |\n", passed)
+	fmt.Fprintf(&buf, "| ❌ Failed | %d |\n", failed)
 	if skipped > 0 {
-		cli.Writef(f, "| ⏭️ Skipped | %d |\n", skipped)
+		fmt.Fprintf(&buf, "| ⏭️ Skipped | %d |\n", skipped)
 	}
-	cli.Writef(f, "| **Total** | **%d** |\n", total)
-	cli.Writeln(f)
+	fmt.Fprintf(&buf, "| **Total** | **%d** |\n\n", total)
 
 	if len(results.SelectionErrors) > 0 {
-		cli.Writeln(f, "### Selection errors")
-		cli.Writeln(f)
+		buf.WriteString("### Selection errors\n\n")
 		for _, problem := range results.SelectionErrors {
-			cli.Writef(f, "- %s\n", mdfence.Code(problem))
+			fmt.Fprintf(&buf, "- %s\n", mdfence.Code(problem))
 		}
-		cli.Writeln(f)
+		buf.WriteByte('\n')
 	}
 
 	// Duration
 	if results.DurationMS > 0 {
-		cli.Writef(f, "⏱️ Duration: %s\n", results.Duration())
-		cli.Writeln(f)
+		fmt.Fprintf(&buf, "⏱️ Duration: %s\n\n", results.Duration())
 	}
 
 	// Failed tests details
 	if failed > 0 {
-		cli.Writeln(f, "<details>")
-		cli.Writeln(f, "<summary>❌ Failed Tests</summary>")
-		cli.Writeln(f)
+		buf.WriteString("<details>\n")
+		buf.WriteString("<summary>❌ Failed Tests</summary>\n\n")
 		var body strings.Builder
 		for _, file := range results.Results {
 			for _, test := range file.Tests {
@@ -123,11 +121,12 @@ func (h *GitHubHandler) writeSummary(results *TestResults) error {
 			}
 		}
 		fence := mdfence.Fence(body.String())
-		cli.Writef(f, "%s\n%s%s\n", fence, body.String(), fence)
-		cli.Writeln(f, "</details>")
+		fmt.Fprintf(&buf, "%s\n%s%s\n", fence, body.String(), fence)
+		buf.WriteString("</details>\n")
 	}
 
-	return nil
+	_, err := w.Write(buf.Bytes())
+	return err
 }
 
 // writeOutputs writes action outputs to $GITHUB_OUTPUT.
@@ -137,24 +136,35 @@ func (h *GitHubHandler) writeOutputs(results *TestResults) error {
 		return nil // Not in GitHub Actions
 	}
 
-	f, err := os.OpenFile(outputPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	return appendChecked(outputPath, func(w io.Writer) error {
+		return h.writeOutputsTo(w, results)
+	})
+}
+
+func (h *GitHubHandler) writeOutputsTo(w io.Writer, results *TestResults) error {
+	var buf bytes.Buffer
+	passed, failed, _, _ := results.Summary()
+
+	fmt.Fprintf(&buf, "passed=%d\n", passed)
+	fmt.Fprintf(&buf, "failed=%d\n", failed+len(results.SelectionErrors))
+	if len(results.SelectionErrors) == 0 {
+		fmt.Fprintf(&buf, "coverage=%.1f\n", h.Config.Coverage)
+	}
+
+	_, err := w.Write(buf.Bytes())
+	return err
+}
+
+func appendChecked(path string, write func(io.Writer) error) (err error) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
+	defer func() {
+		err = errors.Join(err, f.Close())
+	}()
 
-	passed, failed, _, _ := results.Summary()
-
-	// GITHUB_OUTPUT is opened for the lifetime of the action and
-	// writes can't be meaningfully recovered from here, so explicitly
-	// discard the (n, err) returns.
-	cli.Writef(f, "passed=%d\n", passed)
-	cli.Writef(f, "failed=%d\n", failed+len(results.SelectionErrors))
-	if len(results.SelectionErrors) == 0 {
-		cli.Writef(f, "coverage=%.1f\n", h.Config.Coverage)
-	}
-
-	return nil
+	return write(f)
 }
 
 // EscapeData escapes a workflow command message.
