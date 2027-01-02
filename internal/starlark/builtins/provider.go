@@ -341,8 +341,9 @@ const (
 // Namespace lists the members of a value. A member whose own members are not known has
 // the value nil. Namespaces can lead back to themselves.
 type Namespace struct {
-	Members map[string]*Namespace
-	Open    bool // it has members that are not listed
+	Members    map[string]*Namespace
+	Signatures map[string]Signature // of the members that are functions with known arguments
+	Open       bool                 // it has members that are not listed
 }
 
 // SyntaxRules lists constructs that go.starlark.net accepts but a host

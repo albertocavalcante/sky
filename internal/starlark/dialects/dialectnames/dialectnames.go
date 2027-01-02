@@ -31,6 +31,7 @@ func (p Provider) Environment(dialect string, kind filekind.Kind) (builtins.Envi
 		GlobalReassign:    slices.Contains(d.Syntax, "global_reassign"),
 		LoadBindsGlobally: slices.Contains(d.Syntax, "load_binds_globally"),
 		Namespaces:        map[string]*builtins.Namespace{},
+		Signatures:        signatures(d.Names),
 	}
 	var missing []string
 	if d.NoSet {
@@ -63,6 +64,29 @@ func (p Provider) Environment(dialect string, kind filekind.Kind) (builtins.Envi
 	return env, true
 }
 
+// signatures returns what the checker needs of the functions among the names. There, a
+// bare "*" is a variadic parameter without a name. It has no form for "/", so the checker
+// does not report a parameter before "/" that is passed by name.
+func signatures(names []dialectfile.Name) map[string]builtins.Signature {
+	all := map[string]builtins.Signature{}
+	for _, n := range names {
+		if n.Kind != dialectfile.Function {
+			continue
+		}
+		sig := builtins.Signature{Name: n.Name}
+		star := false
+		for _, p := range n.Params {
+			if p.KeywordOnly && !star {
+				sig.Params = append(sig.Params, builtins.Param{Variadic: true})
+			}
+			star = star || p.KeywordOnly || p.Variadic
+			sig.Params = append(sig.Params, builtins.Param{Name: p.Name, Required: p.Required, Variadic: p.Variadic, KWArgs: p.KWArgs})
+		}
+		all[n.Name] = sig
+	}
+	return all
+}
+
 // namespace converts a type once, because types can lead back to themselves. It keeps
 // a list and does not call itself: a chain can have as many types as a file.
 func namespace(t *dialectfile.Type, done map[*dialectfile.Type]*builtins.Namespace) *builtins.Namespace {
@@ -73,7 +97,11 @@ func namespace(t *dialectfile.Type, done map[*dialectfile.Type]*builtins.Namespa
 		if n := done[t]; n != nil {
 			return n, false
 		}
-		n = &builtins.Namespace{Members: make(map[string]*builtins.Namespace, len(t.Names)), Open: t.More}
+		n = &builtins.Namespace{
+			Members:    make(map[string]*builtins.Namespace, len(t.Names)),
+			Signatures: signatures(t.Names),
+			Open:       t.More,
+		}
 		done[t] = n
 		return n, true
 	}

@@ -41,7 +41,7 @@ func FunctionSignatures(f *syntax.File) map[string]builtins.Signature {
 // bound to a known import. Keys are the local (To) identifiers of its loads.
 func CheckLoadedCalls(f *syntax.File, imports map[*syntax.Ident]builtins.Signature) []Diagnostic {
 	resolveForCalls(f)
-	return checkCalls(f, imports, nil, nil)
+	return checkCalls(f, imports, nil, nil, nil)
 }
 
 func (c *Checker) checkLocalCalls(f *syntax.File) []Diagnostic {
@@ -52,7 +52,21 @@ func (c *Checker) checkLocalCalls(f *syntax.File) []Diagnostic {
 		}
 		return true
 	})
-	return checkCalls(f, definitions, c.opts.Signatures, c.coreSignature)
+	return checkCalls(f, definitions, c.opts.Signatures, c.coreSignature, c.memberSignature)
+}
+
+// memberSignature returns the full name and the signature of a function of a predeclared
+// namespace, such as os.path.join.
+func (c *Checker) memberSignature(dot *syntax.DotExpr) (string, builtins.Signature, bool) {
+	if len(c.opts.Namespaces) == 0 || c.opts.GuessedHost {
+		return "", builtins.Signature{}, false
+	}
+	namespace, full := c.namespace(dot.X, maxNamespaceDepth)
+	if namespace == nil {
+		return "", builtins.Signature{}, false
+	}
+	sig, known := namespace.Signatures[dot.Name.Name]
+	return full + "." + dot.Name.Name, sig, known
 }
 
 // coreSignature returns the signature of a core function that the file can
@@ -69,7 +83,7 @@ func (c *Checker) coreSignature(name string) (builtins.Signature, bool) {
 	return builtins.CoreSignature(dialect, name)
 }
 
-func checkCalls(f *syntax.File, definitions map[*syntax.Ident]builtins.Signature, host map[string]builtins.Signature, core func(string) (builtins.Signature, bool)) []Diagnostic {
+func checkCalls(f *syntax.File, definitions map[*syntax.Ident]builtins.Signature, host map[string]builtins.Signature, core func(string) (builtins.Signature, bool), member func(*syntax.DotExpr) (string, builtins.Signature, bool)) []Diagnostic {
 	if len(definitions) == 0 && len(host) == 0 && core == nil {
 		return nil
 	}
@@ -87,6 +101,12 @@ func checkCalls(f *syntax.File, definitions map[*syntax.Ident]builtins.Signature
 			if b := identBinding(dot.X); b != nil && b.Scope == resolve.Predeclared {
 				name := unparen(dot.X).(*syntax.Ident).Name + "." + dot.Name.Name
 				if sig, known := host[name]; known {
+					diags = append(diags, checkArguments(call, name, sig)...)
+					return true
+				}
+			}
+			if member != nil {
+				if name, sig, known := member(dot); known {
 					diags = append(diags, checkArguments(call, name, sig)...)
 				}
 			}

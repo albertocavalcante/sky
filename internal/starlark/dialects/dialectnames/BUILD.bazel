@@ -25,6 +25,7 @@ go_test(
     embed = [":dialectnames"],
     deps = [
         "//internal/starlark/builtins",
+        "//internal/starlark/checker",
         "//internal/starlark/dialects/dialectfile",
         "//internal/starlark/filekind",
     ],

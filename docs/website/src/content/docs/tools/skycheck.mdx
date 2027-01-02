@@ -171,7 +171,8 @@ def example():
 
 This covers functions defined in the file, functions loaded directly from a
 module in the same Bazel repository and Bazel's [`depset`](https://bazel.build/rules/lib/globals/bzl#depset).
-For example, replace `depset(items = files)` with `depset(direct = files)`.
+It also covers the functions that a [dialect file](/sky/reference/dialect-files/#functions)
+describes. For example, replace `depset(items = files)` with `depset(direct = files)`.
 
 The check skips reassigned functions and follows the binding in the current
 scope. If `*args` or `**kwargs` could supply a missing argument, it leaves that

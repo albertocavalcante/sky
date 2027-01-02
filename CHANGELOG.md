@@ -36,6 +36,9 @@ Sky is a pre-release: commands, flags and output can still change.
   What they report has not changed.
 - **skycheck** and **skyls** find the "did you mean" name for an unknown name
   faster, which matters in files with many of them.
+- **skycheck** and the editor check the arguments of functions that a dialect file
+  describes, such as a misspelt keyword. Write `*args, **kwargs` in the file for a
+  function whose parameters you do not know.
 
 ### Fixed
 
