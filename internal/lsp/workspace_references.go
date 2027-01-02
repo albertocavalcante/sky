@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"path/filepath"
 	"slices"
@@ -56,7 +57,7 @@ func (s *Server) sharedSymbolAt(names *fileNames, target symbolTarget, path stri
 // loading it. A file that does not parse may bind it, and the files that load
 // the symbol are still worth finding.
 func (s *Server) defines(symbol sharedSymbol, snap *definitionSnapshot) bool {
-	doc := s.referenceDocument(symbol.path, snap)
+	doc := s.referenceDocument(symbol.path, snap, withinWorkspace, nil)
 	if doc == nil {
 		return false
 	}
@@ -70,19 +71,29 @@ func (s *Server) defines(symbol sharedSymbol, snap *definitionSnapshot) bool {
 }
 
 // referenceDocument returns the open buffer of a workspace file, or else the
-// file on disk. It is nil when there is no reliable text.
-func (s *Server) referenceDocument(path string, snap *definitionSnapshot) *Document {
+// file on disk. It is nil when there is no reliable text, and when wanted, if not
+// nil, rejects the text.
+func (s *Server) referenceDocument(path string, snap *definitionSnapshot, within func(root, path string) bool, wanted func(text []byte) bool) *Document {
 	doc, unique := loadTarget(snap.documents, path)
-	if doc != nil || !unique {
+	if !unique {
+		return nil
+	}
+	if doc != nil {
+		if wanted != nil && !wanted([]byte(doc.Content)) {
+			return nil
+		}
 		return doc
 	}
 	// A link can lead out of the workspace.
-	if !slices.ContainsFunc(snap.workspace.containing(path), func(root string) bool { return withinWorkspace(root, path) }) {
+	if !slices.ContainsFunc(snap.workspace.containing(path), func(root string) bool { return within(root, path) }) {
 		return nil
 	}
 	data, err := filekind.ReadRegularFile(path)
 	if err != nil {
 		s.logger.Printf("references: %v", err)
+		return nil
+	}
+	if wanted != nil && !wanted(data) {
 		return nil
 	}
 	return &Document{URI: pathToURI(path), Content: withoutBOM(string(data))}
@@ -116,10 +127,11 @@ func (s *Server) workspaceReferences(ctx context.Context, symbol sharedSymbol, i
 
 	refs := make([][]protocol.Location, len(paths))
 	errs := make([]error, len(paths))
+	var links confinement
 	snap.workspace.eachTogether(ctx, paths, func(i int) {
 		// It stays if the visit panics.
 		errs[i] = &ResponseError{Code: CodeInternalError, Message: "cannot search " + paths[i]}
-		refs[i], errs[i] = s.referencesInFile(paths[i], symbol, includeDeclaration, snap)
+		refs[i], errs[i] = s.referencesInFile(paths[i], symbol, includeDeclaration, snap, &links)
 	})
 	if ctx.Err() != nil {
 		return nil, &ResponseError{Code: CodeRequestCancelled, Message: "references request cancelled"}
@@ -133,10 +145,14 @@ func (s *Server) workspaceReferences(ctx context.Context, symbol sharedSymbol, i
 }
 
 // referencesInFile returns the references to symbol in one workspace file.
-func (s *Server) referencesInFile(path string, symbol sharedSymbol, includeDeclaration bool, snap *definitionSnapshot) ([]protocol.Location, error) {
-	doc := s.referenceDocument(path, snap)
+func (s *Server) referencesInFile(path string, symbol sharedSymbol, includeDeclaration bool, snap *definitionSnapshot, links *confinement) ([]protocol.Location, error) {
 	// Parsing costs much more than reading, and few files load the symbol.
-	if doc == nil || !strings.Contains(doc.Content, symbol.name) || path != symbol.path && !strings.Contains(doc.Content, "load") {
+	wanted := func(text []byte) bool { return mayLoad(text, symbol.name) }
+	if path == symbol.path {
+		wanted = func(text []byte) bool { return bytes.Contains(text, []byte(symbol.name)) }
+	}
+	doc := s.referenceDocument(path, snap, links.within, wanted)
+	if doc == nil {
 		return nil, nil
 	}
 	names, err := doc.names(path, classify(s.classifier, path).FileKind)
@@ -177,6 +193,14 @@ func (s *Server) referencesInFile(path string, symbol sharedSymbol, includeDecla
 	slices.SortFunc(refs, func(a, b protocol.Location) int { return comparePositions(a.Range.Start, b.Range.Start) })
 	// Without an alias, the loaded name is also the declaration of the local one.
 	return slices.Compact(refs), nil
+}
+
+// mayLoad reports whether a file with this text can load name. A load has the name
+// as a string, so a file that only calls a function, or that has a longer name,
+// is out. So is one that spells the name with an escape, which nobody does.
+func mayLoad(text []byte, name string) bool {
+	return bytes.Contains(text, []byte("load")) &&
+		(bytes.Contains(text, []byte(`"`+name+`"`)) || bytes.Contains(text, []byte(`'`+name+`'`)))
 }
 
 func comparePositions(a, b protocol.Position) int {
