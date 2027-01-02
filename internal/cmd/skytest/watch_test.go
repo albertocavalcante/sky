@@ -11,6 +11,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/albertocavalcante/sky/internal/starlark/tester"
 )
 
@@ -30,6 +32,7 @@ type watchProbe struct {
 // start must be called in a synctest bubble. stop ends the loop.
 func (p *watchProbe) start(t *testing.T, affectedOnly bool) (stop func()) {
 	t.Helper()
+
 	p.events = make(chan tester.WatchEvent, 100)
 	p.errors = make(chan error, 10)
 	loop := &watchLoop{
@@ -50,12 +53,14 @@ func (p *watchProbe) start(t *testing.T, affectedOnly bool) (stop func()) {
 		},
 		stderr: &p.stderr,
 	}
+
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		loop.loop(ctx)
 	}()
+
 	return func() {
 		cancel()
 		<-done
@@ -72,6 +77,7 @@ func TestWatchRunsOnceForManyChanges(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				p := &watchProbe{}
 				stop := p.start(t, affectedOnly)
+
 				for i := range 20 {
 					p.events <- changed(fmt.Sprintf("dir/h%02d.star", i), "b_test.star", "a_test.star")
 					time.Sleep(watchQuiet / 2)
@@ -80,18 +86,19 @@ func TestWatchRunsOnceForManyChanges(t *testing.T) {
 				synctest.Wait()
 				stop()
 
-				want := []string{"a_test.star", "b_test.star"}
+				wantFiles := []string{"a_test.star", "b_test.star"}
 				if !affectedOnly {
-					want = append(want, "c_test.star")
+					wantFiles = append(wantFiles, "c_test.star")
 				}
-				if len(p.runs) != 1 || !slices.Equal(p.runs[0], want) {
-					t.Errorf("runs = %v, want one run of %v", p.runs, want)
+				if diff := cmp.Diff([][]string{wantFiles}, p.runs); diff != "" {
+					t.Errorf("runs mismatch (-want +got):\n%s", diff)
 				}
 				if len(p.refreshed) != 1 || len(p.refreshed[0]) != 20 {
 					t.Errorf("refreshed = %v, want all 20 files at once", p.refreshed)
 				}
-				if want := `Files changed: "h00.star", "h01.star", "h02.star" and 17 more`; !strings.Contains(p.stderr.String(), want) {
-					t.Errorf("stderr = %q, want %q", p.stderr.String(), want)
+				wantStatus := `Files changed: "h00.star", "h01.star", "h02.star" and 17 more`
+				if !strings.Contains(p.stderr.String(), wantStatus) {
+					t.Errorf("stderr = %q, want %q", p.stderr.String(), wantStatus)
 				}
 			})
 		})
@@ -103,12 +110,18 @@ func TestWatchRunsAgainForAChangeDuringARun(t *testing.T) {
 		p := &watchProbe{}
 		p.during = func() { p.events <- changed("b.star", "b_test.star") }
 		stop := p.start(t, true)
+
 		p.events <- changed("a.star", "a_test.star")
-		time.Sleep(time.Second)
+		synctest.Wait()
+		time.Sleep(watchQuiet)
+		synctest.Wait()
+		time.Sleep(watchQuiet)
 		synctest.Wait()
 		stop()
-		if want := [][]string{{"a_test.star"}, {"b_test.star"}}; !slices.EqualFunc(p.runs, want, slices.Equal) {
-			t.Errorf("runs = %v, want %v", p.runs, want)
+
+		want := [][]string{{"a_test.star"}, {"b_test.star"}}
+		if diff := cmp.Diff(want, p.runs); diff != "" {
+			t.Errorf("runs mismatch (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -117,13 +130,17 @@ func TestWatchSkipsATestDeletedInTheBatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &watchProbe{deleted: "b_test.star"}
 		stop := p.start(t, true)
+
 		p.events <- changed("a_test.star", "a_test.star")
 		p.events <- changed("b_test.star", "b_test.star")
-		time.Sleep(time.Second)
+		synctest.Wait()
+		time.Sleep(watchQuiet)
 		synctest.Wait()
 		stop()
-		if want := [][]string{{"a_test.star"}}; !slices.EqualFunc(p.runs, want, slices.Equal) {
-			t.Errorf("runs = %v, want %v", p.runs, want)
+
+		want := [][]string{{"a_test.star"}}
+		if diff := cmp.Diff(want, p.runs); diff != "" {
+			t.Errorf("runs mismatch (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -132,6 +149,7 @@ func TestWatchRunsWhileFilesKeepChanging(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &watchProbe{}
 		stop := p.start(t, true)
+
 		for start := time.Now(); time.Since(start) < watchLimit+watchQuiet; {
 			p.events <- changed("busy.star", "a_test.star")
 			time.Sleep(watchQuiet / 2)
@@ -139,6 +157,7 @@ func TestWatchRunsWhileFilesKeepChanging(t *testing.T) {
 		synctest.Wait()
 		runs := len(p.runs)
 		stop()
+
 		if runs != 1 {
 			t.Errorf("runs = %d, want 1 once the limit has passed", runs)
 		}
@@ -149,9 +168,11 @@ func TestWatchStopsWhileCollecting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &watchProbe{}
 		stop := p.start(t, true)
+
 		p.events <- changed("a.star", "a_test.star")
 		synctest.Wait()
 		stop()
+
 		if len(p.runs) != 0 {
 			t.Errorf("runs = %v after cancellation, want none", p.runs)
 		}
@@ -162,23 +183,40 @@ func TestWatchReportsWatcherErrors(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &watchProbe{}
 		stop := p.start(t, true)
+
 		p.errors <- errors.New("too many open files")
 		synctest.Wait()
 		stop()
-		if want := "watcher error: too many open files"; !strings.Contains(p.stderr.String(), want) {
+
+		want := "watcher error: too many open files"
+		if !strings.Contains(p.stderr.String(), want) {
 			t.Errorf("stderr = %q, want %q", p.stderr.String(), want)
 		}
 	})
 }
 
 func TestDescribeChanges(t *testing.T) {
-	for want, files := range map[string][]string{
-		`File changed: "a.star"`:                                 {"x/a.star"},
-		`Files changed: "a.star", "b.star", "c.star"`:            {"a.star", "b.star", "c.star"},
-		`Files changed: "a.star", "b.star", "c.star" and 1 more`: {"a.star", "b.star", "c.star", "d.star"},
-	} {
-		if got := describeChanges(files); got != want {
-			t.Errorf("describeChanges(%q) = %q, want %q", files, got, want)
+	tests := []struct {
+		files []string
+		want  string
+	}{
+		{
+			files: []string{"x/a.star"},
+			want:  `File changed: "a.star"`,
+		},
+		{
+			files: []string{"a.star", "b.star", "c.star"},
+			want:  `Files changed: "a.star", "b.star", "c.star"`,
+		},
+		{
+			files: []string{"a.star", "b.star", "c.star", "d.star"},
+			want:  `Files changed: "a.star", "b.star", "c.star" and 1 more`,
+		},
+	}
+
+	for _, tc := range tests {
+		if got := describeChanges(tc.files); got != tc.want {
+			t.Errorf("describeChanges(%q) = %q, want %q", tc.files, got, tc.want)
 		}
 	}
 }
