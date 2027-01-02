@@ -2160,6 +2160,46 @@ def test_skip(missing):
 	c.Disconnect(t, false)
 }
 
+func TestDebugTestModeDeclaredCases(t *testing.T) {
+	const cases = `__test_params__ = {"test_case": [{"name": "first"}]}
+def test_case(case = None):
+    print("CASE BODY")
+    assert.eq(case, None)
+def test_plain(value = 80):
+    assert.eq(value, 80)
+`
+	for _, tc := range []struct {
+		name, source, selected string
+		exit                   int
+		want                   string
+	}{
+		{"optional argument", cases, "test_case", 1, "FAIL test_case: parameterized cases"},
+		{"unrelated default", cases, "test_plain", 0, "PASS test_plain"},
+		{"skipped case", cases + `__test_meta__ = {"test_case": {"skip": True}}`, "", 0, "SKIP test_case"},
+		{"invalid metadata", strings.Replace(cases, `[{"name": "first"}]`, "[]", 1), "", 1, "empty case list"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeStarFile(t, dir, "sky.toml", "")
+			prog := writeStarFile(t, dir, "a_test.star", tc.source)
+			c := daptest.StartPipe(t, debugger.NewAdapter())
+			c.Initialize(t)
+			c.ExpectInitialized(t)
+			c.Launch(t, map[string]any{"program": prog, "mode": "test", "testName": tc.selected})
+			c.ConfigurationDone(t)
+			exit, events := c.DrainUntilTerminated(t)
+			var output strings.Builder
+			for _, event := range events {
+				output.WriteString(event.Output)
+			}
+			if got := output.String(); exit != tc.exit || !strings.Contains(got, tc.want) || strings.Contains(got, "CASE BODY") {
+				t.Errorf("exit %d, output %q, want exit %d containing %q without running a case", exit, got, tc.exit, tc.want)
+			}
+			c.Disconnect(t, false)
+		})
+	}
+}
+
 func TestDebugTrustedFixtureFailure(t *testing.T) {
 	dir := t.TempDir()
 	writeStarFile(t, dir, "sky.toml", "")

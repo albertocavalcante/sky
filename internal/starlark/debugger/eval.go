@@ -321,6 +321,12 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 		_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL: %v\n", err))
 		return 1
 	}
+	// A declared case supplies the first argument even when it has a default.
+	parameterized, err := tester.ParameterizedTests(globals)
+	if err != nil {
+		_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL: %v\n", err))
+		return 1
+	}
 	var names []string
 	if testName != "" {
 		if !strings.HasPrefix(testName, testPrefix) {
@@ -364,13 +370,7 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 	thread.SetLocal(tester.SnapshotManagerKey, snapshots)
 
 	guard := defaultFixtureGuard{globals: globals, program: launch.fixtureProgram, cwd: launch.fixtureCwd}
-	var parameterized map[string]bool
 	if fixtures != nil {
-		parameterized, err = tester.ParameterizedTests(globals)
-		if err != nil {
-			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL: %v\n", err))
-			return 1
-		}
 		fixtures.StartFile(globals, tester.NewMockManager())
 	}
 	passed := 0
@@ -390,6 +390,11 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 			// The user asked for this test, so run it.
 			_ = sess.SendOutput("stdout", fmt.Sprintf("skytest skips %s\n", withReason(name, meta.SkipReason)))
 		}
+		if parameterized[name] {
+			failed++
+			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: parameterized cases are not supported in skydap test mode; use skytest\n", name))
+			continue
+		}
 		fn := globals[name].(*starlark.Function)
 		if fixtures == nil {
 			if reqParams := requiredParamCount(fn); reqParams > 0 {
@@ -402,10 +407,6 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 				_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: %s; use skytest, or enable useTestFixtures for trusted fixtures\n", name, reason))
 				continue
 			}
-		} else if parameterized[name] {
-			failed++
-			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: parameterized cases are not supported in skydap test mode; use skytest\n", name))
-			continue
 		}
 		snapshots.SetContext(snapshotFile, name)
 		failures := a.invokeTestWithLifecycle(thread, setupFn, fn, teardownFn, fixtures)
