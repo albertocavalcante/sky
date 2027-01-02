@@ -48,6 +48,7 @@ go_test(
         "same_tree_test.go",
         "triggers_test.go",
         "uninitialized_test.go",
+        "unnamed_macro_test.go",
         "unused_test.go",
     ],
     embed = [":buildtools"],
