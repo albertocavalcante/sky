@@ -530,7 +530,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 					continue
 				}
 
-				testResult := r.runParametrizedTest(thread, virtualName, shown, fn, setupFn, teardownFn, predeclared, fixtureRegistry, pc.caseDict)
+				testResult := r.runTest(virtualName, shown, fn, setupFn, teardownFn, fixtureRegistry, pc.caseDict)
 				testResult.File = shown
 
 				r.applyStubMisuse(&testResult, fixtureRegistry)
@@ -569,7 +569,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 				continue
 			}
 
-			testResult := r.runSingleTest(thread, name, shown, fn, setupFn, teardownFn, predeclared, fixtureRegistry)
+			testResult := r.runTest(name, shown, fn, setupFn, teardownFn, fixtureRegistry, nil)
 			testResult.File = shown
 
 			r.applyStubMisuse(&testResult, fixtureRegistry)
@@ -991,16 +991,16 @@ func (r *Runner) matchesFilter(name string) bool {
 	return matches
 }
 
-// runSingleTest executes one test function with setup/teardown.
-func (r *Runner) runSingleTest(
-	_ *starlark.Thread,
+// runTest executes a single test function (or one parametrized case when
+// caseDict != nil) with setup, fixtures, timeout, coverage, and teardown.
+func (r *Runner) runTest(
 	name string,
 	filename string,
 	testFn *starlark.Function,
 	setupFn *starlark.Function,
 	teardownFn *starlark.Function,
-	_ starlark.StringDict,
 	fixtureRegistry *FixtureRegistry,
+	caseDict *starlark.Dict,
 ) (result TestResult) {
 	result = TestResult{Name: name}
 	start := time.Now()
@@ -1041,10 +1041,35 @@ func (r *Runner) runSingleTest(
 
 	defer r.runTeardown(&result, teardownFn, filename, name, start, &output)
 
-	// Resolve fixture arguments for the test function
 	var args starlark.Tuple
 	var kwargs []starlark.Tuple
-	if fixtureRegistry != nil && testFn.NumParams() > 0 {
+	bodyRan := true
+
+	if caseDict != nil {
+		// For parametrized tests, the case dict is passed as the first argument.
+		// The first named positional parameter takes the case dict. Without one
+		// it goes to *args, or the call fails before the body runs.
+		args = starlark.Tuple{caseDict}
+		positional := testFn.NumParams() - testFn.NumKwonlyParams()
+		if testFn.HasVarargs() {
+			positional--
+		}
+		if testFn.HasKwargs() {
+			positional--
+		}
+		bodyRan = positional > 0 || testFn.HasVarargs()
+
+		if fixtureRegistry != nil {
+			fixtureArgs, fixtureKwargs, err := resolveFunctionArgs(testThread, testFn, fixtureRegistry, min(positional, 1))
+			if err != nil {
+				result.Error = err
+				result.Duration = time.Since(start)
+				return result
+			}
+			args = append(args, fixtureArgs...)
+			kwargs = fixtureKwargs
+		}
+	} else if fixtureRegistry != nil && testFn.NumParams() > 0 {
 		var err error
 		args, kwargs, err = fixtureRegistry.ResolveArgs(testThread, testFn)
 		if err != nil {
@@ -1054,11 +1079,10 @@ func (r *Runner) runSingleTest(
 		}
 	}
 
-	// Run the test with fixture arguments
 	_, err := starlark.Call(testThread, testFn, args, kwargs)
 	if err != nil {
 		result.Error = err
-		result.bodyFailed = true
+		result.bodyFailed = bodyRan
 	} else {
 		result.Passed = true
 	}
@@ -1167,97 +1191,6 @@ func extractTestParams(globals starlark.StringDict) (map[string][]paramCase, err
 		}
 	}
 	return result, nil
-}
-
-// runParametrizedTest executes a parametrized test with the given case.
-func (r *Runner) runParametrizedTest(
-	_ *starlark.Thread,
-	name string,
-	filename string,
-	testFn *starlark.Function,
-	setupFn *starlark.Function,
-	teardownFn *starlark.Function,
-	_ starlark.StringDict,
-	fixtureRegistry *FixtureRegistry,
-	caseDict *starlark.Dict,
-) (result TestResult) {
-	result = TestResult{Name: name}
-	start := time.Now()
-
-	// Create a fresh thread for this test
-	var output captureBuffer
-	testThread := &starlark.Thread{Name: name, Print: output.print, Load: r.load}
-	defer r.cancelThreadOnContext(testThread)()
-	defer func() { result.Output = output.String() }()
-
-	// Enable coverage collection for this test thread
-	r.setupCoverageHook(testThread)
-
-	// Set up snapshot manager in thread local storage
-	if r.snapshot != nil {
-		r.snapshot.SetContext(filename, name)
-		testThread.SetLocal(SnapshotManagerKey, r.snapshot)
-	}
-
-	// Set up timeout cancellation if configured
-	var timer *time.Timer
-	if r.opts.Timeout > 0 {
-		timer = time.AfterFunc(r.opts.Timeout, func() {
-			testThread.Cancel(fmt.Sprintf("test timeout after %s", r.opts.Timeout))
-		})
-		defer timer.Stop()
-	}
-
-	// Run setup if present
-	if setupFn != nil {
-		_, err := starlark.Call(testThread, setupFn, nil, nil)
-		if err != nil {
-			result.Error = fmt.Errorf("setup failed: %w", err)
-			result.Duration = time.Since(start)
-			return result
-		}
-	}
-
-	defer r.runTeardown(&result, teardownFn, filename, name, start, &output)
-
-	// For parametrized tests, the case dict is passed as the first argument
-	args := starlark.Tuple{caseDict}
-	var kwargs []starlark.Tuple
-
-	// The first named positional parameter takes the case dict. Without one it
-	// goes to *args, or the call fails.
-	positional := testFn.NumParams() - testFn.NumKwonlyParams()
-	if testFn.HasVarargs() {
-		positional--
-	}
-	if testFn.HasKwargs() {
-		positional--
-	}
-
-	// Resolve the other parameters from the fixture registry
-	if fixtureRegistry != nil {
-		fixtureArgs, fixtureKwargs, err := resolveFunctionArgs(testThread, testFn, fixtureRegistry, min(positional, 1))
-		if err != nil {
-			result.Error = err
-			result.Duration = time.Since(start)
-			return result
-		}
-		args = append(args, fixtureArgs...)
-		kwargs = fixtureKwargs
-	}
-
-	// Run the test with the case dict as argument
-	_, err := starlark.Call(testThread, testFn, args, kwargs)
-	if err != nil {
-		result.Error = err
-		// The body never ran if the function cannot take the case dict.
-		result.bodyFailed = positional > 0 || testFn.HasVarargs()
-	} else {
-		result.Passed = true
-	}
-
-	result.Duration = time.Since(start)
-	return result
 }
 
 // DiscoverTests finds test functions in a file without executing it.

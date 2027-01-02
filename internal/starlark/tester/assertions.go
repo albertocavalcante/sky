@@ -147,17 +147,10 @@ func assertContains(thread *starlark.Thread, b *starlark.Builtin, args starlark.
 
 	// Check if container supports "in" operator
 	switch c := container.(type) {
-	case *starlark.List:
-		for i := 0; i < c.Len(); i++ {
-			eq, _ := valuesEqual(c.Index(i), item)
-			if eq {
-				return starlark.None, nil
-			}
-		}
-	case starlark.Tuple:
-		for i := 0; i < c.Len(); i++ {
-			eq, _ := valuesEqual(c.Index(i), item)
-			if eq {
+	case *starlark.List, starlark.Tuple:
+		seq := c.(starlark.Indexable)
+		for i := 0; i < seq.Len(); i++ {
+			if eq, _ := valuesEqual(seq.Index(i), item); eq {
 				return starlark.None, nil
 			}
 		}
@@ -173,13 +166,11 @@ func assertContains(thread *starlark.Thread, b *starlark.Builtin, args starlark.
 			}
 		}
 	case *starlark.Dict:
-		_, found, _ := c.Get(item)
-		if found {
+		if _, found, _ := c.Get(item); found {
 			return starlark.None, nil
 		}
 	case *starlark.Set:
-		found, _ := c.Has(item)
-		if found {
+		if found, _ := c.Has(item); found {
 			return starlark.None, nil
 		}
 	case starlark.String:
@@ -232,76 +223,41 @@ func assertFails(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tup
 	return starlark.None, nil
 }
 
-// assertLt asserts a < b.
-func assertLt(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+func compareAssert(op syntax.Token, sym string, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var a, expected starlark.Value
 	var msg starlark.Value = starlark.None
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "a", &a, "b", &expected, "msg?", &msg); err != nil {
 		return nil, err
 	}
 
-	cmp, err := starlark.Compare(syntax.LT, a, expected)
+	cmp, err := starlark.Compare(op, a, expected)
 	if err != nil {
 		return nil, err
 	}
 	if !cmp {
-		return nil, assertionError(msg, "expected %s < %s", a, expected)
+		return nil, assertionError(msg, "expected %s "+sym+" %s", a, expected)
 	}
 	return starlark.None, nil
+}
+
+// assertLt asserts a < b.
+func assertLt(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	return compareAssert(syntax.LT, "<", b, args, kwargs)
 }
 
 // assertLe asserts a <= b.
-func assertLe(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var a, expected starlark.Value
-	var msg starlark.Value = starlark.None
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "a", &a, "b", &expected, "msg?", &msg); err != nil {
-		return nil, err
-	}
-
-	cmp, err := starlark.Compare(syntax.LE, a, expected)
-	if err != nil {
-		return nil, err
-	}
-	if !cmp {
-		return nil, assertionError(msg, "expected %s <= %s", a, expected)
-	}
-	return starlark.None, nil
+func assertLe(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	return compareAssert(syntax.LE, "<=", b, args, kwargs)
 }
 
 // assertGt asserts a > b.
-func assertGt(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var a, expected starlark.Value
-	var msg starlark.Value = starlark.None
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "a", &a, "b", &expected, "msg?", &msg); err != nil {
-		return nil, err
-	}
-
-	cmp, err := starlark.Compare(syntax.GT, a, expected)
-	if err != nil {
-		return nil, err
-	}
-	if !cmp {
-		return nil, assertionError(msg, "expected %s > %s", a, expected)
-	}
-	return starlark.None, nil
+func assertGt(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	return compareAssert(syntax.GT, ">", b, args, kwargs)
 }
 
 // assertGe asserts a >= b.
-func assertGe(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var a, expected starlark.Value
-	var msg starlark.Value = starlark.None
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "a", &a, "b", &expected, "msg?", &msg); err != nil {
-		return nil, err
-	}
-
-	cmp, err := starlark.Compare(syntax.GE, a, expected)
-	if err != nil {
-		return nil, err
-	}
-	if !cmp {
-		return nil, assertionError(msg, "expected %s >= %s", a, expected)
-	}
-	return starlark.None, nil
+func assertGe(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	return compareAssert(syntax.GE, ">=", b, args, kwargs)
 }
 
 // assertLen asserts that a container has the expected length.
