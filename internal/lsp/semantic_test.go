@@ -776,8 +776,69 @@ func TestSemanticFallbackDoesNotTokenizeNumericSuffixes(t *testing.T) {
 
 func TestSemanticTokensSliceReceiverRegression(t *testing.T) {
 	got := tokenizeContent("a[19:]\n")
-	want := []SemanticToken{{Line: 0, StartChar: 0, Length: 1, Type: TokenVariable}, {Line: 0, StartChar: 2, Length: 2, Type: TokenNumber}}
+	want := []SemanticToken{
+		{Line: 0, StartChar: 0, Length: 1, Type: TokenVariable},
+		{Line: 0, StartChar: 2, Length: 2, Type: TokenNumber},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestFilterTokensInRangeCharacterBounds(t *testing.T) {
+	tokens := []SemanticToken{
+		{Line: 0, StartChar: 0, Length: 3, Type: TokenKeyword},  // [0, 3)
+		{Line: 0, StartChar: 4, Length: 3, Type: TokenFunction}, // [4, 7)
+		{Line: 0, StartChar: 8, Length: 3, Type: TokenVariable}, // [8, 11)
+		{Line: 1, StartChar: 2, Length: 4, Type: TokenVariable}, // [2, 6)
+		{Line: 2, StartChar: 0, Length: 5, Type: TokenVariable}, // [0, 5)
+	}
+
+	tests := []struct {
+		name string
+		rng  protocol.Range
+		want []SemanticToken
+	}{
+		{
+			name: "partial single line excludes outside columns",
+			rng: protocol.Range{
+				Start: protocol.Position{Line: 0, Character: 4},
+				End:   protocol.Position{Line: 0, Character: 8},
+			},
+			want: []SemanticToken{tokens[1]},
+		},
+		{
+			name: "multi-line checks start and end columns",
+			rng: protocol.Range{
+				Start: protocol.Position{Line: 0, Character: 5},
+				End:   protocol.Position{Line: 1, Character: 3},
+			},
+			want: []SemanticToken{tokens[1], tokens[2], tokens[3]},
+		},
+		{
+			name: "end at column 0 excludes tokens on end line",
+			rng: protocol.Range{
+				Start: protocol.Position{Line: 0, Character: 0},
+				End:   protocol.Position{Line: 2, Character: 0},
+			},
+			want: []SemanticToken{tokens[0], tokens[1], tokens[2], tokens[3]},
+		},
+		{
+			name: "empty range returns nil",
+			rng: protocol.Range{
+				Start: protocol.Position{Line: 0, Character: 5},
+				End:   protocol.Position{Line: 0, Character: 5},
+			},
+			want: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := filterTokensInRange(tokens, tc.rng)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("filterTokensInRange() = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
