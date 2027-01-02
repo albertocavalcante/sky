@@ -255,18 +255,23 @@ export function isStarlarkTestFile(filePath: string): boolean {
   return base.endsWith("_test.star") || (base.startsWith("test_") && base.endsWith(".star"));
 }
 
+// The longer quotes come first, because the others are prefixes of them.
+const QUOTES = ['"""', "'''", '"', "'"] as const;
+type Quote = (typeof QUOTES)[number];
+
 /**
  * Finds top-level functions whose name starts with prefix in a Starlark file,
- * ignoring comments, indented nested defs, and triple-quoted string literals.
+ * ignoring comments, indented nested defs, and string literals. In a file without
+ * syntax errors, nothing else can have `def` at the start of a line.
  */
 export function findTestFunctions(text: string, prefix = "test_"): TestFunctionSpan[] {
   const results: TestFunctionSpan[] = [];
   const lines = text.split(/\r?\n/u);
-  let tripleQuote: '"""' | "'''" | undefined;
+  let openQuote: Quote | undefined;
 
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const line = lines[lineIdx] ?? "";
-    if (tripleQuote === undefined) {
+    if (openQuote === undefined) {
       const match = /^def\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*\(/u.exec(line);
       if (match?.[1]?.startsWith(prefix) === true) {
         results.push({
@@ -276,7 +281,7 @@ export function findTestFunctions(text: string, prefix = "test_"): TestFunctionS
         });
       }
     }
-    tripleQuote = advanceTripleQuoteState(line, tripleQuote);
+    openQuote = advanceStringState(line, openQuote);
   }
   return results;
 }
@@ -326,60 +331,28 @@ function signatureHasParams(
   return true;
 }
 
-function advanceTripleQuoteState(
-  line: string,
-  active: '"""' | "'''" | undefined
-): '"""' | "'''" | undefined {
+/** Returns the quote of the string that is still open after line, if any. */
+function advanceStringState(line: string, active: Quote | undefined): Quote | undefined {
   let state = active;
   let i = 0;
   while (i < line.length) {
-    if (state !== undefined) {
-      if (line[i] === "\\") {
-        i += 2;
-        continue;
+    if (state === undefined) {
+      if (line[i] === "#") {
+        break;
       }
-      if (line.startsWith(state, i)) {
-        state = undefined;
-        i += 3;
-        continue;
-      }
+      state = QUOTES.find((quote) => line.startsWith(quote, i));
+      i += state?.length ?? 1;
+    } else if (line[i] === "\\") {
+      i += 2;
+    } else if (line.startsWith(state, i)) {
+      i += state.length;
+      state = undefined;
+    } else {
       i++;
-      continue;
     }
-
-    const ch = line[i];
-    if (ch === "#") {
-      break;
-    }
-    if (line.startsWith('"""', i)) {
-      state = '"""';
-      i += 3;
-      continue;
-    }
-    if (line.startsWith("'''", i)) {
-      state = "'''";
-      i += 3;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      const quote = ch;
-      i++;
-      while (i < line.length) {
-        if (line[i] === "\\") {
-          i += 2;
-          continue;
-        }
-        if (line[i] === quote) {
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    i++;
   }
-  return state;
+  // A string with single quotes goes on only after a backslash at the end of the line.
+  return state?.length === 3 || i > line.length ? state : undefined;
 }
 
 /** Builds CLI arguments passed to skydap based on the launch/attach configuration. */
