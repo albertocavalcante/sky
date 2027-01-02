@@ -1,6 +1,7 @@
 package dialects
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -279,5 +280,22 @@ func TestBazelSignaturesMatchDocumentation(t *testing.T) {
 		if f.Name == "hash" && f.Params[0].Type != "string | bytes" {
 			t.Error("hash adaptation leaked into plain Starlark")
 		}
+	}
+}
+
+type errProvider struct {
+	builtins.Provider
+	err error
+}
+
+func (e errProvider) Builtins(string, filekind.Kind) (builtins.Builtins, error) {
+	return builtins.Builtins{}, e.err
+}
+
+func TestBazelSclPropagatesCoreError(t *testing.T) {
+	want := errors.New("core load failed")
+	p := provider{ChainProvider: builtins.NewChainProvider(errProvider{err: want})}
+	if _, err := p.Builtins("bazel", filekind.KindScl); !errors.Is(err, want) {
+		t.Fatalf("Builtins(bazel, KindScl) err = %v, want %v", err, want)
 	}
 }

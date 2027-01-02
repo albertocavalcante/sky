@@ -35,7 +35,7 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 		// globals to editor features in an .scl file.
 		source, _ := p.ChainProvider.Builtins("bazel", filekind.KindBzl)
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
-		result, _ := p.bazelCore()
+		result, err := p.bazelCore()
 		for _, name := range env.Names {
 			found := false
 			for _, fn := range source.Functions {
@@ -49,7 +49,7 @@ func (p provider) Builtins(dialect string, kind filekind.Kind) (builtins.Builtin
 				result.Functions = append(result.Functions, builtins.Signature{Name: name})
 			}
 		}
-		return result, nil
+		return result, err
 	}
 	if strings.EqualFold(dialect, "bazel") && (kind == filekind.KindREPO || kind == filekind.KindVENDOR) {
 		env, _ := (predeclared.Provider{}).Environment("bazel", kind)
