@@ -697,3 +697,34 @@ func TestLoadConfigWithAByteOrderMark(t *testing.T) {
 		}
 	}
 }
+
+func TestStarlarkLintRulesValidation(t *testing.T) {
+	writeAndLoad := func(body string) (*skyconfig.Config, error) {
+		p := filepath.Join(t.TempDir(), "config.sky")
+		if err := os.WriteFile(p, []byte("def configure():\n    return "+body+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return LoadStarlarkConfig(p, DefaultStarlarkTimeout)
+	}
+
+	cfg, err := writeAndLoad(`{"lint": {"rules": {"load": {"severity": "error"}}}}`)
+	if err != nil {
+		t.Fatalf("valid lint.rules failed: %v", err)
+	}
+	if cfg.Lint.Rules["load"].Severity != "error" {
+		t.Fatalf("got %+v, want error", cfg.Lint.Rules)
+	}
+
+	for _, bad := range []string{
+		`{"lint": {"rules": "not-a-dict"}}`,
+		`{"lint": {"rules": {1: {"severity": "error"}}}}`,
+		`{"lint": {"rules": {"load": "error"}}}`,
+		`{"lint": {"rules": {"load": {"extra": "x"}}}}`,
+		`{"lint": {"rules": {"load": {"severity": 123}}}}`,
+		`{"lint": {"rules": {"load": {"severity": "bogus"}}}}`,
+	} {
+		if _, err := writeAndLoad(bad); err == nil {
+			t.Errorf("accepted invalid lint.rules %s", bad)
+		}
+	}
+}

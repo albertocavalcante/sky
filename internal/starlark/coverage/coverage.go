@@ -79,6 +79,7 @@ type FileCoverage struct {
 
 	// Source is the captured source text, if explicitly requested and unambiguous.
 	Source         string
+	sourceRecorded bool
 	sourceConflict bool
 
 	// Lines contains line-level coverage data.
@@ -204,6 +205,7 @@ func (r *Report) snapshot() *Report {
 	for path, source := range r.Files {
 		copyFC := NewFileCoverage(path)
 		copyFC.Source = source.Source
+		copyFC.sourceRecorded = source.sourceRecorded || source.Source != ""
 		copyFC.sourceConflict = source.sourceConflict
 		for line, hits := range source.Lines.Hits {
 			copyFC.Lines.Hits[line] = hits
@@ -235,14 +237,30 @@ func (r *Report) Merge(other *Report) {
 func (r *Report) mergeFilesLocked(files map[string]*FileCoverage) {
 	for path, otherFC := range files {
 		fc, ok := r.Files[path]
+		otherHas := otherFC.sourceRecorded || otherFC.Source != ""
 		if !ok {
 			fc = NewFileCoverage(path)
 			r.Files[path] = fc
 			fc.Source = otherFC.Source
+			fc.sourceRecorded = otherHas
 			fc.sourceConflict = otherFC.sourceConflict
-		} else if fc.sourceConflict || otherFC.sourceConflict || fc.Source != otherFC.Source {
-			fc.Source = ""
-			fc.sourceConflict = true
+		} else {
+			fcHas := fc.sourceRecorded || fc.Source != ""
+			switch {
+			case fc.sourceConflict || otherFC.sourceConflict:
+				fc.Source = ""
+				fc.sourceRecorded = true
+				fc.sourceConflict = true
+			case fcHas && otherHas:
+				if fc.Source != otherFC.Source {
+					fc.Source = ""
+					fc.sourceConflict = true
+				}
+				fc.sourceRecorded = true
+			case otherHas:
+				fc.Source = otherFC.Source
+				fc.sourceRecorded = true
+			}
 		}
 
 		// Merge line hits
@@ -325,12 +343,13 @@ func (c *DefaultCollector) RecordSource(filename string, src []byte) {
 	defer c.mu.Unlock()
 	fc := c.report.AddFile(filename)
 	text := string(src)
-	if !utf8.Valid(src) || (c.sources[filename] && fc.Source != text) {
+	if !utf8.Valid(src) || ((c.sources[filename] || fc.sourceRecorded) && fc.Source != text) {
 		fc.Source = ""
 		fc.sourceConflict = true
 	} else if !fc.sourceConflict {
 		fc.Source = text
 	}
+	fc.sourceRecorded = true
 	c.sources[filename] = true
 }
 

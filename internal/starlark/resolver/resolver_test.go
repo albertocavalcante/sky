@@ -243,4 +243,14 @@ func TestPackageDirBoundaryAndIndexed(t *testing.T) {
 	if got := PackageDir(root, outside, names, nil); got != filepath.Dir(outside) {
 		t.Errorf("outside = %q", got)
 	}
+	// File directly in parent of root has rel == "..".
+	inParent := filepath.Join(parent, "x.bzl")
+	if got := PackageDir(root, inParent, names, nil); got != parent {
+		t.Errorf("parent dir = %q, want %q", got, parent)
+	}
+	// Relative file must return "" even when the current directory contains a marker.
+	t.Chdir(parent)
+	if got := RepositoryRoot("x.bzl", []string{"BUILD"}, nil); got != "" {
+		t.Errorf("RepositoryRoot(relative with marker in cwd) = %q, want empty", got)
+	}
 }

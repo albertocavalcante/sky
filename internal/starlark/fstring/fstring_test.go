@@ -335,3 +335,27 @@ func FuzzRewrite(f *testing.F) {
 		}
 	})
 }
+
+func TestRewriteNestingDepthAndBoundaries(t *testing.T) {
+	// Deeply nested f-strings must return a syntax.Error rather than overflowing the stack.
+	deep := strings.Repeat(`f"{`, 80) + "x" + strings.Repeat(`}"`, 80)
+	_, err := fstring.Rewrite("deep.bzl", []byte(deep))
+	if err == nil {
+		t.Fatal("expected nesting depth error for 80-deep f-string")
+	}
+	if e, ok := err.(syntax.Error); !ok || !e.Pos.IsValid() {
+		t.Fatalf("expected valid syntax.Error, got %#v", err)
+	}
+
+	// Legitimate nested f-strings still work.
+	nested := strings.Repeat(`f"{`, 10) + "x" + strings.Repeat(`}"`, 10)
+	if _, err := fstring.Rewrite("ok.bzl", []byte(nested)); err != nil {
+		t.Fatalf("10-deep nested f-string failed: %v", err)
+	}
+
+	// Multiline regular string before an f-string, and fr-string not at byte offset 0.
+	src := "a = \"\"\"line1\nline2\"\"\"\nb = fr\"\\x{x}\"\n"
+	if got, err := parse(src); err != nil || !strings.Contains(got, "x") {
+		t.Fatalf("multiline + non-zero offset fr-string: got=%q err=%v", got, err)
+	}
+}

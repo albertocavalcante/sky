@@ -48,6 +48,9 @@ func TestDetectPluginType(t *testing.T) {
 		{input: "plugin.wasm", expected: TypeWasm},
 		{input: "plugin", expected: TypeExecutable},
 		{input: "https://example.com/plug.wasm", expected: TypeWasm},
+		{input: "https://example.com/plug.wasm?token=abc", expected: TypeWasm},
+		{input: "https://example.com/plug.wasm#v1", expected: TypeWasm},
+		{input: "https://example.com/plug?file=foo.wasm", expected: TypeExecutable},
 		{input: "https://example.com/plug", expected: TypeExecutable},
 	}
 
@@ -300,3 +303,73 @@ func TestPluginEnv_NoColor(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+func TestLimitedBufferExactLimit(t *testing.T) {
+	exceededCalled := false
+	b := &limitedBuffer{limit: 4, onExceed: func() { exceededCalled = true }}
+	if n, err := b.Write([]byte("abcd")); err != nil || n != 4 {
+		t.Fatalf("Write exact limit = %d, %v", n, err)
+	}
+	if b.exceeded || exceededCalled {
+		t.Fatal("exact limit write must not mark exceeded")
+	}
+	if n, err := b.Write([]byte("e")); err != nil || n != 1 {
+		t.Fatalf("Write past limit = %d, %v", n, err)
+	}
+	if !b.exceeded || !exceededCalled {
+		t.Fatal("write past limit must mark exceeded and call onExceed")
+	}
+	if b.buf.String() != "abcd" {
+		t.Fatalf("buf = %q, want abcd", b.buf.String())
+	}
+}
+
+func TestRunnerMetadata_ValidationErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script plugins are not supported on windows")
+	}
+	// Missing path
+	if _, err := (Runner{}).Metadata(context.Background(), Plugin{Name: "p"}); err == nil {
+		t.Error("expected error for empty path")
+	}
+	if _, err := (Runner{}).Run(context.Background(), Plugin{Name: "p"}, nil, nil, nil, nil); err == nil {
+		t.Error("expected Run error for empty path")
+	}
+
+	writeScript := func(body string) string {
+		p := filepath.Join(t.TempDir(), "plug")
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// Unsupported api_version
+	if _, err := (Runner{}).Metadata(context.Background(), Plugin{
+		Name: "demo", Path: writeScript(`echo '{"api_version":99,"name":"demo"}'`), Type: TypeExecutable,
+	}); err == nil || !strings.Contains(err.Error(), "api_version") {
+		t.Errorf("unsupported api_version: got %v", err)
+	}
+
+	// Name mismatch
+	if _, err := (Runner{}).Metadata(context.Background(), Plugin{
+		Name: "demo", Path: writeScript(`echo '{"api_version":1,"name":"other"}'`), Type: TypeExecutable,
+	}); err == nil || !strings.Contains(err.Error(), "name mismatch") {
+		t.Errorf("name mismatch: got %v", err)
+	}
+
+	// Omitted name defaults to plugin.Name
+	md, err := (Runner{}).Metadata(context.Background(), Plugin{
+		Name: "demo", Path: writeScript(`echo '{"api_version":1}'`), Type: TypeExecutable,
+	})
+	if err != nil || md.Name != "demo" {
+		t.Errorf("empty metadata name: got %+v, %v", md, err)
+	}
+
+	// Non-zero exit code
+	if _, err := (Runner{}).Metadata(context.Background(), Plugin{
+		Name: "demo", Path: writeScript(`exit 2`), Type: TypeExecutable,
+	}); err == nil || !strings.Contains(err.Error(), "exited with 2") {
+		t.Errorf("non-zero exit: got %v", err)
+	}
+}

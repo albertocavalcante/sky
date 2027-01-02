@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -64,7 +65,13 @@ func ParsePluginType(input string) (PluginType, error) {
 
 // DetectPluginType infers the plugin type from a path or URL.
 func DetectPluginType(source string) PluginType {
-	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(source)), ".wasm") {
+	trimmed := strings.TrimSpace(source)
+	if isHTTPURL(trimmed) {
+		if u, err := url.Parse(trimmed); err == nil {
+			trimmed = u.Path
+		}
+	}
+	if strings.HasSuffix(strings.ToLower(trimmed), ".wasm") {
 		return TypeWasm
 	}
 	return TypeExecutable

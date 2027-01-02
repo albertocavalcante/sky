@@ -605,3 +605,13 @@ func TestOutputNamesAreInert(t *testing.T) {
 		t.Errorf("findings %v, error %v", findings, err)
 	}
 }
+
+func TestRulesRejectsInvalidCheckFilePaths(t *testing.T) {
+	root := project(t, map[string]string{"c.star": "def f(ctx, file):\n    pass\n"})
+	for _, bad := range []string{"", ".", "./", "sub/..", "C:/c.star", `a\..\c.star`} {
+		_, err := Rules(t.Context(), root, []linter.Check{{ID: "acme/f", File: bad, Function: "f"}}, Options{})
+		if err == nil || !strings.Contains(err.Error(), "must be a path below the directory") {
+			t.Errorf("File=%q: err = %v, want invalid path error", bad, err)
+		}
+	}
+}

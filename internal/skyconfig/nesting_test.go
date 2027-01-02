@@ -93,3 +93,26 @@ func TestUnknownKeysReportsTopMost(t *testing.T) {
 		t.Errorf("unknown keys = %q", got)
 	}
 }
+
+func TestCheckNestingExactBoundariesAndEOF(t *testing.T) {
+	// Exactly maxNesting brackets and dots must be accepted.
+	exactBrackets := "x = " + strings.Repeat("[", maxNesting) + "1" + strings.Repeat("]", maxNesting) + "\n"
+	if err := checkNesting(exactBrackets); err != nil {
+		t.Errorf("exact maxNesting brackets rejected: %v", err)
+	}
+	exactDots := strings.Repeat("a.", maxNesting) + "b = 1\n"
+	if err := checkNesting(exactDots); err != nil {
+		t.Errorf("exact maxNesting dots rejected: %v", err)
+	}
+	// Comment at EOF without trailing newline, and unterminated string at EOF must not panic.
+	for _, src := range []string{
+		"# trailing comment without newline",
+		`x = "unterminated`,
+		`x = """unterminated""`,
+		`x = """ends with five quotes"""""`,
+	} {
+		if err := checkNesting(src); err != nil {
+			t.Errorf("checkNesting(%q) = %v, want nil", src, err)
+		}
+	}
+}

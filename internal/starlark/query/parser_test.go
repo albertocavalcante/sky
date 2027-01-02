@@ -1,6 +1,7 @@
 package query
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -333,5 +334,47 @@ func TestParsePreservesRegexEscapes(t *testing.T) {
 	got := expr.(*CallExpr).Args[0].(*StringExpr).Value
 	if want := `foo\.bar\d+\(`; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestParse_DepthLimitAndEdgeCases(t *testing.T) {
+	// Deeply nested parentheses and calls must fail cleanly instead of overflowing the stack.
+	for _, tc := range []struct {
+		name  string
+		input string
+	}{
+		{"deep parens", strings.Repeat("(", 300) + "//..." + strings.Repeat(")", 300)},
+		{"deep calls", strings.Repeat("defs(", 300) + "//..." + strings.Repeat(")", 300)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := Parse(tc.input); err == nil {
+				t.Fatalf("Parse(%s) succeeded, want nesting depth error", tc.name)
+			}
+		})
+	}
+
+	// Legitimate moderate nesting must still parse cleanly.
+	mod := strings.Repeat("(", 32) + "//..." + strings.Repeat(")", 32)
+	if _, err := Parse(mod); err != nil {
+		t.Fatalf("moderate nesting failed: %v", err)
+	}
+
+	// Raw invalid UTF-8 byte 0xA0 must not be treated as ASCII whitespace.
+	if _, err := Parse("\xa0//..."); err == nil {
+		t.Errorf("Parse accepted raw 0xA0 byte as whitespace")
+	}
+
+	// Additional error boundary cases (unclosed parens, invalid leading token, trailing backslash).
+	for _, bad := range []string{
+		"(//...",
+		"(//... !",
+		"!bad",
+		`defs(//...,`,
+		`"unterminated\`,
+		"//... +",
+	} {
+		if _, err := Parse(bad); err == nil {
+			t.Errorf("Parse(%q) succeeded, want error", bad)
+		}
 	}
 }

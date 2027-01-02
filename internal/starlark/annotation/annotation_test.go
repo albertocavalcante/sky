@@ -319,3 +319,10 @@ func TestValueDots(t *testing.T) {
 		t.Error("Bazel accepts dots as a value")
 	}
 }
+
+func TestPositionAtPastEndDoesNotHang(t *testing.T) {
+	pos := annotation.PositionAt("a.bzl", []byte("x = 1\n"), 100)
+	if pos.Line != 2 || pos.Col != 1 {
+		t.Fatalf("PositionAt past EOF = %v, want a.bzl:2:1", pos)
+	}
+}

@@ -70,7 +70,8 @@ func loadRules(ctx context.Context, root string, checks []linter.Check, options 
 	rules := make([]*linter.Rule, len(checks))
 	for i, check := range checks {
 		name := path.Clean(check.File)
-		if !fs.ValidPath(name) || strings.Contains(name, `\`) {
+		hasDrive := len(check.File) >= 2 && check.File[1] == ':' && (check.File[0] >= 'A' && check.File[0] <= 'Z' || check.File[0] >= 'a' && check.File[0] <= 'z')
+		if check.File == "" || name == "." || !fs.ValidPath(name) || strings.Contains(check.File, `\`) || hasDrive {
 			return nil, fmt.Errorf("check %s: file %q must be a path below the directory of the checks, with slashes", check.ID, check.File)
 		}
 		globals, err := l.load(ctx, name)

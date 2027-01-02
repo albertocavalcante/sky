@@ -205,7 +205,8 @@ func (c LintConfig) ValidatePolicies() error {
 	}
 	for i, custom := range c.Checks {
 		problem := check("check", i, custom.ID, "", custom.Severity)
-		if !fs.ValidPath(path.Clean(custom.File)) || custom.File == "" || strings.Contains(custom.File, `\`) {
+		cleaned := path.Clean(custom.File)
+		if custom.File == "" || cleaned == "." || !fs.ValidPath(cleaned) || strings.Contains(custom.File, `\`) || hasDriveLetter(custom.File) {
 			problem("file must be a path below the directory of the configuration, with slashes")
 		}
 		if notIdentifier(custom.Function) {
@@ -213,4 +214,8 @@ func (c LintConfig) ValidatePolicies() error {
 		}
 	}
 	return errors.Join(problems...)
+}
+
+func hasDriveLetter(p string) bool {
+	return len(p) >= 2 && p[1] == ':' && (p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z')
 }
