@@ -76,7 +76,8 @@ func (p projectDialects) IsSource(path string) bool {
 }
 
 // formatRule returns the engine and the kind that skyfmt uses for a document. Like
-// skyfmt, it returns an error if there is a table that was never valid.
+// skyfmt -w, it returns an error if there is a table that was never valid, or a dialect
+// file that could never be read.
 func (s *Server) formatRule(uri string) (formatter.Engine, filekind.Kind, error) {
 	name := documentName(uri)
 	if s.dialects == nil {
@@ -97,7 +98,7 @@ func (s *Server) formatRule(uri string) (formatter.Engine, filekind.Kind, error)
 		return rule(s.dialects.names)
 	}
 	found := s.dialects.lookup(filepath.Dir(name))
-	if input := (*inputError)(nil); errors.As(found.err, &input) && input.kinds != nil {
+	if input := (*inputError)(nil); errors.As(found.err, &input) && input.formats() {
 		return rule(input.kinds)
 	}
 	// skyfmt also goes on beside a Starlark config, which it does not run.
@@ -198,5 +199,10 @@ func dialectProblem(path string, err error, kept bool) string {
 	case kept:
 		return fmt.Sprintf("Sky cannot use the dialects of %s and keeps the last valid ones. %v", path, err)
 	}
-	return fmt.Sprintf("Sky cannot use the dialects of %s and goes by the file names. %v", path, err)
+	unread := ""
+	if errors.As(err, &input) && !input.formats() {
+		// This comes before the error, because a long message loses its end.
+		unread = " It formats no files of this project until this is fixed."
+	}
+	return fmt.Sprintf("Sky cannot use the dialects of %s and goes by the file names.%s %v", path, unread, err)
 }

@@ -78,7 +78,9 @@ repos:
 
 The other tools do not use these files yet. The editor uses the `definitions` of
 `sky.toml` only. It notices a change of a dialect file at the next check. While the file
-has a mistake, its last valid content applies, and a message says where the mistake is.
+has a mistake, its last valid content applies, and a message says where the mistake is. If
+the editor could not read the file since it started, it does not format files of the
+project.
 
 ## Ready-made files
 
