@@ -30,6 +30,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - The help and guides of **skycheck** and **skylint** say which one to use:
   skycheck finds code that will fail, skylint finds code that could be better.
   What they report has not changed.
+- **skycheck** and **skyls** find the "did you mean" name for an unknown name
+  faster, which matters in files with many of them.
 
 ### Fixed
 

@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/albertocavalcante/sky/internal/starlark/annotation"
@@ -810,7 +811,11 @@ func resolverHint(msg, name string) string {
 const maxHintWork = 100_000_000
 
 // hints counts the work for the suggestions in a file.
-type hints struct{ work int }
+type hints struct {
+	work      int
+	candidate []rune // memory that the next candidate uses again
+	row       []int  // the same, for editDistance
+}
 
 // nearest returns the candidate closest to name, ignoring case and
 // underscores, if it is within half of name's length in edits. Ties go to
@@ -820,10 +825,7 @@ type hints struct{ work int }
 // Long lists of long names would take minutes for a file with many mistakes, so after
 // maxHintWork there are no more suggestions.
 func (h *hints) nearest(name string, candidates []string, more ...string) string {
-	fold := func(s string) []rune {
-		return []rune(strings.ToLower(strings.ReplaceAll(s, "_", "")))
-	}
-	x := fold(name)
+	x := appendFolded(nil, name)
 	best, bestD := "", (len(x)+1)/2
 	for _, list := range [][]string{candidates, more} {
 		for _, c := range list {
@@ -833,12 +835,12 @@ func (h *hints) nearest(name string, candidates []string, more ...string) string
 			if h.work += (len(x) + 1) * (len(c) + 1); h.work > maxHintWork {
 				return ""
 			}
-			candidate := fold(c)
-			d := editDistance(x, candidate)
-			if d >= 2 && (len(x) == 0 || len(candidate) == 0 || x[0] != candidate[0]) {
-				continue
+			h.candidate = appendFolded(h.candidate[:0], c)
+			limit := bestD
+			if len(x) == 0 || len(h.candidate) == 0 || x[0] != h.candidate[0] {
+				limit = min(limit, 2)
 			}
-			if d < bestD {
+			if d := h.editDistance(x, h.candidate, limit); d < limit {
 				best, bestD = c, d
 			}
 		}
@@ -846,21 +848,42 @@ func (h *hints) nearest(name string, candidates []string, more ...string) string
 	return best
 }
 
-// editDistance is the Levenshtein distance between a and b.
-func editDistance(a, b []rune) int {
-	row := make([]int, len(b)+1)
+// appendFolded appends the letters of s that count for a suggestion.
+func appendFolded(to []rune, s string) []rune {
+	for _, r := range s {
+		if r != '_' {
+			to = append(to, unicode.ToLower(r))
+		}
+	}
+	return to
+}
+
+// editDistance is the Levenshtein distance between a and b if it is less than limit, and
+// otherwise some number that is not.
+func (h *hints) editDistance(a, b []rune, limit int) int {
+	// Each letter that one has more than the other is an edit.
+	if d := max(len(a)-len(b), len(b)-len(a)); d >= limit {
+		return d
+	}
+	row := slices.Grow(h.row[:0], len(b)+1)[:len(b)+1]
+	h.row = row
 	for j := range row {
 		row[j] = j
 	}
 	for i := 1; i <= len(a); i++ {
 		prev := row[0]
 		row[0] = i
+		least := i
 		for j := 1; j <= len(b); j++ {
 			cost := 1
 			if a[i-1] == b[j-1] {
 				cost = 0
 			}
 			prev, row[j] = row[j], min(row[j]+1, row[j-1]+1, prev+cost)
+			least = min(least, row[j])
+		}
+		if least >= limit {
+			return least // later rows only add edits
 		}
 	}
 	return row[len(b)]
