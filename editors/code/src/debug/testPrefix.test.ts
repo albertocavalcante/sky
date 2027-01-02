@@ -137,8 +137,11 @@ describe("testPrefix", () => {
     deleted?.(uri(config));
     expect(names()).toEqual(["test_old"]);
 
+    // Nothing reports an edit in a folder while it is outside the workspace.
+    write("a/sky.toml", '[test]\nprefix = "prüf_"\n');
     mocks.folderChange.mock.calls.at(-1)?.[0]();
     expect(listener).toHaveBeenCalledTimes(3);
+    expect(names()).toEqual(["prüf_a"]);
     disposables[0]?.dispose();
     mocks.folderChange.mock.calls.at(-1)?.[0]();
     expect(listener).toHaveBeenCalledTimes(3);

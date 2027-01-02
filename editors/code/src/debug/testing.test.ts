@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   prefix: vi.fn(() => "test_"),
   onPrefix: vi.fn<(ctx: unknown, listener: () => void) => void>(),
   recheck: vi.fn(),
+  watchPrefixes: vi.fn(),
   profile: vi.fn(),
   publish: vi.fn(),
   noteThresholdMiss: vi.fn(),
@@ -90,6 +91,7 @@ vi.mock("./testPrefix", () => ({
   testPrefix: mocks.prefix,
   onTestPrefixChange: mocks.onPrefix,
   recheckTestPrefixes: mocks.recheck,
+  watchTestPrefixes: mocks.watchPrefixes,
 }));
 vi.mock("node:child_process", () => ({ execFile: mocks.execute }));
 vi.mock("vscode", () => ({
@@ -333,6 +335,7 @@ describe("VS Code Testing", () => {
   });
 
   it("rechecks prefixes on refresh and reloads open and closed files when they change", async () => {
+    expect(mocks.watchPrefixes).toHaveBeenCalledOnce();
     mocks.find.mockResolvedValue([other]);
     await mocks.controller.refreshHandler?.(run.token);
     expect(mocks.recheck).toHaveBeenCalledOnce();

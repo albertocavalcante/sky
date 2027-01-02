@@ -135,6 +135,7 @@ describe("Run Test command", () => {
   it.each([
     ["test_value", ["/workspace with spaces/a_test.star::test_value"]],
     ["test_value_more", ["/workspace with spaces/a_test.star::test_value_more"]],
+    ["prüf_a", ["/workspace with spaces/a_test.star::prüf_a"]],
     [undefined, ["/workspace with spaces/a_test.star"]],
   ])("passes a single exact selector for %s", async (name, expected) => {
     await commandFor("sky-starlark.runTest")(

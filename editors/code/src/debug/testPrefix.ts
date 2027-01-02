@@ -47,8 +47,14 @@ export function watchTestPrefixes(ctx: ExtensionContext): void {
   ctx.registerDisposable(ctx.fileWatcher.onDidChange(changed));
   ctx.registerDisposable(ctx.fileWatcher.onDidCreate(changed));
   ctx.registerDisposable(ctx.directoryDeleteWatcher.onDidDelete(changed));
-  // A file can now belong to another folder, and so to another config.
-  ctx.registerDisposable(vscode.workspace.onDidChangeWorkspaceFolders(notify));
+  // A file can now belong to another folder, and so to another config. Edits
+  // in a folder that was outside the workspace were not seen either.
+  ctx.registerDisposable(
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      prefixes.clear();
+      notify();
+    })
+  );
 }
 
 /** Reads the configs again. Most edits leave the prefix alone, and then the tests stay. */
