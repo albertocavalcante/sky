@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "bazel.go",
         "bazel_labels.go",
+        "bazel_releases_generated.go",
         "buck_cells.go",
         "environment.go",
         "literal_methods.go",
