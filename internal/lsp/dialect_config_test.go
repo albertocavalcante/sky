@@ -10,11 +10,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/albertocavalcante/sky/internal/cmd/skycheck"
 	"github.com/albertocavalcante/sky/internal/cmd/skyfmt"
@@ -26,17 +27,38 @@ import (
 )
 
 // dialectSource has a Bazel lint finding and, as Bazel's, one unknown name.
-const dialectSource = "def f(name):\n    \"\"\"D.\"\"\"\n    native.java_library(name = name)\n\nx = attrs\n"
+const dialectSource = `def f(name):
+    """D."""
+    native.java_library(name = name)
 
-const buck2Table = "[dialect]\ndefault = \"buck2\"\n"
+x = attrs
+`
+
+const buck2Table = `[dialect]
+default = "buck2"
+`
+
+const bazelTable = `[dialect]
+default = "bazel"
+`
+
+const starlarkTable = `[dialect]
+default = "starlark"
+`
 
 // dialectBuildSource changes when it is formatted as Bazel's.
-const dialectBuildSource = "rule(\n    deps = [\"//a/b:b\"],\n    name = \"x\",\n)\n"
+const dialectBuildSource = `rule(
+    deps = ["//a/b:b"],
+    name = "x",
+)
+`
 
 func editorFormat(t *testing.T, s *Server, uri, source string) string {
 	t.Helper()
 	openDoc(s, uri, source)
-	edits, err := lspCall(t, s, "textDocument/formatting", map[string]any{"textDocument": map[string]any{"uri": uri}})
+	edits, err := lspCall(t, s, "textDocument/formatting", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,18 +66,6 @@ func editorFormat(t *testing.T, s *Server, uri, source string) string {
 		source = edit.NewText
 	}
 	return source
-}
-
-// The path of a document of another file system says nothing about local files.
-func TestDialectConfigFormatsRemoteDocumentsByName(t *testing.T) {
-	t.Setenv("SKY_CONFIG", "")
-	base := t.TempDir()
-	createTestFile(t, base, "sky.toml", buck2Table)
-	s, _ := projectServer(t)
-	uri := "vscode-vfs://host" + strings.TrimPrefix(pathToURI(filepath.Join(base, "BUILD")), "file://")
-	if got := editorFormat(t, s, uri, dialectBuildSource); got == dialectBuildSource {
-		t.Error("a remote document follows a local sky.toml")
-	}
 }
 
 // projectServer is the server that skyls runs.
@@ -96,29 +106,37 @@ func dialectOf(t *testing.T, path string, lint, check bool) string {
 	return "buck2"
 }
 
-// A global that is set twice gets one message: an error where the host rejects the
-// file, skylint's warning where it is allowed, and nothing in the files of Buck2.
-func TestRedefinedVariableInTheEditor(t *testing.T) {
-	t.Setenv("SKY_CONFIG", "")
-	for file, want := range map[string][]string{
-		"BUCK":     nil,
-		"q.bxl":    nil,
-		"BUILD":    {"redefined-variable"},
-		"defs.bzl": {"resolve-error"},
-		"a.star":   {"resolve-error"},
-	} {
-		s, _ := projectServer(t)
-		uri := pathToURI(filepath.Join(t.TempDir(), file))
-		var got []string
-		for _, d := range s.computeDiagnostics(t.Context(), uri, "VERSION = \"1\"\nVERSION = \"2\"\n") {
-			if d.Range.Start.Line == 1 {
-				got = append(got, fmt.Sprint(d.Code.Value))
-			}
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s: got %q, want %q", file, got, want)
-		}
+func serverDialect(s *Server, path string) string {
+	d, _ := s.getDialectAndKind(pathToURI(path))
+	return d
+}
+
+func signatureLabel(t *testing.T, s *Server, uri string, char uint32) string {
+	t.Helper()
+	result, err := lspCall(t, s, "textDocument/signatureHelp", protocol.SignatureHelpParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
+			Position:     protocol.Position{Character: char},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	if help, _ := result.(*protocol.SignatureHelp); help != nil && len(help.Signatures) > 0 {
+		return help.Signatures[0].Label
+	}
+	return ""
+}
+
+func runSkyTool(
+	t *testing.T,
+	run func(context.Context, []string, io.Reader, io.Writer, io.Writer) int,
+	args ...string,
+) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := run(t.Context(), args, nil, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
 }
 
 // sameReason compares why the editor and a command take a file for a dialect.
@@ -128,6 +146,7 @@ func sameReason(t *testing.T, tool string, want classifier.Classification, repor
 	if err := json.Unmarshal(report, &got); err != nil || len(got.Dialects) != 1 {
 		t.Fatalf("%s: %v: %s", tool, err, report)
 	}
+
 	d := got.Dialects[0]
 	// The command names files relative to its working directory, which has no
 	// symlinks on some systems.
@@ -145,75 +164,206 @@ func sameReason(t *testing.T, tool string, want classifier.Classification, repor
 		r.File = path
 		return r
 	}
-	if d.Dialect != want.Dialect || !reflect.DeepEqual(resolved(d.Reason), resolved(want.Reason)) {
-		t.Errorf("%s: %s because of %+v, the editor: %s because of %+v", tool, d.Dialect, d.Reason, want.Dialect, want.Reason)
+
+	reasonDiff := cmp.Diff(resolved(want.Reason), resolved(d.Reason))
+	if d.Dialect != want.Dialect || reasonDiff != "" {
+		t.Errorf("%s: %s because of %+v, the editor: %s because of %+v\n%s", tool, d.Dialect, d.Reason, want.Dialect, want.Reason, reasonDiff)
+	}
+}
+
+// The path of a document of another file system says nothing about local files.
+func TestDialectConfigFormatsRemoteDocumentsByName(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	base := t.TempDir()
+	createTestFile(t, base, "sky.toml", buck2Table)
+	s, _ := projectServer(t)
+
+	uri := "vscode-vfs://host" + strings.TrimPrefix(pathToURI(filepath.Join(base, "BUILD")), "file://")
+	if got := editorFormat(t, s, uri, dialectBuildSource); got == dialectBuildSource {
+		t.Error("a remote document follows a local sky.toml")
+	}
+}
+
+// A global that is set twice gets one message: an error where the host rejects the
+// file, skylint's warning where it is allowed, and nothing in the files of Buck2.
+func TestRedefinedVariableInTheEditor(t *testing.T) {
+	t.Setenv("SKY_CONFIG", "")
+	src := dedent(`
+		VERSION = "1"
+		VERSION = "2"
+	`)
+
+	cases := []struct {
+		file string
+		want []string
+	}{
+		{file: "BUCK", want: nil},
+		{file: "q.bxl", want: nil},
+		{file: "BUILD", want: []string{"redefined-variable"}},
+		{file: "defs.bzl", want: []string{"resolve-error"}},
+		{file: "a.star", want: []string{"resolve-error"}},
+	}
+
+	for _, tc := range cases {
+		s, _ := projectServer(t)
+		uri := pathToURI(filepath.Join(t.TempDir(), tc.file))
+
+		var got []string
+		for _, d := range s.computeDiagnostics(t.Context(), uri, src) {
+			if d.Range.Start.Line == 1 {
+				got = append(got, fmt.Sprint(d.Code.Value))
+			}
+		}
+
+		if diff := cmp.Diff(tc.want, got); diff != "" {
+			t.Errorf("%s diagnostics mismatch (-want +got):\n%s", tc.file, diff)
+		}
 	}
 }
 
 // The editor and the commands take a file for the same dialect.
 func TestDialectConfigMatchesCommands(t *testing.T) {
-	const rules = "[[dialect.rules]]\npaths = [\"pkg/lib\"]\nuse = \"buck2\"\n"
-	for _, tc := range []struct {
+	rules := dedent(`
+		[[dialect.rules]]
+		paths = ["pkg/lib"]
+		use = "buck2"
+	`)
+	ruleOverDefault := dedent(`
+		[dialect]
+		default = "buck2"
+		[[dialect.rules]]
+		paths = ["**/lib/**"]
+		use = "bazel"
+	`)
+
+	cases := []struct {
 		name  string
 		files map[string]string
 		env   string
 		want  string // of pkg/a.bzl and of pkg/lib/a.bzl
 	}{
-		{"no file", nil, "", "bazel bazel"},
-		{"default", map[string]string{"sky.toml": buck2Table}, "", "buck2 buck2"},
-		{"rule relative to the file", map[string]string{"sky.toml": rules}, "", "bazel buck2"},
-		{"rule over default", map[string]string{"sky.toml": "[dialect]\ndefault = \"buck2\"\n[[dialect.rules]]\npaths = [\"**/lib/**\"]\nuse = \"bazel\"\n"}, "", "buck2 bazel"},
-		{"JSON selects the rules", map[string]string{"sky.toml": rules, "pkg/.skylint.json": "{}"}, "", "bazel buck2"},
-		{"nearest file", map[string]string{"sky.toml": buck2Table, "pkg/sky.toml": ""}, "", "bazel bazel"},
-		{"marker", map[string]string{".buckconfig": ""}, "", "buck2 buck2"},
-		{"nearest marker", map[string]string{".buckconfig": "", "pkg/lib/WORKSPACE": ""}, "", "buck2 bazel"},
-		{"two markers", map[string]string{".buckconfig": "", "MODULE.bazel": ""}, "", "bazel bazel"},
-		{"table over marker", map[string]string{"sky.toml": rules, "MODULE.bazel": "", "pkg/lib/REPO.bazel": ""}, "", "bazel buck2"},
-		{"environment", map[string]string{"env/x.toml": buck2Table, "sky.toml": ""}, "env/x.toml", "buck2 buck2"},
-	} {
+		{
+			name: "no file",
+			want: "bazel bazel",
+		},
+		{
+			name:  "default",
+			files: map[string]string{"sky.toml": buck2Table},
+			want:  "buck2 buck2",
+		},
+		{
+			name:  "rule relative to the file",
+			files: map[string]string{"sky.toml": rules},
+			want:  "bazel buck2",
+		},
+		{
+			name:  "rule over default",
+			files: map[string]string{"sky.toml": ruleOverDefault},
+			want:  "buck2 bazel",
+		},
+		{
+			name: "JSON selects the rules",
+			files: map[string]string{
+				"sky.toml":          rules,
+				"pkg/.skylint.json": "{}",
+			},
+			want: "bazel buck2",
+		},
+		{
+			name: "nearest file",
+			files: map[string]string{
+				"sky.toml":     buck2Table,
+				"pkg/sky.toml": "",
+			},
+			want: "bazel bazel",
+		},
+		{
+			name:  "marker",
+			files: map[string]string{".buckconfig": ""},
+			want:  "buck2 buck2",
+		},
+		{
+			name: "nearest marker",
+			files: map[string]string{
+				".buckconfig":       "",
+				"pkg/lib/WORKSPACE": "",
+			},
+			want: "buck2 bazel",
+		},
+		{
+			name: "two markers",
+			files: map[string]string{
+				".buckconfig":  "",
+				"MODULE.bazel": "",
+			},
+			want: "bazel bazel",
+		},
+		{
+			name: "table over marker",
+			files: map[string]string{
+				"sky.toml":           rules,
+				"MODULE.bazel":       "",
+				"pkg/lib/REPO.bazel": "",
+			},
+			want: "bazel buck2",
+		},
+		{
+			name: "environment",
+			files: map[string]string{
+				"env/x.toml": buck2Table,
+				"sky.toml":   "",
+			},
+			env:  "env/x.toml",
+			want: "buck2 buck2",
+		},
+	}
+
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
 			t.Setenv("SKY_CONFIG", "")
 			if tc.env != "" {
 				t.Setenv("SKY_CONFIG", filepath.Join(base, tc.env))
 			}
-			for name, content := range tc.files {
-				createTestFile(t, base, name, content)
-			}
+			writeFiles(t, base, tc.files)
+
 			s, out := projectServer(t)
 			var editor, command []string
+
 			for _, name := range []string{"pkg/a.bzl", "pkg/lib/a.bzl"} {
 				createTestFile(t, base, name, dialectSource)
 				path := filepath.Join(base, name)
 				editor = append(editor, editorDialect(t, s, path))
+
 				lint := slices.Contains(commandRules(t, path), "native-java-library")
 				class, err := s.dialects.Classify(path)
 				if err != nil {
 					t.Fatal(err)
 				}
-				var stdout, stderr bytes.Buffer
-				skylint.RunWithIO(t.Context(), []string{"--format=json", path}, nil, &stdout, &stderr)
-				sameReason(t, "skylint", class, stdout.Bytes())
-				stdout.Reset()
-				skycheck.RunWithIO(t.Context(), []string{"--json", path}, nil, &stdout, &stderr)
-				sameReason(t, "skycheck", class, stdout.Bytes())
-				stdout.Reset()
-				skycheck.RunWithIO(t.Context(), []string{"a.bzl"}, nil, &stdout, &stderr)
-				command = append(command, dialectOf(t, path, lint, strings.Contains(stdout.String(), "undefined: attrs")))
+
+				_, lintJSON, _ := runSkyTool(t, skylint.RunWithIO, "--format=json", path)
+				sameReason(t, "skylint", class, []byte(lintJSON))
+
+				_, checkJSON, _ := runSkyTool(t, skycheck.RunWithIO, "--json", path)
+				sameReason(t, "skycheck", class, []byte(checkJSON))
+
+				_, checkOut, _ := runSkyTool(t, skycheck.RunWithIO, "a.bzl")
+				checkBazel := strings.Contains(checkOut, "undefined: attrs")
+				command = append(command, dialectOf(t, path, lint, checkBazel))
 
 				// Formatting shows the dialect only in build files.
 				build := filepath.Join(filepath.Dir(path), "BUILD")
 				createTestFile(t, filepath.Dir(build), "BUILD", dialectBuildSource)
-				stdout.Reset()
-				skyfmt.RunWithIO(t.Context(), []string{"BUILD"}, nil, &stdout, &stderr)
+				_, fmtOut, _ := runSkyTool(t, skyfmt.RunWithIO, "BUILD")
 				formatted := editorFormat(t, s, pathToURI(build), dialectBuildSource)
-				if formatted != stdout.String() {
-					t.Errorf("%s: the editor formats\n%s, skyfmt\n%s", build, formatted, stdout.String())
+				if formatted != fmtOut {
+					t.Errorf("%s: the editor formats\n%s, skyfmt\n%s", build, formatted, fmtOut)
 				}
 				if buck2 := formatted == dialectBuildSource; buck2 != (editor[len(editor)-1] == "buck2") {
 					t.Errorf("%s: formatted like Buck2: %v, but %s is %s", build, buck2, name, editor[len(editor)-1])
 				}
 			}
+
 			if got := strings.Join(editor, " "); got != tc.want {
 				t.Errorf("editor: %s, want %s", got, tc.want)
 			}
@@ -234,15 +384,26 @@ func TestDialectConfigReachesEveryFeature(t *testing.T) {
 	createTestFile(t, base, "sky.toml", buck2Table)
 	s, _ := projectServer(t)
 	s.rootURI = pathToURI(base)
-	for name, want := range map[string]string{"new/a.bzl": "buck2", "MODULE.bazel": "bazel", "BUILD": "buck2"} {
-		path := filepath.Join(base, name) // the file and new/ do not exist
-		if got, _ := s.getDialectAndKind(pathToURI(path)); got != want {
-			t.Errorf("%s: %s, want %s", name, got, want)
+
+	cases := []struct {
+		name string
+		want string
+	}{
+		{name: "new/a.bzl", want: "buck2"},
+		{name: "MODULE.bazel", want: "bazel"},
+		{name: "BUILD", want: "buck2"},
+	}
+
+	for _, tc := range cases {
+		path := filepath.Join(base, tc.name) // the file and new/ do not exist
+		if got := serverDialect(s, path); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
 		}
-		if got := classify(s.ensureWorkspace().classifier, path).Dialect; got != want {
-			t.Errorf("%s in the index: %s, want %s", name, got, want)
+		if got := classify(s.ensureWorkspace().classifier, path).Dialect; got != tc.want {
+			t.Errorf("%s in the index: %s, want %s", tc.name, got, tc.want)
 		}
 	}
+
 	for _, uri := range []string{"untitled:a.bzl", "a.bzl"} {
 		if got, _ := s.getDialectAndKind(uri); got != "bazel" {
 			t.Errorf("%s: %s, want the file name to decide", uri, got)
@@ -253,23 +414,28 @@ func TestDialectConfigReachesEveryFeature(t *testing.T) {
 func TestBazelAPIFollowsProjectDialect(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
-	createTestFile(t, base, "MODULE.bazel", "")
-	createTestFile(t, base, "cell/.buckconfig", "")
-	createTestFile(t, base, "cell/nested/REPO.bazel", "")
-	createTestFile(t, base, "mixed/.buckconfig", "")
-	createTestFile(t, base, "mixed/MODULE.bazel", "")
-	createTestFile(t, base, "mixed/sky.toml", buck2Table)
+	writeFiles(t, base, map[string]string{
+		"MODULE.bazel":           "",
+		"cell/.buckconfig":       "",
+		"cell/nested/REPO.bazel": "",
+		"mixed/.buckconfig":      "",
+		"mixed/MODULE.bazel":     "",
+		"mixed/sky.toml":         buck2Table,
+	})
 	s, _ := projectServer(t)
 	s.rootURI = pathToURI(base)
-	for _, tc := range []struct {
+
+	cases := []struct {
 		path  string
 		bazel bool
 	}{
-		{"defs.bzl", true},
-		{"cell/defs.bzl", false},
-		{"cell/nested/defs.bzl", true},
-		{"mixed/defs.bzl", false},
-	} {
+		{path: "defs.bzl", bazel: true},
+		{path: "cell/defs.bzl", bazel: false},
+		{path: "cell/nested/defs.bzl", bazel: true},
+		{path: "mixed/defs.bzl", bazel: false},
+	}
+
+	for _, tc := range cases {
 		uri := pathToURI(filepath.Join(base, tc.path))
 		got := labels(complete(t, s, uri, "attr."))
 		if slices.Contains(got, "label_list_dict") != tc.bazel {
@@ -284,47 +450,103 @@ func TestBazelAPIFollowsProjectDialect(t *testing.T) {
 // A quick fix does not add a Bazel load to a file of Buck2.
 func TestDialectConfigQuickFix(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
-	const (
-		bazelTable = "[dialect]\ndefault = \"bazel\"\n"
-		starlark   = "def configure():\n    return {%q: {}}\n"
-	)
-	for _, tc := range []struct {
-		name, content string
-		markers       []string
-		want          int
+	starlarkConfig := func(section string) string {
+		return fmt.Sprintf(dedent(`
+			def configure():
+			    return {%q: {}}
+		`), section)
+	}
+
+	cases := []struct {
+		name    string
+		content string
+		markers []string
+		want    int
 	}{
-		{"sky.toml", "", nil, 1},
-		{"sky.toml", buck2Table, nil, 0},
-		{"sky.toml", "", []string{".buckconfig"}, 0},
-		{"sky.toml", "", []string{"MODULE.bazel"}, 1},
+		{
+			name: "sky.toml",
+			want: 1,
+		},
+		{
+			name:    "sky.toml",
+			content: buck2Table,
+			want:    0,
+		},
+		{
+			name:    "sky.toml",
+			markers: []string{".buckconfig"},
+			want:    0,
+		},
+		{
+			name:    "sky.toml",
+			markers: []string{"MODULE.bazel"},
+			want:    1,
+		},
 		// Two markers leave it open, until the table says it.
-		{"sky.toml", "", []string{".buckconfig", "MODULE.bazel"}, 0},
-		{"sky.toml", bazelTable, []string{".buckconfig", "MODULE.bazel"}, 1},
+		{
+			name:    "sky.toml",
+			markers: []string{".buckconfig", "MODULE.bazel"},
+			want:    0,
+		},
+		{
+			name:    "sky.toml",
+			content: bazelTable,
+			markers: []string{".buckconfig", "MODULE.bazel"},
+			want:    1,
+		},
 		// A table that cannot be used might say Buck2.
-		{"sky.toml", "[dialect", []string{"MODULE.bazel"}, 0},
-		{"sky.toml", bazelTable + strings.Repeat("#", maxConfigBytes), nil, 0},
-		{"config.sky", fmt.Sprintf(starlark, "dialect"), nil, 0},
-		{"config.sky", fmt.Sprintf(starlark, "lint"), nil, 1},
-		{"config.sky", strings.Repeat("#", maxConfigBytes+1), nil, 0},
-	} {
-		config, want := tc.name+" "+tc.content[:min(len(tc.content), 60)]+strings.Join(tc.markers, " "), tc.want
+		{
+			name:    "sky.toml",
+			content: "[dialect",
+			markers: []string{"MODULE.bazel"},
+			want:    0,
+		},
+		{
+			name:    "sky.toml",
+			content: bazelTable + strings.Repeat("#", maxConfigBytes),
+			want:    0,
+		},
+		{
+			name:    "config.sky",
+			content: starlarkConfig("dialect"),
+			want:    0,
+		},
+		{
+			name:    "config.sky",
+			content: starlarkConfig("lint"),
+			want:    1,
+		},
+		{
+			name:    "config.sky",
+			content: strings.Repeat("#", maxConfigBytes+1),
+			want:    0,
+		},
+	}
+
+	for _, tc := range cases {
+		config := tc.name + " " + tc.content[:min(len(tc.content), 60)] + strings.Join(tc.markers, " ")
 		base := t.TempDir()
 		createTestFile(t, base, tc.name, tc.content)
 		for _, name := range tc.markers {
 			createTestFile(t, base, name, "")
 		}
+
 		s, _ := projectServer(t)
 		s.rootURI = pathToURI(base) // there are no fixes outside the opened folder
 		uri := pathToURI(filepath.Join(base, "BUILD"))
 		openDoc(s, uri, buildtoolsLintSource)
-		if got := requestCodeActions(t, s, uri, protocol.Range{End: protocol.Position{Line: 1}}); len(got) != want {
-			t.Errorf("config %q: %d actions, want %d: %+v", config, len(got), want, got)
+
+		actions := requestCodeActions(t, s, uri, protocol.Range{End: protocol.Position{Line: 1}})
+		if len(actions) != tc.want {
+			t.Errorf("config %q: %d actions, want %d: %+v", config, len(actions), tc.want, actions)
 		}
+
 		found := false
 		for _, d := range s.computeDiagnostics(t.Context(), uri, buildtoolsLintSource) {
 			found = found || strings.HasPrefix(fmt.Sprint(d.Code.Value), "native-")
 		}
-		if buck2 := tc.content == buck2Table || len(tc.markers) == 1 && tc.markers[0] == ".buckconfig"; found == buck2 {
+		buck2 := tc.content == buck2Table || len(tc.markers) == 1 && tc.markers[0] == ".buckconfig"
+		if found == buck2 {
 			t.Errorf("config %q: finding shown: %v", config, found)
 		}
 	}
@@ -333,28 +555,107 @@ func TestDialectConfigQuickFix(t *testing.T) {
 // With lint rules from JSON, skylint does not run a Starlark config and goes on without
 // the file that SKY_CONFIG names. Then it applies a fix that adds a load exactly when the editor offers it.
 func TestDialectConfigFixesMatchSkylint(t *testing.T) {
-	const table = "def configure():\n    return {\"dialect\": {\"default\": \"buck2\"}}\n"
-	const bazelTable = "[dialect]\ndefault = \"bazel\"\n"
-	for _, tc := range []struct {
+	table := dedent(`
+		def configure():
+		    return {"dialect": {"default": "buck2"}}
+	`)
+	emptyConfigure := dedent(`
+		def configure():
+		    return {}
+	`)
+
+	cases := []struct {
 		name  string
 		env   string // the value of SKY_CONFIG
 		files map[string]string
 		fixed bool
 		told  string // in the note about fixes
 	}{
-		{"SKY_CONFIG names no file", "gone.toml", nil, false, "SKY_CONFIG names"},
-		{"SKY_CONFIG names no Starlark file", "gone.sky", nil, false, "SKY_CONFIG names"},
-		{"SKY_CONFIG names a directory", "dir.toml", map[string]string{"dir.toml/x": ""}, false, "SKY_CONFIG names"},
-		{"SKY_CONFIG names another format", "x.yaml", map[string]string{"x.yaml": ""}, false, "SKY_CONFIG names"},
-		{"SKY_CONFIG names a table", "x.toml", map[string]string{"x.toml": bazelTable}, true, ""},
-		{"no table", "", map[string]string{"config.sky": "def configure():\n    return {}\n"}, true, ""},
-		{"table", "", map[string]string{"config.sky": table}, false, "config.sky"},
-		{"table in sky.star", "", map[string]string{"sky.star": table}, false, "sky.star"},
-		{"table and a marker", "", map[string]string{"config.sky": table, "MODULE.bazel": ""}, false, "config.sky"},
-		{"table and two markers", "", map[string]string{"config.sky": table, "MODULE.bazel": "", ".buckconfig": ""}, false, "config.sky"},
-		{"sky.toml beside it", "", map[string]string{"config.sky": table, "sky.toml": bazelTable}, true, ""},
-		{"empty sky.toml beside it", "", map[string]string{"config.sky": table, "sky.toml": ""}, true, ""},
-	} {
+		{
+			name: "SKY_CONFIG names no file",
+			env:  "gone.toml",
+			told: "SKY_CONFIG names",
+		},
+		{
+			name: "SKY_CONFIG names no Starlark file",
+			env:  "gone.sky",
+			told: "SKY_CONFIG names",
+		},
+		{
+			name:  "SKY_CONFIG names a directory",
+			env:   "dir.toml",
+			files: map[string]string{"dir.toml/x": ""},
+			told:  "SKY_CONFIG names",
+		},
+		{
+			name:  "SKY_CONFIG names another format",
+			env:   "x.yaml",
+			files: map[string]string{"x.yaml": ""},
+			told:  "SKY_CONFIG names",
+		},
+		{
+			name:  "SKY_CONFIG names a table",
+			env:   "x.toml",
+			files: map[string]string{"x.toml": bazelTable},
+			fixed: true,
+		},
+		{
+			name:  "no table",
+			files: map[string]string{"config.sky": emptyConfigure},
+			fixed: true,
+		},
+		{
+			name:  "table",
+			files: map[string]string{"config.sky": table},
+			told:  "config.sky",
+		},
+		{
+			name:  "table in sky.star",
+			files: map[string]string{"sky.star": table},
+			told:  "sky.star",
+		},
+		{
+			name: "table and a marker",
+			files: map[string]string{
+				"config.sky":   table,
+				"MODULE.bazel": "",
+			},
+			told: "config.sky",
+		},
+		{
+			name: "table and two markers",
+			files: map[string]string{
+				"config.sky":   table,
+				"MODULE.bazel": "",
+				".buckconfig":  "",
+			},
+			told: "config.sky",
+		},
+		{
+			name: "sky.toml beside it",
+			files: map[string]string{
+				"config.sky": table,
+				"sky.toml":   bazelTable,
+			},
+			fixed: true,
+		},
+		{
+			name: "empty sky.toml beside it",
+			files: map[string]string{
+				"config.sky": table,
+				"sky.toml":   "",
+			},
+			fixed: true,
+		},
+	}
+
+	unusedLoad := dedent(`
+		load(":t.bzl", "unused")
+
+		X = 1
+	`)
+
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
 			t.Chdir(base)
@@ -362,44 +663,49 @@ func TestDialectConfigFixesMatchSkylint(t *testing.T) {
 			if tc.env != "" {
 				t.Setenv("SKY_CONFIG", filepath.Join(base, tc.env))
 			}
-			for name, content := range tc.files {
-				createTestFile(t, base, name, content)
-			}
-			createTestFile(t, base, ".skylint.json", "{}")
-			createTestFile(t, base, "BUILD", buildtoolsLintSource)
+
+			writeFiles(t, base, tc.files)
+			writeFiles(t, base, map[string]string{
+				".skylint.json": "{}",
+				"BUILD":         buildtoolsLintSource,
+				"a.bzl":         unusedLoad,
+			})
+
 			s, _ := projectServer(t)
 			s.rootURI = pathToURI(base)
 			uri := pathToURI(filepath.Join(base, "BUILD"))
 			openDoc(s, uri, buildtoolsLintSource)
 			offered := len(requestCodeActions(t, s, uri, protocol.Range{End: protocol.Position{Line: 1}})) > 0
 
-			lint := func(args ...string) (stdout, stderr string) {
-				var out, errs bytes.Buffer
-				if code := skylint.RunWithIO(t.Context(), append(args, "BUILD"), nil, &out, &errs); code == 1 {
-					t.Errorf("skylint %q failed: %s", args, errs.String())
+			lint := func(args ...string) (string, string) {
+				code, stdout, stderr := runSkyTool(t, skylint.RunWithIO, append(args, "BUILD")...)
+				if code == 1 {
+					t.Errorf("skylint %q failed: %s", args, stderr)
 				}
-				return out.String(), errs.String()
+				return stdout, stderr
 			}
+
 			// The other fix that needs a certain dialect removes a load.
-			const unused = "load(\":t.bzl\", \"unused\")\n\nX = 1\n"
-			createTestFile(t, base, "a.bzl", unused)
 			loadURI := pathToURI(filepath.Join(base, "a.bzl"))
-			openDoc(s, loadURI, unused)
+			openDoc(s, loadURI, unusedLoad)
 			removal := len(requestCodeActions(t, s, loadURI, protocol.Range{End: protocol.Position{Line: 1}})) > 0
-			var loadDiff, errs bytes.Buffer
-			skylint.RunWithIO(t.Context(), []string{"--fix", "--diff", "a.bzl"}, nil, &loadDiff, &errs)
-			if removed := strings.Contains(loadDiff.String(), "-load("); removed != tc.fixed || removal != tc.fixed {
-				t.Errorf("skylint removes the load: %v, the editor offers it: %v, want %v\n%s", removed, removal, tc.fixed, errs.String())
+			_, loadDiff, loadErrs := runSkyTool(t, skylint.RunWithIO, "--fix", "--diff", "a.bzl")
+			if removed := strings.Contains(loadDiff, "-load("); removed != tc.fixed || removal != tc.fixed {
+				t.Errorf("skylint removes the load: %v, the editor offers it: %v, want %v\n%s", removed, removal, tc.fixed, loadErrs)
 			}
 
 			diff, stderr := lint("--fix", "--diff")
 			if fixed := strings.Contains(diff, "+load("); fixed != tc.fixed || offered != tc.fixed {
 				t.Errorf("skylint fixes: %v, the editor offers: %v, want %v\n%s", fixed, offered, tc.fixed, stderr)
 			}
+
 			const note = "fix(es) for Bazel not applied: "
-			if got := strings.Count(stderr, note); got == 1 != (tc.told != "") || !strings.Contains(stderr, tc.told+" may say") && tc.told != "" {
+			noteCountOK := (strings.Count(stderr, note) == 1) == (tc.told != "")
+			noteReasonOK := tc.told == "" || strings.Contains(stderr, tc.told+" may say")
+			if !noteCountOK || !noteReasonOK {
 				t.Errorf("note about %q: %s", tc.told, stderr)
 			}
+
 			if report, _ := lint(); !strings.Contains(report, "native-") {
 				t.Errorf("the finding is gone: %s", report)
 			}
@@ -412,44 +718,66 @@ func TestDialectConfigFixesMatchSkylint(t *testing.T) {
 
 // A .bzl file of Bazel or Buck2 may have type annotations, and a plain one may not.
 func TestDialectConfigAnnotatedFiles(t *testing.T) {
-	const (
-		source     = "\"\"\"D.\"\"\"\n\nload(\":t.bzl\", \"T\")\n\ndef f(x: list[T]) -> str | None:\n    \"\"\"D.\"\"\"\n    return x\n"
-		notAllowed = "type annotations are not allowed"
-	)
-	for _, tc := range []struct {
-		name, content string
-		accepted      bool
+	source := dedent(`
+		"""D."""
+
+		load(":t.bzl", "T")
+
+		def f(x: list[T]) -> str | None:
+		    """D."""
+		    return x
+	`)
+	const notAllowed = "type annotations are not allowed"
+
+	buck2Rules := dedent(`
+		[[dialect.rules]]
+		paths = ["*.bzl"]
+		use = "buck2"
+	`)
+
+	cases := []struct {
+		name     string
+		content  string
+		accepted bool
 	}{
-		{"sky.toml", buck2Table, true},
-		{"sky.toml", "[[dialect.rules]]\npaths = [\"*.bzl\"]\nuse = \"buck2\"\n", true},
-		{".buckconfig", "", true},
-		{"MODULE.bazel", "", true},
-		{"sky.toml", "", true},
-		{"sky.toml", "[dialect]\ndefault = \"starlark\"\n", false},
-	} {
+		{name: "sky.toml", content: buck2Table, accepted: true},
+		{name: "sky.toml", content: buck2Rules, accepted: true},
+		{name: ".buckconfig", content: "", accepted: true},
+		{name: "MODULE.bazel", content: "", accepted: true},
+		{name: "sky.toml", content: "", accepted: true},
+		{name: "sky.toml", content: starlarkTable, accepted: false},
+	}
+
+	for _, tc := range cases {
 		t.Run(tc.name+" "+tc.content, func(t *testing.T) {
 			t.Setenv("SKY_CONFIG", "")
 			base := t.TempDir()
 			t.Chdir(base)
-			createTestFile(t, base, tc.name, tc.content)
-			createTestFile(t, base, "BUILD.bazel", "")
-			createTestFile(t, base, "t.bzl", "T = 1\n")
-			createTestFile(t, base, "a.bzl", source)
+			writeFiles(t, base, map[string]string{
+				tc.name:       tc.content,
+				"BUILD.bazel": "",
+				"t.bzl":       "T = 1\n",
+				"a.bzl":       source,
+			})
+
 			s, _ := projectServer(t)
 			var editor []string
 			for _, d := range s.computeDiagnostics(t.Context(), pathToURI(filepath.Join(base, "a.bzl")), source) {
 				editor = append(editor, d.Message)
 			}
+
 			run := func(tool func(context.Context, []string, io.Reader, io.Writer, io.Writer) int) (int, string) {
 				var out bytes.Buffer
 				code := tool(t.Context(), []string{"a.bzl"}, nil, &out, &out)
 				return code, out.String()
 			}
+
 			lintCode, lint := run(skylint.RunWithIO)
 			checkCode, check := run(skycheck.RunWithIO)
 			if lintCode != 0 {
 				t.Errorf("skylint: code %d, %s", lintCode, lint)
 			}
+
 			if tc.accepted {
 				if len(editor) != 0 || checkCode != 0 {
 					t.Errorf("editor: %q, skycheck: code %d, %s", editor, checkCode, check)
@@ -468,41 +796,47 @@ func TestDialectConfigReload(t *testing.T) {
 	base := t.TempDir()
 	path := filepath.Join(base, "sub", "a.bzl")
 	s, _ := projectServer(t)
-	dialect := func() string { d, _ := s.getDialectAndKind(pathToURI(path)); return d }
-	if got := dialect(); got != "bazel" {
+
+	if got := serverDialect(s, path); got != "bazel" {
 		t.Fatalf("without a file: %s", got)
 	}
+
 	createTestFile(t, base, "sky.toml", buck2Table)
-	if got := editorDialect(t, s, path); got != "buck2" || dialect() != got {
-		t.Errorf("new file: diagnostics %s, others %s", got, dialect())
+	if got := editorDialect(t, s, path); got != "buck2" || serverDialect(s, path) != got {
+		t.Errorf("new file: diagnostics %s, others %s", got, serverDialect(s, path))
 	}
-	createTestFile(t, base, "sky.toml", "[dialect]\ndefault = \"starlark\"\n")
+
+	createTestFile(t, base, "sky.toml", starlarkTable)
 	s.computeDiagnostics(t.Context(), pathToURI(filepath.Join(base, "other.bzl")), "")
-	if got := dialect(); got != "starlark" {
+	if got := serverDialect(s, path); got != "starlark" {
 		t.Errorf("a check in another folder read the new content, but this one has %s", got)
 	}
+
 	for _, method := range []string{"workspace/didChangeWatchedFiles", "textDocument/didSave"} {
 		// The file in sub/ is new, so what was stored for sub/ is wrong.
 		createTestFile(t, base, "sub/sky.toml", buck2Table)
 		config := pathToURI(filepath.Join(base, "sub", "sky.toml"))
 		notify := func() {
 			t.Helper()
-			if _, err := lspCall(t, s, method, map[string]any{
+			params := map[string]any{
 				"changes":      []map[string]any{{"uri": config, "type": 1}},
 				"textDocument": map[string]any{"uri": config},
-			}); err != nil {
+			}
+			if _, err := lspCall(t, s, method, params); err != nil {
 				t.Fatal(err)
 			}
 		}
+
 		notify()
-		if got := dialect(); got != "buck2" {
+		if got := serverDialect(s, path); got != "buck2" {
 			t.Errorf("%s: %s, want buck2", method, got)
 		}
+
 		if err := os.Remove(filepath.Join(base, "sub", "sky.toml")); err != nil {
 			t.Fatal(err)
 		}
 		notify()
-		if got := dialect(); got != "starlark" {
+		if got := serverDialect(s, path); got != "starlark" {
 			t.Errorf("%s after the removal: %s, want starlark", method, got)
 		}
 	}
@@ -510,36 +844,68 @@ func TestDialectConfigReload(t *testing.T) {
 
 // The editor never runs a Starlark config. It says so once if dialects are lost.
 func TestDialectConfigDoesNotRunStarlark(t *testing.T) {
-	const (
-		table   = "def configure():\n    return {\"dialect\": {\"default\": \"buck2\"}}\n"
-		endless = "def configure():\n    for _ in range(1000000000):\n        pass\n"
-	)
-	for _, tc := range []struct {
+	table := dedent(`
+		def configure():
+		    return {"dialect": {"default": "buck2"}}
+	`)
+	endless := dedent(`
+		def configure():
+		    for _ in range(1000000000):
+		        pass
+	`)
+
+	cases := []struct {
 		name  string
 		files map[string]string
 		told  bool
 		want  string
 	}{
-		{"table", map[string]string{"config.sky": table}, true, "bazel"},
-		{"table in sky.star", map[string]string{"sky.star": table}, true, "bazel"},
-		{"no table", map[string]string{"config.sky": endless}, false, "bazel"},
-		{"sky.toml beside it", map[string]string{"config.sky": table, "sky.toml": buck2Table}, false, "buck2"},
-	} {
+		{
+			name:  "table",
+			files: map[string]string{"config.sky": table},
+			told:  true,
+			want:  "bazel",
+		},
+		{
+			name:  "table in sky.star",
+			files: map[string]string{"sky.star": table},
+			told:  true,
+			want:  "bazel",
+		},
+		{
+			name:  "no table",
+			files: map[string]string{"config.sky": endless},
+			told:  false,
+			want:  "bazel",
+		},
+		{
+			name: "sky.toml beside it",
+			files: map[string]string{
+				"config.sky": table,
+				"sky.toml":   buck2Table,
+			},
+			told: false,
+			want: "buck2",
+		},
+	}
+
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("SKY_CONFIG", "")
 			base := t.TempDir()
-			for name, content := range tc.files {
-				createTestFile(t, base, name, content)
-			}
+			writeFiles(t, base, tc.files)
 			createTestFile(t, base, ".skylint.json", "{}") // no message about lint rules
 			s, out := projectServer(t)
+
 			for _, name := range []string{"a.bzl", "x/b.bzl", "a.bzl"} {
 				if got := editorDialect(t, s, filepath.Join(base, name)); got != tc.want {
 					t.Errorf("%s: %s, want %s", name, got, tc.want)
 				}
 			}
+
 			got := messages(t, out)
-			if tc.told != (len(got) == 1 && strings.Contains(got[0], "does not use the dialects of "+base)) || !tc.told && len(got) != 0 {
+			warned := len(got) == 1 && strings.Contains(got[0], "does not use the dialects of "+base)
+			if tc.told != warned || (!tc.told && len(got) != 0) {
 				t.Errorf("messages = %q", got)
 			}
 		})
@@ -555,14 +921,23 @@ func TestDialectConfigQuickFixWhileBroken(t *testing.T) {
 	s.rootURI = pathToURI(base)
 	uri := pathToURI(filepath.Join(base, "BUILD"))
 	openDoc(s, uri, buildtoolsLintSource)
-	for _, step := range []struct {
+
+	steps := []struct {
 		config string
 		want   int
-	}{{"[dialect]\ndefault = \"bazel\"\n", 1}, {"[dialect", 0}, {"[dialect]\ndefault = \"bazel\" \n", 1}} {
+	}{
+		{config: bazelTable, want: 1},
+		{config: "[dialect", want: 0},
+		// Trailing space ensures a content change from step 0.
+		{config: "[dialect]\ndefault = \"bazel\" \n", want: 1},
+	}
+
+	for _, step := range steps {
 		createTestFile(t, base, "sky.toml", step.config)
 		s.computeDiagnostics(t.Context(), uri, buildtoolsLintSource)
-		if got := requestCodeActions(t, s, uri, protocol.Range{End: protocol.Position{Line: 1}}); len(got) != step.want {
-			t.Errorf("%q: %d actions, want %d", step.config, len(got), step.want)
+		actions := requestCodeActions(t, s, uri, protocol.Range{End: protocol.Position{Line: 1}})
+		if len(actions) != step.want {
+			t.Errorf("%q: %d actions, want %d", step.config, len(actions), step.want)
 		}
 	}
 }
@@ -573,26 +948,26 @@ func TestDialectMarkerReload(t *testing.T) {
 	base := t.TempDir()
 	path := filepath.Join(base, "sub", "a.bzl")
 	s, _ := projectServer(t)
-	dialect := func() string { d, _ := s.getDialectAndKind(pathToURI(path)); return d }
-	if got := dialect(); got != "bazel" {
+
+	if got := serverDialect(s, path); got != "bazel" {
 		t.Fatalf("without a marker: %s", got)
 	}
+
 	createTestFile(t, base, ".buckconfig", "")
-	if got := dialect(); got != "bazel" {
+	if got := serverDialect(s, path); got != "bazel" {
 		t.Errorf("a request looked at the disk again: %s", got)
 	}
-	if got := editorDialect(t, s, path); got != "buck2" || dialect() != got {
-		t.Errorf("new marker: diagnostics %s, others %s", got, dialect())
+	if got := editorDialect(t, s, path); got != "buck2" || serverDialect(s, path) != got {
+		t.Errorf("new marker: diagnostics %s, others %s", got, serverDialect(s, path))
 	}
-	if err := os.Remove(filepath.Join(base, ".buckconfig")); err != nil {
+
+	markerPath := filepath.Join(base, ".buckconfig")
+	if err := os.Remove(markerPath); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lspCall(t, s, "workspace/didChangeWatchedFiles", map[string]any{
-		"changes": []map[string]any{{"uri": pathToURI(filepath.Join(base, ".buckconfig")), "type": 3}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if got := dialect(); got != "bazel" {
+	sendFileEvents(t, s, 3, markerPath)
+
+	if got := serverDialect(s, path); got != "bazel" {
 		t.Errorf("after the report: %s", got)
 	}
 }
@@ -604,12 +979,14 @@ func TestDialectMarkersOnlyForLocalDocuments(t *testing.T) {
 	createTestFile(t, base, ".buckconfig", "")
 	t.Chdir(base)
 	s, _ := projectServer(t)
+
 	remote := "vscode-vfs://host" + strings.TrimPrefix(pathToURI(filepath.Join(base, "BUILD")), "file://")
 	for _, uri := range []string{"untitled:a.bzl", "a.bzl", remote} {
 		if got, _ := s.getDialectAndKind(uri); got != "bazel" {
 			t.Errorf("%s: %s", uri, got)
 		}
 	}
+
 	if got := editorFormat(t, s, remote, dialectBuildSource); got == dialectBuildSource {
 		t.Error("a remote document follows a local marker")
 	}
@@ -621,30 +998,70 @@ func TestDialectConfigInvalid(t *testing.T) {
 	base := t.TempDir()
 	createTestFile(t, base, ".skylint.json", "{}")
 	s, out := projectServer(t)
+
+	steps := []struct {
+		config  string
+		want    string
+		message string
+	}{
+		{
+			config: dedent(`
+				[dialect]
+				default = "buck3"
+			`),
+			want:    "bazel",
+			message: "until this is fixed. config",
+		},
+		{
+			config: buck2Table,
+			want:   "buck2",
+		},
+		{
+			config:  "[dialect",
+			want:    "buck2",
+			message: "keeps the last valid ones",
+		},
+		{
+			config: dedent(`
+				[[dialect.rules]]
+				paths = ["BUCK"]
+				use = "bazel"
+			`),
+			want:    "buck2",
+			message: "would do nothing",
+		},
+		{
+			config:  strings.Repeat("#", maxConfigBytes+1),
+			want:    "buck2",
+			message: "too large",
+		},
+		{
+			config: "",
+			want:   "bazel",
+		},
+	}
+
 	told := 0
-	for _, step := range []struct{ config, want, message string }{
-		{"[dialect]\ndefault = \"buck3\"\n", "bazel", "until this is fixed. config"},
-		{buck2Table, "buck2", ""},
-		{"[dialect", "buck2", "keeps the last valid ones"},
-		{"[[dialect.rules]]\npaths = [\"BUCK\"]\nuse = \"bazel\"\n", "buck2", "would do nothing"},
-		{strings.Repeat("#", maxConfigBytes+1), "buck2", "too large"},
-		{"", "bazel", ""},
-	} {
+	configPath := filepath.Join(base, "sky.toml")
+	for _, step := range steps {
 		createTestFile(t, base, "sky.toml", step.config)
 		for _, name := range []string{"a.bzl", "x/b.bzl", "a.bzl"} {
 			// Another request may read the file first. It must not swallow the message.
-			if got, _ := s.getDialectAndKind(pathToURI(filepath.Join(base, name))); name == "x/b.bzl" && got != step.want {
+			filePath := filepath.Join(base, name)
+			if got := serverDialect(s, filePath); name == "x/b.bzl" && got != step.want {
 				t.Errorf("%.40q: request sees %s, want %s", step.config, got, step.want)
 			}
-			if got := editorDialect(t, s, filepath.Join(base, name)); got != step.want {
+			if got := editorDialect(t, s, filePath); got != step.want {
 				t.Errorf("%.40q: %s is %s, want %s", step.config, name, got, step.want)
 			}
 		}
+
 		if step.message != "" {
 			told++
 		}
 		got := messages(t, out)
-		if len(got) != told || step.message != "" && (!strings.Contains(got[told-1], step.message) || !strings.Contains(got[told-1], filepath.Join(base, "sky.toml"))) {
+		missingText := step.message != "" && (!strings.Contains(got[told-1], step.message) || !strings.Contains(got[told-1], configPath))
+		if len(got) != told || missingText {
 			t.Fatalf("%.40q: messages = %q, want %d, the last with %q", step.config, got, told, step.message)
 		}
 	}
@@ -653,50 +1070,115 @@ func TestDialectConfigInvalid(t *testing.T) {
 // The editor formats nothing where skyfmt refuses to: with a table that was never
 // valid. After a valid one, that one stays in use.
 func TestDialectConfigInvalidFormatting(t *testing.T) {
-	const invalid = "[dialect]\ndefault = \"no\"\n"
-	const starlark = "def configure():\n    return {\"dialect\": {}}\n"
-	bazelForm := func(text string) bool { return strings.Contains(text, `["//a/b"]`) }
-	for _, tc := range []struct {
-		name          string
-		env           string
-		file, content string
-		formats       bool
-		messages      int
+	invalid := dedent(`
+		[dialect]
+		default = "no"
+	`)
+	starlark := dedent(`
+		def configure():
+		    return {"dialect": {}}
+	`)
+	bazelForm := func(text string) bool {
+		return strings.Contains(text, `["//a/b"]`)
+	}
+
+	cases := []struct {
+		name     string
+		env      string
+		file     string
+		content  string
+		formats  bool
+		messages int
 	}{
-		{"never valid", "", "sky.toml", invalid, false, 1},
-		{"too large", "", "sky.toml", strings.Repeat("#", maxConfigBytes+1), false, 1},
-		{"missing file", "gone.toml", "sky.toml", "", false, 1},
-		{"missing Starlark file", "gone.sky", "sky.toml", "", false, 1},
-		{"a directory", "dir.toml", "dir.toml/x", "", false, 1},
-		{"another format", "x.yaml", "x.yaml", "", false, 1},
-		{"no table", "", "sky.toml", "", true, 0},
-		{"Starlark that is not run", "", "config.sky", starlark, true, 1},
-	} {
+		{
+			name:     "never valid",
+			file:     "sky.toml",
+			content:  invalid,
+			formats:  false,
+			messages: 1,
+		},
+		{
+			name:     "too large",
+			file:     "sky.toml",
+			content:  strings.Repeat("#", maxConfigBytes+1),
+			formats:  false,
+			messages: 1,
+		},
+		{
+			name:     "missing file",
+			env:      "gone.toml",
+			file:     "sky.toml",
+			formats:  false,
+			messages: 1,
+		},
+		{
+			name:     "missing Starlark file",
+			env:      "gone.sky",
+			file:     "sky.toml",
+			formats:  false,
+			messages: 1,
+		},
+		{
+			name:     "a directory",
+			env:      "dir.toml",
+			file:     "dir.toml/x",
+			formats:  false,
+			messages: 1,
+		},
+		{
+			name:     "another format",
+			env:      "x.yaml",
+			file:     "x.yaml",
+			formats:  false,
+			messages: 1,
+		},
+		{
+			name:     "no table",
+			file:     "sky.toml",
+			formats:  true,
+			messages: 0,
+		},
+		{
+			name:     "Starlark that is not run",
+			file:     "config.sky",
+			content:  starlark,
+			formats:  true,
+			messages: 1,
+		},
+	}
+
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
 			t.Setenv("SKY_CONFIG", "")
 			if tc.env != "" {
 				t.Setenv("SKY_CONFIG", filepath.Join(base, tc.env))
 			}
-			createTestFile(t, base, tc.file, tc.content)
-			createTestFile(t, base, "BUILD.bazel", dialectBuildSource)
+
+			writeFiles(t, base, map[string]string{
+				tc.file:       tc.content,
+				"BUILD.bazel": dialectBuildSource,
+			})
 			t.Chdir(base)
 			s, out := projectServer(t)
+
 			for _, name := range []string{"BUILD", "BUILD.bazel"} {
 				uri := pathToURI(filepath.Join(base, name))
 				s.computeDiagnostics(t.Context(), uri, dialectBuildSource)
-				if got := editorFormat(t, s, uri, dialectBuildSource); bazelForm(got) != tc.formats || !tc.formats && got != dialectBuildSource {
+				got := editorFormat(t, s, uri, dialectBuildSource)
+				if bazelForm(got) != tc.formats || (!tc.formats && got != dialectBuildSource) {
 					t.Errorf("%s: formatted = %s", name, got)
 				}
 			}
+
 			if got := messages(t, out); len(got) != tc.messages {
 				t.Errorf("messages = %q, want %d", got, tc.messages)
 			}
+
 			// The editor refuses files that are larger than those of a command.
-			var stdout, stderr bytes.Buffer
-			code := skyfmt.RunWithIO(t.Context(), []string{"BUILD.bazel"}, nil, &stdout, &stderr)
-			if tc.name != "too large" && ((code == 0) != tc.formats || bazelForm(stdout.String()) != tc.formats) {
-				t.Errorf("skyfmt: code %d, %s%s", code, stdout.String(), stderr.String())
+			code, stdout, stderr := runSkyTool(t, skyfmt.RunWithIO, "BUILD.bazel")
+			if tc.name != "too large" && ((code == 0) != tc.formats || bazelForm(stdout) != tc.formats) {
+				t.Errorf("skyfmt: code %d, %s%s", code, stdout, stderr)
 			}
 		})
 	}
@@ -707,10 +1189,17 @@ func TestDialectConfigFormattingKeepsTheLastTable(t *testing.T) {
 	base := t.TempDir()
 	s, _ := projectServer(t)
 	uri := pathToURI(filepath.Join(base, "BUILD"))
-	for _, step := range []struct {
+
+	steps := []struct {
 		config string
 		bazel  bool
-	}{{"[dialect]\ndefault = \"bazel\"\n", true}, {"[dialect", true}, {buck2Table, false}} {
+	}{
+		{config: bazelTable, bazel: true},
+		{config: "[dialect", bazel: true},
+		{config: buck2Table, bazel: false},
+	}
+
+	for _, step := range steps {
 		createTestFile(t, base, "sky.toml", step.config)
 		if got := editorFormat(t, s, uri, dialectBuildSource); (got != dialectBuildSource) != step.bazel {
 			t.Errorf("%q: formatted = %s", step.config, got)
@@ -722,21 +1211,27 @@ func TestDialectConfigFormattingKeepsTheLastTable(t *testing.T) {
 // decides it.
 func TestDialectConfigTabIndentation(t *testing.T) {
 	const source = "def f():\n\tpass  \n"
-	for _, tc := range []struct {
-		config, message string
-		formatted       bool
+
+	cases := []struct {
+		config    string
+		message   string
+		formatted bool
 	}{
-		{"", "cleans only", true},
-		{buck2Table, "changes nothing", false},
-	} {
+		{config: "", message: "cleans only", formatted: true},
+		{config: buck2Table, message: "changes nothing", formatted: false},
+	}
+
+	for _, tc := range cases {
 		t.Setenv("SKY_CONFIG", "")
 		base := t.TempDir()
 		createTestFile(t, base, "sky.toml", tc.config)
 		s, _ := projectServer(t)
 		uri := pathToURI(filepath.Join(base, "PACKAGE"))
+
 		if got := editorFormat(t, s, uri, source); (got != source) != tc.formatted {
 			t.Errorf("%q: formatted = %q", tc.config, got)
 		}
+
 		message := ""
 		for _, d := range s.computeDiagnostics(t.Context(), uri, source) {
 			if d.Code.Value == "tab-indentation" {
@@ -757,15 +1252,19 @@ func TestDialectConfigMissingFile(t *testing.T) {
 		t.Setenv("SKY_CONFIG", filepath.Join(base, name))
 		createTestFile(t, base, ".skylint.json", "{}")
 		s, out := projectServer(t)
+
+		target := filepath.Join(base, "a.bzl")
 		for range 2 {
-			if got := editorDialect(t, s, filepath.Join(base, "a.bzl")); got != "bazel" {
+			if got := editorDialect(t, s, target); got != "bazel" {
 				t.Errorf("dialect = %s", got)
 			}
 		}
-		if got := messages(t, out); len(got) != 1 || !strings.Contains(got[0], name) || !strings.Contains(got[0], "SKY_CONFIG") {
+
+		got := messages(t, out)
+		if len(got) != 1 || !strings.Contains(got[0], name) || !strings.Contains(got[0], "SKY_CONFIG") {
 			t.Errorf("messages = %q", got)
 		}
-		if class := classify(s.classifier, filepath.Join(base, "a.bzl")); !class.Unsure {
+		if class := classify(s.classifier, target); !class.Unsure {
 			t.Error("the dialect is certain although the file might say another one")
 		}
 	}
@@ -775,7 +1274,10 @@ func TestDialectConfigMissingFile(t *testing.T) {
 func TestDialectConfigSearchFails(t *testing.T) {
 	base := t.TempDir()
 	s, _ := projectServer(t)
-	s.dialects.find = func(string) (lintconfig.Source, error) { return lintconfig.Source{}, errors.New("denied") }
+	s.dialects.find = func(string) (lintconfig.Source, error) {
+		return lintconfig.Source{}, errors.New("denied")
+	}
+
 	if class := classify(s.classifier, filepath.Join(base, "a.bzl")); class.Dialect != "bazel" || !class.Unsure {
 		t.Errorf("%+v, want an unsure Bazel", class)
 	}
@@ -785,13 +1287,18 @@ func TestDialectConfigSearchFails(t *testing.T) {
 func TestDialectConfigProblemOnlyForDocuments(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
-	createTestFile(t, base, "testdata/sky.toml", "[dialect]\ndefault = \"no\"\n")
+	createTestFile(t, base, "testdata/sky.toml", dedent(`
+		[dialect]
+		default = "no"
+	`))
 	s, out := projectServer(t)
+
 	s.getDialectAndKind(pathToURI(filepath.Join(base, "testdata", "a.bzl")))
 	editorDialect(t, s, filepath.Join(base, "a.bzl"))
 	if got := messages(t, out); len(got) != 0 {
 		t.Errorf("messages = %q", got)
 	}
+
 	editorDialect(t, s, filepath.Join(base, "testdata", "a.bzl"))
 	if got := messages(t, out); len(got) != 1 {
 		t.Errorf("messages = %q, want one", got)
@@ -804,15 +1311,21 @@ func TestDialectConfigIsLookedUpOncePerFolder(t *testing.T) {
 	base := t.TempDir()
 	createTestFile(t, base, "sky.toml", buck2Table)
 	s, _ := projectServer(t)
+
 	searches := 0
 	find := s.dialects.find
-	s.dialects.find = func(dir string) (lintconfig.Source, error) { searches++; return find(dir) }
+	s.dialects.find = func(dir string) (lintconfig.Source, error) {
+		searches++
+		return find(dir)
+	}
+
 	for range 100 {
 		if got := classify(s.classifier, filepath.Join(base, "a.bzl")).Dialect; got != "buck2" {
 			t.Fatal(got)
 		}
 		classify(s.classifier, filepath.Join(base, "x", "a.bzl"))
 	}
+
 	if searches != 2 {
 		t.Errorf("%d searches, want 2", searches)
 	}
@@ -823,22 +1336,24 @@ func TestDialectConfigIsLookedUpOncePerFolder(t *testing.T) {
 func TestDialectConfigDeletedForAnotherFolder(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
-	createTestFile(t, base, "sky.toml", "[dialect]\ndefault = \"starlark\"\n")
-	createTestFile(t, base, "p/sky.toml", buck2Table)
+	writeFiles(t, base, map[string]string{
+		"sky.toml":   starlarkTable,
+		"p/sky.toml": buck2Table,
+	})
 	s, _ := projectServer(t)
-	dialect := func() string {
-		d, _ := s.getDialectAndKind(pathToURI(filepath.Join(base, "p", "x", "a.bzl")))
-		return d
-	}
-	if got := dialect(); got != "buck2" {
+	target := filepath.Join(base, "p", "x", "a.bzl")
+
+	if got := serverDialect(s, target); got != "buck2" {
 		t.Fatalf("before: %s", got)
 	}
+
 	s.dialects.forDir(filepath.Join(base, "p", "y"))
 	if err := os.Remove(filepath.Join(base, "p", "sky.toml")); err != nil {
 		t.Fatal(err)
 	}
 	s.dialects.forDir(filepath.Join(base, "p", "y"))
-	if got := dialect(); got != "starlark" {
+
+	if got := serverDialect(s, target); got != "starlark" {
 		t.Errorf("after: %s, want starlark from the file above", got)
 	}
 }
@@ -846,18 +1361,36 @@ func TestDialectConfigDeletedForAnotherFolder(t *testing.T) {
 // One file with two consequences gives one message, which names both.
 func TestDialectConfigOneMessage(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
-	for name, content := range map[string]string{
-		"sky.toml":   "[zz]\n",
-		"config.sky": "def configure():\n    return {\"dialect\": {}}\n",
-	} {
+
+	cases := []struct {
+		name    string
+		content string
+	}{
+		{
+			name:    "sky.toml",
+			content: "[zz]\n",
+		},
+		{
+			name: "config.sky",
+			content: dedent(`
+				def configure():
+				    return {"dialect": {}}
+			`),
+		},
+	}
+
+	for _, tc := range cases {
 		base := t.TempDir()
-		createTestFile(t, base, name, content)
+		createTestFile(t, base, tc.name, tc.content)
 		s, out := projectServer(t)
+
 		for _, doc := range []string{"a.bzl", "x/b.bzl", "a.bzl"} {
 			editorDialect(t, s, filepath.Join(base, doc))
 		}
-		if got := messages(t, out); len(got) != 1 || !strings.Contains(got[0], "lint rules") || !strings.Contains(got[0], "dialects of") {
-			t.Errorf("%s: messages = %q, want one about both", name, got)
+
+		got := messages(t, out)
+		if len(got) != 1 || !strings.Contains(got[0], "lint rules") || !strings.Contains(got[0], "dialects of") {
+			t.Errorf("%s: messages = %q, want one about both", tc.name, got)
 		}
 	}
 }
@@ -867,29 +1400,32 @@ func TestDialectConfigOneMessage(t *testing.T) {
 func TestDialectConfigChangeDuringSearch(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
-	createTestFile(t, base, ".git", "")
-	createTestFile(t, base, ".buckconfig", "")
-	uri := pathToURI(filepath.Join(base, "defs.bzl"))
+	writeFiles(t, base, map[string]string{
+		".git":        "",
+		".buckconfig": "",
+	})
+	path := filepath.Join(base, "defs.bzl")
 	s, _ := projectServer(t)
-	dialect := func() string { d, _ := s.getDialectAndKind(uri); return d }
+
 	find := s.dialects.find
 	first := true
 	s.dialects.find = func(dir string) (lintconfig.Source, error) {
 		source, err := find(dir)
 		if first {
 			first = false
-			createTestFile(t, base, "sky.toml", "[dialect]\ndefault = \"bazel\"\n")
+			createTestFile(t, base, "sky.toml", bazelTable)
 			s.dialects.forget()
-			if got := dialect(); got != "bazel" {
+			if got := serverDialect(s, path); got != "bazel" {
 				t.Fatalf("fresh search returned %q", got)
 			}
 		}
 		return source, err
 	}
-	if got := dialect(); got != "bazel" {
+
+	if got := serverDialect(s, path); got != "bazel" {
 		t.Errorf("interrupted search returned %q, want bazel", got)
 	}
-	if got := dialect(); got != "bazel" {
+	if got := serverDialect(s, path); got != "bazel" {
 		t.Fatalf("old search restored %q after the switch to Bazel", got)
 	}
 }
@@ -898,9 +1434,12 @@ func TestDialectConfigChangeDuringSearch(t *testing.T) {
 func TestDialectConfigConcurrent(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
-	createTestFile(t, base, "sky.toml", buck2Table)
-	createTestFile(t, base, "bad/sky.toml", "[dialect")
+	writeFiles(t, base, map[string]string{
+		"sky.toml":     buck2Table,
+		"bad/sky.toml": "[dialect",
+	})
 	s, _ := projectServer(t)
+
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Go(func() {
@@ -924,9 +1463,15 @@ func TestDialectConfigConcurrent(t *testing.T) {
 func TestBuck2ExtensionBuiltins(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
-	createTestFile(t, base, "MODULE.bazel", "")
-	createTestFile(t, base, "cell/.buckconfig", "")
-	createTestFile(t, base, "sky.toml", "[[dialect.rules]]\npaths = [\"rules/**\"]\nuse = \"buck2\"\n")
+	writeFiles(t, base, map[string]string{
+		"MODULE.bazel":     "",
+		"cell/.buckconfig": "",
+		"sky.toml": dedent(`
+			[[dialect.rules]]
+			paths = ["rules/**"]
+			use = "buck2"
+		`),
+	})
 	s, _ := projectServer(t)
 	s.rootURI = pathToURI(base)
 
@@ -934,6 +1479,7 @@ func TestBuck2ExtensionBuiltins(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			uri := pathToURI(filepath.Join(base, path))
 			buck := path != "defs.bzl"
+
 			for _, name := range []string{"bytes", "len"} {
 				want := buck || name == "len"
 				if got := labels(complete(t, s, uri, name[:2])); slices.Contains(got, name) != want {
@@ -942,23 +1488,18 @@ func TestBuck2ExtensionBuiltins(t *testing.T) {
 				if got := hoverAt(t, s, uri, name+"()", 0, 1); strings.Contains(got, name+"(") != want {
 					t.Errorf("hover on %s = %q, want builtin %v", name, got, want)
 				}
+
 				openDoc(s, uri, name+"()")
-				got, err := lspCall(t, s, "textDocument/signatureHelp", protocol.SignatureHelpParams{
-					TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-						TextDocument: protocol.TextDocumentIdentifier{Uri: uri},
-						Position:     protocol.Position{Character: uint32(len(name) + 1)},
-					},
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				help, _ := got.(*protocol.SignatureHelp)
-				shown := help != nil && len(help.Signatures) > 0 && strings.HasPrefix(help.Signatures[0].Label, name+"(")
-				if shown != want {
-					t.Errorf("signature of %s = %+v, want builtin %v", name, got, want)
+				label := signatureLabel(t, s, uri, uint32(len(name)+1))
+				if strings.HasPrefix(label, name+"(") != want {
+					t.Errorf("signature of %s = %q, want builtin %v", name, label, want)
 				}
 			}
-			if got := hoverAt(t, s, uri, "bytes = 1\nbytes()", 1, 1); strings.Contains(got, "bytes(") {
+
+			shadowed := dedent(`
+				bytes = 1
+				bytes()`)
+			if got := hoverAt(t, s, uri, shadowed, 1, 1); strings.Contains(got, "bytes(") {
 				t.Errorf("shadowed bytes has builtin hover %q", got)
 			}
 		})
@@ -968,56 +1509,58 @@ func TestBuck2ExtensionBuiltins(t *testing.T) {
 func TestProjectBazelPin(t *testing.T) {
 	t.Setenv("SKY_CONFIG", "")
 	base := t.TempDir()
-	for dir, pin := range map[string]string{
-		"old": "8.0.0", "backport": "7.7.0", "new": "9.0.0",
-		"old/nested": "8.9.0", "old/unpinned": "",
-	} {
-		createTestFile(t, base, dir+"/MODULE.bazel", "")
-		if pin != "" {
-			createTestFile(t, base, dir+"/.bazelversion", pin+"\n")
+
+	pinnedDirs := []struct {
+		dir string
+		pin string
+	}{
+		{dir: "old", pin: "8.0.0"},
+		{dir: "backport", pin: "7.7.0"},
+		{dir: "new", pin: "9.0.0"},
+		{dir: "old/nested", pin: "8.9.0"},
+		{dir: "old/unpinned", pin: ""},
+	}
+	for _, p := range pinnedDirs {
+		createTestFile(t, base, p.dir+"/MODULE.bazel", "")
+		if p.pin != "" {
+			createTestFile(t, base, p.dir+"/.bazelversion", p.pin+"\n")
 		}
 	}
-	createTestFile(t, base, "old/cell/.buckconfig", "")
-	createTestFile(t, base, "old/cell/.bazelversion", "9.0.0")
-	createTestFile(t, base, "old/mixed/.buckconfig", "")
-	createTestFile(t, base, "old/mixed/MODULE.bazel", "")
-	createTestFile(t, base, "old/mixed/.bazelversion", "8.9.0")
+
+	writeFiles(t, base, map[string]string{
+		"old/cell/.buckconfig":    "",
+		"old/cell/.bazelversion":  "9.0.0",
+		"old/mixed/.buckconfig":   "",
+		"old/mixed/MODULE.bazel":  "",
+		"old/mixed/.bazelversion": "8.9.0",
+	})
+
 	s, _ := projectServer(t)
 	s.rootURI = pathToURI(base)
-	uri := func(name string) string { return pathToURI(filepath.Join(base, name)) }
-	signature := func(path, call string) string {
-		t.Helper()
-		result, err := lspCall(t, s, "textDocument/signatureHelp", protocol.SignatureHelpParams{
-			TextDocumentPositionParams: protocol.TextDocumentPositionParams{
-				TextDocument: protocol.TextDocumentIdentifier{Uri: uri(path)},
-				Position:     protocol.Position{Character: uint32(len(call) + 1)},
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if help, _ := result.(*protocol.SignatureHelp); help != nil && len(help.Signatures) > 0 {
-			return help.Signatures[0].Label
-		}
-		return ""
+	uri := func(name string) string {
+		return pathToURI(filepath.Join(base, name))
 	}
+
 	check := func(path, prefix, name string, want bool) {
 		t.Helper()
 		if got := labels(complete(t, s, uri(path), prefix)); slices.Contains(got, name) != want {
 			t.Errorf("%s: completion of %s in %v, want %v", path, name, got, want)
 		}
+
 		call := name
 		if prefix == "attr." {
 			call = prefix + name
 		}
+
 		got := hoverAt(t, s, uri(path), call+"()", 0, len(prefix)+1)
 		if strings.Contains(got, name+"(") != want {
 			t.Errorf("%s: hover on %s = %q, want present %v", path, name, got, want)
 		}
-		if got := signature(path, call); strings.Contains(got, name+"(") != want {
-			t.Errorf("%s: signature of %s = %q, want present %v", path, name, got, want)
+		if label := signatureLabel(t, s, uri(path), uint32(len(call)+1)); strings.Contains(label, name+"(") != want {
+			t.Errorf("%s: signature of %s = %q, want present %v", path, name, label, want)
 		}
 	}
+
 	check("old/MODULE.bazel", "fl", "flag_alias", false)
 	check("backport/MODULE.bazel", "fl", "flag_alias", true)
 	check("old/unpinned/MODULE.bazel", "fl", "flag_alias", true)
@@ -1026,30 +1569,38 @@ func TestProjectBazelPin(t *testing.T) {
 	check("old/cell/defs.bzl", "attr.", "label_list_dict", false)
 	check("old/mixed/defs.bzl", "attr.", "label_list_dict", true)
 	check("old/nested/pkg/defs.bzl", "attr.", "string", true)
+
 	// Change only the pin on disk. Keep the same open buffer and document version.
 	const path = "old/MODULE.bazel"
 	got := hoverAt(t, s, uri(path), "bazel_dep()", 0, 2)
 	if !strings.Contains(got, "Project pin 8.0.0. This release rejects repo_name = None by default.") || strings.Contains(got, "string | None") {
 		t.Errorf("hover for 8.0.0 = %q", got)
 	}
+
 	for _, pin := range []string{"8.0.0", "8.2.0", "8.0.0", "latest"} {
 		createTestFile(t, base, "old/.bazelversion", pin+"\n")
-		if label := signature(path, "bazel_dep"); !strings.Contains(label, "repo_name: string") || strings.Contains(label, "string | None") != (pin != "8.0.0") {
+		label := signatureLabel(t, s, uri(path), uint32(len("bazel_dep")+1))
+		if !strings.Contains(label, "repo_name: string") || strings.Contains(label, "string | None") != (pin != "8.0.0") {
 			t.Errorf("%s: %s", pin, label)
 		}
 	}
+
 	// A recognized pin must be distinguishable from a matching snapshot.
-	for _, tc := range []struct {
-		pin              string
-		flag, none, attr bool
+	recognizedPins := []struct {
+		pin  string
+		flag bool
+		none bool
+		attr bool
 	}{
-		{"7.0.0", false, false, false},
-		{"8.6.0", true, true, false},
-		{"8.9.0", true, true, false},
-		{"9.0.1", true, true, true},
-		{"9.3.3", true, true, true},
-		{"9.4.0", true, true, true},
-	} {
+		{pin: "7.0.0", flag: false, none: false, attr: false},
+		{pin: "8.6.0", flag: true, none: true, attr: false},
+		{pin: "8.9.0", flag: true, none: true, attr: false},
+		{pin: "9.0.1", flag: true, none: true, attr: true},
+		{pin: "9.3.3", flag: true, none: true, attr: true},
+		{pin: "9.4.0", flag: true, none: true, attr: true},
+	}
+
+	for _, tc := range recognizedPins {
 		createTestFile(t, base, "old/.bazelversion", tc.pin+"\n")
 		check(path, "fl", "flag_alias", tc.flag)
 		if tc.flag {
@@ -1057,6 +1608,7 @@ func TestProjectBazelPin(t *testing.T) {
 				t.Errorf("flag_alias hover for %s = %q", tc.pin, got)
 			}
 		}
+
 		check("old/defs.bzl", "attr.", "label_list_dict", tc.attr)
 		got := hoverAt(t, s, uri(path), "bazel_dep()", 0, 2)
 		verdict := "rejects"
@@ -1068,6 +1620,7 @@ func TestProjectBazelPin(t *testing.T) {
 			t.Errorf("hover for %s = %q", tc.pin, got)
 		}
 	}
+
 	// A tested attribute on a different branch does not prove module calls.
 	createTestFile(t, base, "old/.bazelversion", "7.7.3\n")
 	if got := hoverAt(t, s, uri(path), "flag_alias()", 0, 1); !strings.Contains(got, "Unverified for the project pin 7.7.3.") {
@@ -1076,6 +1629,7 @@ func TestProjectBazelPin(t *testing.T) {
 	if got := hoverAt(t, s, uri(path), "bazel_dep()", 0, 2); !strings.Contains(got, "Project pin 7.7.3. Support for repo_name = None is unverified.") || !strings.Contains(got, "string | None") {
 		t.Errorf("bazel_dep should retain the unverified snapshot, got %q", got)
 	}
+
 	// Another root keeps its own release when the first root changes.
 	if got := hoverAt(t, s, uri("old/nested/MODULE.bazel"), "bazel_dep()", 0, 2); !strings.Contains(got, "Project pin 8.9.0. This release accepts repo_name = None by default.") {
 		t.Errorf("nested project hover = %q", got)
@@ -1088,20 +1642,36 @@ func TestProjectPinFallback(t *testing.T) {
 	createTestFile(t, base, "MODULE.bazel", "")
 	s, _ := projectServer(t)
 	uri := pathToURI(filepath.Join(base, "MODULE.bazel"))
+
 	check := func() {
 		t.Helper()
 		for _, call := range []string{"flag_alias()", "bazel_dep()"} {
 			got := hoverAt(t, s, uri, call, 0, 1)
-			if !strings.Contains(got, "Bazel 9.0.0 snapshot") || strings.Contains(got, "Project pin") || strings.Contains(got, "untrusted") || strings.Contains(got, "repo_name = None") {
+			badFallback := !strings.Contains(got, "Bazel 9.0.0 snapshot") ||
+				strings.Contains(got, "Project pin") ||
+				strings.Contains(got, "untrusted") ||
+				strings.Contains(got, "repo_name = None")
+			if badFallback {
 				t.Errorf("fallback hover for %s = %q", call, got)
 			}
 		}
 	}
+
 	check()
-	for _, pin := range []string{"latest", "8.0.1", "9.0.2", "8.0.0\nuntrusted", "8.0.0" + strings.Repeat(" ", 256), "[untrusted](command:run)"} {
+
+	invalidPins := []string{
+		"latest",
+		"8.0.1",
+		"9.0.2",
+		"8.0.0\nuntrusted",
+		"8.0.0" + strings.Repeat(" ", 256),
+		"[untrusted](command:run)",
+	}
+	for _, pin := range invalidPins {
 		createTestFile(t, base, ".bazelversion", pin)
 		check()
 	}
+
 	pin := filepath.Join(base, ".bazelversion")
 	if err := os.Remove(pin); err != nil {
 		t.Fatal(err)

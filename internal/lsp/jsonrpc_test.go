@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"strings"
@@ -16,8 +15,7 @@ import (
 )
 
 func TestReadRequest(t *testing.T) {
-	input := "Content-Length: 52\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"test\",\"params\":{}}"
-
+	input := "Content-Length: 52\r\n\r\n" + `{"jsonrpc":"2.0","id":1,"method":"test","params":{}}`
 	conn := NewConn(&mockConn{
 		Reader: bytes.NewReader([]byte(input)),
 		Writer: io.Discard,
@@ -56,10 +54,10 @@ func TestWriteResponse(t *testing.T) {
 	}
 
 	output := buf.String()
-	if !bytes.Contains([]byte(output), []byte("Content-Length:")) {
+	if !strings.Contains(output, "Content-Length:") {
 		t.Error("output should contain Content-Length header")
 	}
-	if !bytes.Contains([]byte(output), []byte(`"result"`)) {
+	if !strings.Contains(output, `"result"`) {
 		t.Error("output should contain result field")
 	}
 }
@@ -68,14 +66,24 @@ func TestWriteResponse(t *testing.T) {
 func TestRunAnswersIfResultCannotBeEncoded(t *testing.T) {
 	const body = `{"jsonrpc":"2.0","id":7,"method":"test"}`
 	var buf syncBuffer
-	conn := NewConnWithLogger(&mockConn{
-		Reader: strings.NewReader(fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body)),
-		Writer: &buf,
-	}, HandlerFunc(func(context.Context, *Request) (any, error) { return func() {}, nil }), log.New(io.Discard, "", 0))
+
+	handler := HandlerFunc(func(context.Context, *Request) (any, error) {
+		return func() {}, nil
+	})
+	conn := NewConnWithLogger(
+		&mockConn{
+			Reader: strings.NewReader(frame(body)),
+			Writer: &buf,
+		},
+		handler,
+		log.New(io.Discard, "", 0),
+	)
 	buf.conn = conn
+
 	if err := conn.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+
 	if got := buf.String(); !strings.Contains(got, `"id":7,"error":{"code":-32603,`) {
 		t.Errorf("answer = %q, want an internal error for request 7", got)
 	}
@@ -87,8 +95,9 @@ func TestResponseError(t *testing.T) {
 		Message: "method not found",
 	}
 
-	if err.Error() != "jsonrpc error -32601: method not found" {
-		t.Errorf("Error() = %q, want %q", err.Error(), "jsonrpc error -32601: method not found")
+	const want = "jsonrpc error -32601: method not found"
+	if err.Error() != want {
+		t.Errorf("Error() = %q, want %q", err.Error(), want)
 	}
 }
 
@@ -99,10 +108,11 @@ func TestHandlerFunc(t *testing.T) {
 		return "ok", nil
 	})
 
-	result, err := h.Handle(context.Background(), &Request{Method: "test"})
+	result, err := h.Handle(t.Context(), &Request{Method: "test"})
 	if err != nil {
 		t.Fatalf("Handle failed: %v", err)
 	}
+
 	if !called {
 		t.Error("handler was not called")
 	}
@@ -112,34 +122,60 @@ func TestHandlerFunc(t *testing.T) {
 }
 
 func TestCloseWaitsForInFlightHandlers(t *testing.T) {
-	// Build a single request message.
-	msg := `Content-Length: 52` + "\r\n\r\n" +
-		`{"jsonrpc":"2.0","id":1,"method":"slow","params":{}}`
+	msg := frame(`{"jsonrpc":"2.0","id":1,"method":"slow","params":{}}`)
 
+	started := make(chan struct{})
+	eofReached := make(chan struct{})
+	release := make(chan struct{})
 	var handlerDone atomic.Bool
-	var buf bytes.Buffer
+	var buf syncBuffer
 
-	handler := HandlerFunc(func(_ context.Context, _ *Request) (any, error) {
-		time.Sleep(50 * time.Millisecond)
+	handler := HandlerFunc(func(ctx context.Context, _ *Request) (any, error) {
+		close(started)
+		<-ctx.Done()
+		close(eofReached)
+		<-release
 		handlerDone.Store(true)
 		return "ok", nil
 	})
 
 	conn := NewConn(&mockConn{
-		Reader: bytes.NewReader([]byte(msg)),
+		Reader: strings.NewReader(msg),
 		Writer: &buf,
 	}, handler)
+	buf.conn = conn
 
-	// Run reads the one request then hits EOF and returns.
-	if err := conn.Run(context.Background()); err != nil {
+	// Run reads the single request, hits EOF, cancels ctx, and waits for handlers.
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- conn.Run(t.Context())
+	}()
+
+	<-started
+	<-eofReached
+
+	// Close must also block until the in-flight handler completes.
+	closeErr := make(chan error, 1)
+	go func() {
+		closeErr <- conn.Close()
+	}()
+
+	select {
+	case err := <-closeErr:
+		t.Fatalf("Close returned before handler finished: %v", err)
+	case err := <-runErr:
+		t.Fatalf("Run returned before handler finished: %v", err)
+	default:
+	}
+
+	close(release)
+
+	if err := <-runErr; err != nil {
 		t.Fatalf("Run failed: %v", err)
 	}
-
-	// Close must block until the handler goroutine finishes.
-	if err := conn.Close(); err != nil {
+	if err := <-closeErr; err != nil {
 		t.Fatalf("Close failed: %v", err)
 	}
-
 	if !handlerDone.Load() {
 		t.Error("Close returned before in-flight handler completed")
 	}
@@ -155,23 +191,33 @@ func (m *mockConn) Close() error {
 }
 
 func TestTruncatedFrameIsError(t *testing.T) {
+	noop := HandlerFunc(func(context.Context, *Request) (any, error) {
+		return nil, nil
+	})
+
 	conn := NewConn(&mockConn{
 		Reader: strings.NewReader("Content-Length: 5\r\n\r\n"),
 		Writer: io.Discard,
-	}, HandlerFunc(func(context.Context, *Request) (any, error) { return nil, nil }))
-	if err := conn.Run(context.Background()); err == nil || errors.Is(err, io.EOF) {
+	}, noop)
+	if err := conn.Run(t.Context()); err == nil || errors.Is(err, io.EOF) {
 		t.Errorf("Run err = %v, want non-EOF error", err)
 	}
 
 	// Truncated headers too.
-	conn = NewConn(&mockConn{Reader: strings.NewReader("Content-Len"), Writer: io.Discard}, nil)
-	if err := conn.Run(context.Background()); err == nil || errors.Is(err, io.EOF) {
+	conn = NewConn(&mockConn{
+		Reader: strings.NewReader("Content-Len"),
+		Writer: io.Discard,
+	}, nil)
+	if err := conn.Run(t.Context()); err == nil || errors.Is(err, io.EOF) {
 		t.Errorf("truncated header err = %v, want non-EOF error", err)
 	}
 
 	// Clean EOF between messages is fine.
-	conn = NewConn(&mockConn{Reader: strings.NewReader(""), Writer: io.Discard}, nil)
-	if err := conn.Run(context.Background()); err != nil {
+	conn = NewConn(&mockConn{
+		Reader: strings.NewReader(""),
+		Writer: io.Discard,
+	}, nil)
+	if err := conn.Run(t.Context()); err != nil {
 		t.Errorf("clean EOF err = %v, want nil", err)
 	}
 }
@@ -179,17 +225,23 @@ func TestTruncatedFrameIsError(t *testing.T) {
 func TestInvalidRequestStructureIsInvalidRequest(t *testing.T) {
 	var out syncBuffer
 	in := frame(`{"jsonrpc":"2.0","id":1,"method":17}`)
+	noop := HandlerFunc(func(context.Context, *Request) (any, error) {
+		return nil, nil
+	})
 	conn := NewConn(
 		&mockConn{Reader: strings.NewReader(in), Writer: &out},
-		HandlerFunc(func(context.Context, *Request) (any, error) { return nil, nil }),
+		noop,
 	)
-	if err := conn.Run(context.Background()); err != nil {
+
+	if err := conn.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+
 	resps := decodeResponses(t, out.String())
 	if len(resps) != 1 {
 		t.Fatalf("resps = %v, want 1", resps)
 	}
+
 	var e ResponseError
 	if err := json.Unmarshal(resps[0]["error"], &e); err != nil {
 		t.Fatal(err)
@@ -214,7 +266,11 @@ func (r *closableReader) Read([]byte) (int, error) {
 	<-r.ch
 	return 0, io.ErrClosedPipe
 }
-func (r *closableReader) Write(p []byte) (int, error) { return len(p), nil }
+
+func (r *closableReader) Write(p []byte) (int, error) {
+	return len(p), nil
+}
+
 func (r *closableReader) Close() error {
 	r.closeOnce.Do(func() { close(r.ch) })
 	return nil
@@ -226,10 +282,16 @@ func TestRunCancelJoinsReaderGoroutine(t *testing.T) {
 		ch:      make(chan struct{}),
 		done:    make(chan struct{}),
 	}
-	conn := NewConn(r, HandlerFunc(func(context.Context, *Request) (any, error) { return nil, nil }))
-	ctx, cancel := context.WithCancel(context.Background())
+	noop := HandlerFunc(func(context.Context, *Request) (any, error) {
+		return nil, nil
+	})
+	conn := NewConn(r, noop)
+	ctx, cancel := context.WithCancel(t.Context())
+
 	errc := make(chan error, 1)
-	go func() { errc <- conn.Run(ctx) }()
+	go func() {
+		errc <- conn.Run(ctx)
+	}()
 
 	<-r.started
 	cancel()
@@ -240,6 +302,7 @@ func TestRunCancelJoinsReaderGoroutine(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not return")
 	}
+
 	select {
 	case <-r.done:
 	case <-time.After(time.Second):
@@ -254,23 +317,37 @@ type stallWriter struct {
 	release chan struct{}
 }
 
-func (w *stallWriter) Write(p []byte) (int, error) { <-w.release; return len(p), nil }
-func (w *stallWriter) Close() error                { return nil }
+func (w *stallWriter) Write(p []byte) (int, error) {
+	<-w.release
+	return len(p), nil
+}
+
+func (w *stallWriter) Close() error {
+	return nil
+}
 
 func TestExitNotBlockedByStalledClient(t *testing.T) {
-	uri := "file:///stall.star"
+	const uri = "file:///stall.star"
 	var in bytes.Buffer
-	in.WriteString(frame(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
-	in.WriteString(frame(`{"jsonrpc":"2.0","method":"initialized","params":{}}`))
-	in.WriteString(frame(`{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"` + uri + `","languageId":"starlark","version":1,"text":"x = 1\n"}}}`))
-	in.WriteString(frame(`{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"` + uri + `","version":2},"contentChanges":[{"text":"x = 2\n"}]}}`))
-	in.WriteString(frame(`{"jsonrpc":"2.0","method":"exit"}`))
+	for _, body := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+		`{"jsonrpc":"2.0","method":"initialized","params":{}}`,
+		`{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"` + uri + `","languageId":"starlark","version":1,"text":"x = 1\n"}}}`,
+		`{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"` + uri + `","version":2},"contentChanges":[{"text":"x = 2\n"}]}}`,
+		`{"jsonrpc":"2.0","method":"exit"}`,
+	} {
+		in.WriteString(frame(body))
+	}
 
-	w := &stallWriter{Reader: &in, release: make(chan struct{})}
+	w := &stallWriter{
+		Reader:  &in,
+		release: make(chan struct{}),
+	}
 	defer close(w.release)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+
 	srv := NewServer(cancel)
 	conn := NewConn(w, srv)
 	srv.SetConn(conn)
@@ -280,11 +357,13 @@ func TestExitNotBlockedByStalledClient(t *testing.T) {
 		_ = conn.Run(ctx)
 		close(done)
 	}()
+
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("Run deadlocked with a client that never reads")
 	}
+
 	if _, exited := srv.ExitStatus(); !exited {
 		t.Error("exit was never processed")
 	}
