@@ -220,9 +220,10 @@ def label(size):
 ```
 
 It checks operators, indexes, members, loops, unpacking, calls of values that are not
-functions, and assignments to a variable with a type annotation. The types come from
-the file itself, as in the [hover of `skyls`](/sky/lsp/#types-on-hover). There is no
-warning if Sky cannot tell a type, for example that of a parameter or a loaded name.
+functions, and values that do not fit a [type annotation](#type-annotations). The types
+come from the file itself, as in the [hover of `skyls`](/sky/lsp/#types-on-hover). There is
+no warning if Sky cannot tell a type, for example that of a loaded name or of a parameter
+without an annotation.
 
 In Bazel files, Sky knows the result of `depset()`. Bazel 7.7.3, 8.9.0 and 9.4.0 reject a
 loop over it and operators such as `+`, `|` and `in`. Call `to_list()` to loop, and use
@@ -470,8 +471,27 @@ twice, that includes a load that a later statement replaces before anything read
 | `*.scl`, `BUILD` and other files of Bazel | `parse-error`, as in Bazel |
 | Plain Starlark | `parse-error` |
 
-In both, a loaded symbol that only a type uses counts as used, and skycheck does not
-compare values with their types.
+In both, a loaded symbol that only a type uses counts as used.
+
+skycheck compares values with the types that the file declares, and reports a `type-error`
+for a variable, a default, a result or an argument that cannot fit:
+
+```starlark
+def loaves(grams: int) -> int:
+    return grams // 500
+
+def sign(grams: int = "500") -> str:  # default of type Literal["500"] for an int
+    if grams == 0:
+        return                        # None for a str
+    return loaves("1 kg")             # an int for a str, and a string for an int
+```
+
+It stays silent where it is not sure:
+
+- **Loaded functions**, whose types it does not know yet, and builtins.
+- **Values with several possible types.** One that fits is enough: for `x: str | None`,
+  `return x` is right in a function `-> str`. Bazel's own check is stricter.
+- **A function that ends without a `return`.**
 
 **Bazel** accepts annotations by default since 8.8.0 and 9.0.0. Older versions refuse
 them, and 9.0.0 and 9.2.0 refuse some, such as `list[int]` in a function signature.

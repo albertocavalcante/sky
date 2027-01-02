@@ -8,6 +8,11 @@ lib/broken.bzl:4:39: warning: undefined: flot (did you mean float?) [unknown-nam
 lib/broken.bzl:4:54: warning: undefined: Tied [unknown-name]
 lib/broken.bzl:6:5: warning: local variable "unused" is assigned but never used [unused]
 lib/broken.bzl:10:12: warning: undefined: bst (did you mean best?) [unknown-name]
+lib/levels_mistakes.bzl:8:9: warning: expression of type "None" cannot be returned from a function with result type "string" [type-error]
+lib/levels_mistakes.bzl:9:12: warning: expression of type "int" cannot be returned from a function with result type "string" [type-error]
+lib/levels_mistakes.bzl:15:18: warning: expression of type "Literal["high"]" cannot be assigned to variable of type "int" [type-error]
+lib/levels_mistakes.bzl:16:17: warning: argument of type "Literal["4 m"]" cannot be assigned to parameter of type "int" [type-error]
+lib/levels_mistakes.bzl:16:32: warning: argument of type "int" cannot be assigned to parameter of type "string" [type-error]
 
-Found 2 error(s) and 7 warning(s) in 6 file(s)
+Found 2 error(s) and 12 warning(s) in 8 file(s)
 [exit code 1]

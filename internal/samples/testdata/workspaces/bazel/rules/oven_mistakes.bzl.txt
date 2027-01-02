@@ -1,0 +1,16 @@
+# This file has wrong types on purpose, for skycheck.
+
+def loaves(grams: int) -> int:
+    return grams // 500
+
+def sign(grams: int) -> str:
+    if grams == 0:
+        return
+    return loaves(grams)
+
+def bake(grams: int = "500", *, fan: bool = False) -> None:
+    print(grams, fan)
+
+def morning() -> None:
+    total: int = "two"
+    bake(loaves("1 kg"), fan = total)

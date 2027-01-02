@@ -1,0 +1,30 @@
+"""Baking times, with types. Bazel accepts them in .bzl files, not in BUILD files."""
+
+type Minutes = int
+
+DEFAULT_LOAVES: int = 2
+
+def baking_time(grams: int, *, loaves: int = DEFAULT_LOAVES, fan: bool = False) -> int:
+    """Returns the minutes in the oven."""
+    minutes: int = 20 + grams // 50 * loaves
+    if fan:
+        return minutes - 5
+    return minutes
+
+def schedule(breads: dict[str, int], skip: list[str] = []) -> list[tuple[str, int]]:
+    """Returns each bread with its time, the longest first."""
+    times = [(name, baking_time(grams)) for name, grams in breads.items() if name not in skip]
+    return sorted(times, key = lambda entry: entry[1], reverse = True)
+
+def label_text(name: str, *notes: str, **prices: int) -> str:
+    """Returns the text of a shelf label."""
+    lines = [name] + list(notes)
+    for shop, price in prices.items():
+        lines.append("%s: %d" % (shop, price))
+    return "\n".join(lines)
+
+def warm_up(minutes: Minutes) -> None:
+    """Prints a reminder."""
+    if minutes == 0:
+        return
+    print("warm up for %d minutes" % minutes)

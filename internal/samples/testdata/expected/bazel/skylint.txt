@@ -32,5 +32,42 @@ menu/menu.bzl:13:5: warning: The statement is unreachable. (unreachable)
 menu/menu.bzl:15:24: warning: Variable "prices" is unused. Please remove it. (unused-variable)
 menu/menu.bzl:17:5: warning: Variable "names" is unused. Please remove it. (unused-variable)
 
-Found 16 warnings in 7 file(s)
+rules/oven.bzl:8:5: warning: Arguments "grams", "loaves", "fan" are not documented.
+
+If the documentation for the arguments exists but is not recognized by Buildifier
+make sure it follows the line "Args:" which has the same indentation as the opening """,
+and the argument description starts with "<argument_name>:" and indented with at least
+one (preferably two) space more than "Args:", for example:
+
+    def baking_time(grams):
+        """Function description.
+
+        Args:
+          grams: argument description, can be
+            multiline with additional indentation.
+        """ (function-docstring-args)
+rules/oven.bzl:8:5: warning: Return value of "baking_time" is not documented. (function-docstring-return)
+rules/oven.bzl:20:5: warning: Arguments "name", "*notes", "**prices" are not documented.
+
+If the documentation for the arguments exists but is not recognized by Buildifier
+make sure it follows the line "Args:" which has the same indentation as the opening """,
+and the argument description starts with "<argument_name>:" and indented with at least
+one (preferably two) space more than "Args:", for example:
+
+    def label_text(name):
+        """Function description.
+
+        Args:
+          name: argument description, can be
+            multiline with additional indentation.
+        """ (function-docstring-args)
+rules/oven.bzl:20:5: warning: Return value of "label_text" is not documented. (function-docstring-return)
+rules/oven.bzl:30:5: warning: "print()" is a debug function and shouldn't be submitted. (print)
+
+rules/oven_mistakes.bzl:3:1: warning: The file has no module docstring.
+A module docstring is a string literal (not a comment) which should be the first statement of a file (it may follow comment lines). (module-docstring)
+rules/oven_mistakes.bzl:8:9: warning: Some but not all execution paths of "sign" return a value. (return-value)
+rules/oven_mistakes.bzl:12:5: warning: "print()" is a debug function and shouldn't be submitted. (print)
+
+Found 24 warnings in 9 file(s)
 [exit code 2]

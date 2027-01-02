@@ -1,0 +1,49 @@
+$ skydoc rules/oven_mistakes.bzl
+# oven\_mistakes.bzl
+
+## Contents
+
+### Functions
+
+- [`bake`](#bake)
+- [`loaves`](#loaves)
+- [`morning`](#morning)
+- [`sign`](#sign)
+
+---
+
+## Functions
+
+### `bake`
+
+```starlark
+def bake(grams: int = "500", *, fan: bool = False) -> None
+```
+
+---
+
+### `loaves`
+
+```starlark
+def loaves(grams: int) -> int
+```
+
+---
+
+### `morning`
+
+```starlark
+def morning() -> None
+```
+
+---
+
+### `sign`
+
+```starlark
+def sign(grams: int) -> str
+```
+
+---
+
+[exit code 0]

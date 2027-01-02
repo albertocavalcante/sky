@@ -25,6 +25,10 @@ func TestCheck(t *testing.T) {
 		{"loop", "def f():\n  for x in 1:\n    pass", `1`, `type "Literal[1]" is not iterable`},
 		{"unpacking", `a, b = (1, 2, 3)`, `(1, 2, 3)`, `tuple size mismatch, 2 on left-hand side and 3 on right-hand side`},
 		{"annotation", `x: int = None`, `None`, `expression of type "None" cannot be assigned to variable of type "int"`},
+		{"default None", "def f(x: int = None):\n  pass", `None`, `default of type "None" cannot be assigned to parameter of type "int"`},
+		{"argument None", "def f(x: int):\n  pass\nf(None)", `None`, `argument of type "None" cannot be assigned to parameter of type "int"`},
+		{"result None", "def f() -> int:\n  return None", `None`, `expression of type "None" cannot be returned from a function with result type "int"`},
+		{name: "None or a value", src: "def f(x: int | None = None) -> int | None:\n  return x\nf(None)"},
 
 		{"string None", `x = "None" + 1`, `"None" + 1`, `operator "+" not supported for types "Literal["None"]" and "Literal[1]"`},
 

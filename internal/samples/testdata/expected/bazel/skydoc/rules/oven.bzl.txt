@@ -1,0 +1,100 @@
+$ skydoc rules/oven.bzl
+# oven.bzl
+
+Baking times, with types. Bazel accepts them in .bzl files, not in BUILD files.
+
+## Contents
+
+### Functions
+
+- [`baking_time`](#baking_time)
+- [`label_text`](#label_text)
+- [`schedule`](#schedule)
+- [`warm_up`](#warm_up)
+
+### Variables
+
+- `DEFAULT_LOAVES`
+
+---
+
+## Functions
+
+### `baking_time`
+
+```starlark
+def baking_time(grams: int, *, loaves: int = DEFAULT_LOAVES, fan: bool = False) -> int
+```
+
+Returns the minutes in the oven.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `grams` | *No description* |
+| `loaves` | *No description* (default: `DEFAULT_LOAVES`) |
+| `fan` | *No description* (default: `False`) |
+
+---
+
+### `label_text`
+
+```starlark
+def label_text(name: str, *notes: str, **prices: int) -> str
+```
+
+Returns the text of a shelf label.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `name` | *No description* |
+| `*notes` | *No description* |
+| `**prices` | *No description* |
+
+---
+
+### `schedule`
+
+```starlark
+def schedule(breads: dict[str, int], skip: list[str] = []) -> list[tuple[str, int]]
+```
+
+Returns each bread with its time, the longest first.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `breads` | *No description* |
+| `skip` | *No description* (default: `[]`) |
+
+---
+
+### `warm_up`
+
+```starlark
+def warm_up(minutes: Minutes) -> None
+```
+
+Prints a reminder.
+
+**Arguments:**
+
+| Name | Description |
+|------|-------------|
+| `minutes` | *No description* |
+
+---
+
+## Variables
+
+### `DEFAULT_LOAVES`
+
+```starlark
+DEFAULT_LOAVES: int = 2
+```
+
+[exit code 0]
