@@ -33,6 +33,11 @@ Confirm the executable path and use the [editor setup guide](/sky/lsp/) for the
 setting and installation instructions for your editor. Inspect the editor's
 language-server logs if the process exits or cannot be started.
 
+## A breakpoint does not stop
+
+Cached results are the most common reason in Bazel and Buck2. Work through the
+[breakpoint checklist](/sky/debugging/#when-a-breakpoint-does-not-stop).
+
 ## Coverage is missing or below the threshold
 
 Generate a JSON profile with `skytest --coverage`, then use `skycov` to convert it.

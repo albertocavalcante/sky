@@ -168,6 +168,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Choose a Debugger', slug: 'debugging' },
 						{ label: 'Bazel', slug: 'debugging/bazel' },
+						{ label: 'Buck2', slug: 'debugging/buck2' },
 						{ label: 'How It Works', slug: 'debugging/protocol' },
 					],
 				},
