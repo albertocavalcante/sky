@@ -122,6 +122,10 @@ func outputSARIF(w, stderr io.Writer, root string, result checker.Result, conten
 			Description: "Executable attr.label missing mandatory cfg parameter",
 		},
 		{
+			ID:          "attr-invalid-cfg",
+			Description: "Bazel attribute with a cfg that Bazel rejects",
+		},
+		{
 			ID:          "duplicate-label-in-list",
 			Description: "Duplicate label in a Bazel label_list attribute",
 		},

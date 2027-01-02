@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -142,6 +143,47 @@ my_rule = rule(
 			for _, d := range contractDiags(t, opts, "BUILD", buildDup) {
 				if d.Code == "duplicate-label-in-list" {
 					t.Errorf("unexpected duplicate-label-in-list on %s: %s", tc.name, d.Message)
+				}
+			}
+		})
+	}
+}
+
+func TestBazelContracts_AttrInvalidCfg(t *testing.T) {
+	const message = `attr.%s: cfg must be "target", "exec" or a transition, not %q`
+	for _, tc := range []struct{ name, src, want string }{
+		{"data", `A = attr.label(cfg = "data")`, fmt.Sprintf(message, "label", "data")},
+		{"empty", `A = attr.label(cfg = "")`, fmt.Sprintf(message, "label", "")},
+		{"list", `A = attr.label_list(cfg = "data")`, fmt.Sprintf(message, "label_list", "data")},
+		{"label keys", `A = attr.label_keyed_string_dict(cfg = "data")`, fmt.Sprintf(message, "label_keyed_string_dict", "data")},
+		{"label values", `A = attr.string_keyed_label_dict(cfg = "data")`, fmt.Sprintf(message, "string_keyed_label_dict", "data")},
+		{"executable", `A = attr.label(executable = True, cfg = "data")`, fmt.Sprintf(message, "label", "data")},
+		{"with other arguments", "def f(**kwargs):\n    return attr.label(cfg = \"data\", **kwargs)", fmt.Sprintf(message, "label", "data")},
+
+		{"target", `A = attr.label(cfg = "target")`, ""},
+		{"exec", `A = attr.label(cfg = "exec")`, ""},
+		{"old but accepted", `A = attr.label(cfg = "host")`, ""},
+		{"None", `A = attr.label(cfg = None)`, ""},
+		{"transition", `A = attr.label(cfg = config.exec("group"))`, ""},
+		{"unknown value", "def f(cfg):\n    return attr.label(cfg = cfg)", ""},
+		{"own attr", "attr = struct(label = dict)\nA = attr.label(cfg = \"data\")", ""},
+		{"loaded attr", "load(\":a.bzl\", \"attr\")\nA = attr.label(cfg = \"data\")", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, dialect := range []string{"bazel", "buck2"} {
+				opts := OptionsFor(predeclared.Provider{}, dialect, filekind.KindBzl)
+				var got string
+				for _, d := range contractDiags(t, opts, "defs.bzl", tc.src+"\n") {
+					if d.Code == "attr-invalid-cfg" {
+						got += d.Message
+					}
+				}
+				want := tc.want
+				if dialect != "bazel" {
+					want = ""
+				}
+				if got != want {
+					t.Errorf("%s: got %q, want %q", dialect, got, want)
 				}
 			}
 		})
