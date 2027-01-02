@@ -14,8 +14,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -213,52 +211,4 @@ The Starlark TextMate grammar is derived from:
 - [vscode-bazel](https://github.com/bazelbuild/vscode-bazel) - Apache 2.0
 
 `, repoURL, ref, time.Now().Format("2006-01-02"))
-}
-
-// ValidateGrammar checks that the grammar JSON is valid and has expected structure.
-// This can be extended to check for specific patterns we depend on.
-func ValidateGrammar(content []byte) error {
-	var grammar map[string]any
-	if err := json.Unmarshal(content, &grammar); err != nil {
-		return fmt.Errorf("invalid JSON: %w", err)
-	}
-
-	// Check required fields
-	required := []string{"name", "scopeName", "patterns", "repository"}
-	for _, field := range required {
-		if _, ok := grammar[field]; !ok {
-			return fmt.Errorf("missing required field: %s", field)
-		}
-	}
-
-	// Check scopeName
-	if scopeName, ok := grammar["scopeName"].(string); !ok || scopeName != "source.starlark" {
-		return fmt.Errorf("unexpected scopeName: %v", grammar["scopeName"])
-	}
-
-	return nil
-}
-
-// PatchGrammar applies Sky-specific patches to the grammar.
-// This allows us to extend the upstream grammar with features like type annotations.
-func PatchGrammar(content []byte) ([]byte, error) {
-	var grammar map[string]any
-	if err := json.Unmarshal(content, &grammar); err != nil {
-		return nil, err
-	}
-
-	// Add Sky-specific patterns (type annotations, etc.)
-	// For now, we don't patch - just validate and pass through
-	// Future: Add type annotation highlighting
-
-	// Re-encode with nice formatting
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetIndent("", "    ")
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(grammar); err != nil {
-		return nil, err
-	}
-
-	return buf.Bytes(), nil
 }

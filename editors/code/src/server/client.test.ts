@@ -115,6 +115,18 @@ describe("createServer", () => {
     expect(setUp(2).launch()).toMatchObject({ command: "skyls", args: ["-v"] });
   });
 
+  it("treats whitespace-only server.path as unset and trims surrounding whitespace", () => {
+    const { launch, report } = setUp();
+    mocks.config.path = "   \t  ";
+    expect(launch()).toMatchObject({ command: "skyls", args: [], cwd: homedir() });
+    report(missing);
+    expect(mocks.output.warn).toHaveBeenCalledOnce();
+    expect(mocks.showErrorMessage).not.toHaveBeenCalled();
+
+    mocks.config.path = "  /custom/skyls  ";
+    expect(launch()).toMatchObject({ command: "/custom/skyls", args: [], cwd: homedir() });
+  });
+
   it("shows a server that is not installed only in the status bar and the log", () => {
     const { report } = setUp();
     report(missing);

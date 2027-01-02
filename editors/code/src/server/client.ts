@@ -93,5 +93,7 @@ export function createServer(
 
 /** Empty when the user has not chosen a binary; `skyls` is then looked up on PATH. */
 function configuredPath(): string {
-  return vscode.workspace.getConfiguration("sky-starlark").get<string>("server.path") ?? "";
+  return (
+    vscode.workspace.getConfiguration("sky-starlark").get<string>("server.path") ?? ""
+  ).trim();
 }

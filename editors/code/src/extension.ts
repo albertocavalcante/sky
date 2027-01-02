@@ -30,6 +30,14 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export async function deactivate(): Promise<void> {
-  await running?.server.dispose();
-  running?.ctx.dispose();
+  const current = running;
+  running = undefined;
+  if (current === undefined) {
+    return;
+  }
+  try {
+    await current.server.dispose();
+  } finally {
+    current.ctx.dispose();
+  }
 }
