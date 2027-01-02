@@ -85,9 +85,19 @@ project.
 ## Ready-made files
 
 The folder [`dialects`](https://github.com/albertocavalcante/sky/tree/main/dialects) has
-files for Tilt (`tilt.pyi`) and Copybara (`copybara.pyi`). They are not part of the
+files for Tilt (`tilt.pyi`), Copybara (`copybara.pyi`) and lucicfg (`lucicfg.pyi`, and
+`lucicfg-package.pyi` for `PACKAGE.star`). They are not part of the
 programs: copy the one that you need into your project. The first lines say which
 version of the tool the names come from.
+
+For lucicfg, copy both files and name `lucicfg-package.pyi` first, because `*.star` also
+matches `PACKAGE.star`:
+
+```toml
+# sky.toml
+[dialect]
+definitions = ["sky/lucicfg-package.pyi", "sky/lucicfg.pyi"]
+```
 
 ## The header
 
