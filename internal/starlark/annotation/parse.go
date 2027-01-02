@@ -5,7 +5,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/albertocavalcante/starlark-cst-go/lexer"
 	cst "github.com/albertocavalcante/starlark-cst-go/syntax"
 	"go.starlark.net/syntax"
 )
@@ -148,7 +147,7 @@ func castDots(src []byte) []byte {
 		return src
 	}
 	src = bytes.Clone(src)
-	tokens, _ := lexer.Lex(src)
+	tokens := lex(src)
 	f := finder{tokens: tokens, src: src}
 	for ; f.kind(0) != cst.KindEOF; f.next++ {
 		if f.word(0) == "cast" && f.kind(1) == cst.KindLParen {
@@ -169,7 +168,7 @@ func valueDots(filename string, src []byte) ([]byte, map[place]bool) {
 		return src, nil
 	}
 	out := bytes.Clone(src)
-	tokens, _ := lexer.Lex(src)
+	tokens := lex(src)
 	replaceDots(out, 0, tokens)
 	dots := make(map[place]bool)
 	loc := &locator{filename: filename, src: src, line: 1, col: 1}
@@ -309,7 +308,7 @@ const ellipsis = "0.0"
 // replaceDots replaces each "..." of tokens in text, which starts at an offset.
 // It leaves dots that touch a name, a number, a string or another dot: together
 // they could be a valid number, and go.starlark.net rejects the dots.
-func replaceDots(text []byte, offset int, tokens []lexer.Token) {
+func replaceDots(text []byte, offset int, tokens []token) {
 	for _, token := range tokens {
 		start, end := token.Span.Start-offset, token.Span.End-offset
 		if token.Kind != cst.KindEllipsis || start > 0 && joinsNumber(text[start-1]) || end < len(text) && joinsNumber(text[end]) {
@@ -328,7 +327,7 @@ func joinsNumber(c byte) bool {
 // be a type with the rules of Bazel. text is the source of a [Span]. Escapes
 // in strings do not matter, as hosts differ in those they accept.
 func CheckType(text []byte) error {
-	tokens, _ := lexer.Lex(text)
+	tokens := lex(text)
 	plain := bytes.Clone(text)
 	for _, token := range tokens {
 		if token.Kind == cst.KindString || token.Kind == cst.KindBytes {

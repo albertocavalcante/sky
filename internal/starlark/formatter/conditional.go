@@ -454,19 +454,21 @@ type codeToken struct {
 // commentPlaces returns the comments of src and its tokens without commas and
 // parentheses. The index of a comment is the number of those before it.
 func commentPlaces(src []byte) ([]commentPlace, []codeToken) {
-	tokens, _ := lexer.Lex(src)
+	all := string(src) // the texts are parts of it
 	var places []commentPlace
 	var code []codeToken
 	before, end := "", 0
-	for _, token := range tokens {
-		if token.Text == "" && token.Kind != syntax.KindEOF || token.Span.Start < end {
+	for kind, span := range lexer.Spans(src) {
+		if span.Start == span.End && kind != syntax.KindEOF || span.Start < end {
 			continue // layout
 		}
-		text := token.Text
-		if value, _, err := build.Unquote(text); err == nil && token.Kind == syntax.KindString {
-			text = `"` + value
+		text := all[span.Start:span.End]
+		if kind == syntax.KindString {
+			if value, _, err := build.Unquote(text); err == nil {
+				text = `"` + value
+			}
 		}
-		gap := string(src[end:token.Span.Start])
+		gap := all[end:span.Start]
 		previous, ownLine := "", before == "(" || before == "[" || before == "{"
 		for line := range strings.Lines(gap) {
 			if i := strings.IndexByte(line, '#'); i >= 0 {
@@ -477,22 +479,33 @@ func commentPlaces(src []byte) ([]commentPlace, []codeToken) {
 			end += len(line)
 			ownLine = true
 		}
-		end = token.Span.End
+		end = span.End
 		if text == "," {
 			continue
 		}
 		before = text
 		if text != "(" && text != ")" {
-			code = append(code, codeToken{token.Span.Start, text})
+			code = append(code, codeToken{span.Start, text})
 		}
 	}
 	return places, code
 }
 
-func commentCounts(places []commentPlace) map[string]int {
+// commentCounts returns how often src has each comment.
+func commentCounts(src []byte) map[string]int {
+	all := string(src)
 	counts := map[string]int{}
-	for _, p := range places {
-		counts[p.text]++
+	end := 0
+	for kind, span := range lexer.Spans(src) {
+		if span.Start == span.End && kind != syntax.KindEOF || span.Start < end {
+			continue // layout
+		}
+		for line := range strings.Lines(all[end:span.Start]) {
+			if i := strings.IndexByte(line, '#'); i >= 0 {
+				counts[strings.TrimRight(line[i:], " \t\r\n")]++
+			}
+		}
+		end = span.End
 	}
 	return counts
 }

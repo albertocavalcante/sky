@@ -28,25 +28,19 @@ func verifyNotBindings(src, out []byte, path string) error {
 	if !bytes.Contains(src, []byte("not")) || bytes.Equal(src, out) {
 		return nil
 	}
-	tokens, _ := lexer.Lex(src)
-	hasNot := false
-	for _, token := range tokens {
-		if token.Kind == cstsyntax.KindNot {
-			hasNot = true
-			break
-		}
-	}
+	plainSrc, hasNot := plainSource(src)
 	if !hasNot {
 		return nil
 	}
+	plainOut, _ := plainSource(out)
 	opts := &syntax.FileOptions{}
-	before, err := annotation.Parse(opts, path, plainSource(src), 0, annotation.Bazel)
+	before, err := annotation.Parse(opts, path, plainSrc, 0, annotation.Bazel)
 	if err != nil {
 		// An unrelated dialect extension can prevent the runtime parser
 		// from checking a risky expression. Refuse an unverified rewrite.
 		return fmt.Errorf("%w: %s: cannot verify the operand of not: %w", ErrInvalidFormattedOutput, path, err)
 	}
-	after, err := annotation.Parse(opts, path, plainSource(out), 0, annotation.Bazel)
+	after, err := annotation.Parse(opts, path, plainOut, 0, annotation.Bazel)
 	if err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrInvalidFormattedOutput, path, err)
 	}
@@ -62,30 +56,35 @@ func verifyNotBindings(src, out []byte, path string) error {
 // "/" in parameters, which are extensions of Buck2 and not in the Starlark spec.
 // The other checks compare their text.
 //
-// Every token keeps its place, so that an error names the right line.
-func plainSource(src []byte) []byte {
-	tokens, _ := lexer.Lex(src)
-	plain := bytes.Clone(src)
-	for i, token := range tokens {
-		text := plain[token.Span.Start:token.Span.End]
-		switch token.Kind {
+// Every token keeps its place, so that an error names the right line. hasNot
+// reports whether src has the operator not.
+func plainSource(src []byte) (plain []byte, hasNot bool) {
+	plain = bytes.Clone(src)
+	var previous cstsyntax.Kind
+	var previousSpan cstsyntax.Span
+	for kind, span := range lexer.Spans(src) {
+		text := plain[span.Start:span.End]
+		switch kind {
+		case cstsyntax.KindNot:
+			hasNot = true
 		case cstsyntax.KindString, cstsyntax.KindBytes, cstsyntax.KindFString:
 			blankString(text)
 		case cstsyntax.KindInteger, cstsyntax.KindFloat, cstsyntax.KindEllipsis:
 			fill(text, "0")
 		case cstsyntax.KindSlash:
 			// An operator cannot follow a comma.
-			if i > 0 && tokens[i-1].Kind == cstsyntax.KindComma {
+			if previous == cstsyntax.KindComma {
 				fill(text, "")
-				fill(plain[tokens[i-1].Span.Start:tokens[i-1].Span.End], "")
+				fill(plain[previousSpan.Start:previousSpan.End], "")
 			}
 		default:
-			if token.Text == "async" || token.Text == "await" {
+			if name := string(text); name == "async" || name == "await" {
 				fill(text, "name")
 			}
 		}
+		previous, previousSpan = kind, span
 	}
-	return plain
+	return plain, hasNot
 }
 
 // fill replaces text with the shorter value and spaces.

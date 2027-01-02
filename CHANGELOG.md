@@ -46,9 +46,21 @@ Sky is a pre-release: commands, flags and output can still change.
 - **skycheck** and the editor check the arguments of functions that a dialect file
   describes, such as a misspelt keyword. Write `*args, **kwargs` in the file for a
   function whose parameters you do not know.
+- The tools do less work on large repositories, with the same output. On Buck2
+  and Bazel, they need fewer CPU instructions and a little more memory:
+  **skycheck** 15 to 28% fewer, **skyfmt** and **skylint** 9 to 18% fewer, for 2
+  to 13 MB more. **skyquery** needs 11 to 19% fewer, for 11 to 25 MB more, and
+  answers sooner because it reads up to four files at once.
+- The same tools collect garbage less often, unless you set `GOGC` or
+  `GOMEMLIMIT`.
+- **skyls** needs about 20% fewer instructions to find references in the Buck2
+  repository. It no longer parses most files that have the name but do not load
+  it. It skips a `load` that spells the name with an escape, such as `"\x61bc"`.
 
 ### Fixed
 
+- **`skyfmt --engine=cst`** reports type parameters that are not valid, such as
+  `def f[T, T](x)` and `def f[](x)`. It used to format them.
 - **skyfmt**, **skytest**, **skyrepl** and **sky-ci** fail if they cannot
   write to standard output, for example on a full disk. They used to exit 0
   with an empty or cut file.

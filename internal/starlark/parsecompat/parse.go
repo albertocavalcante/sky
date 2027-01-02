@@ -140,11 +140,10 @@ func maskNames(src []byte) masks {
 			continue
 		}
 		var at []int
-		tokens, _ := lexer.Lex(src)
-		for _, token := range tokens {
-			if token.Kind == cstsyntax.KindIdentifier && string(src[token.Span.Start:token.Span.End]) == word &&
-				wholeName(src, token.Span.Start, token.Span.End) {
-				at = append(at, token.Span.Start)
+		for kind, span := range lexer.Spans(src) {
+			if kind == cstsyntax.KindIdentifier && string(src[span.Start:span.End]) == word &&
+				wholeName(src, span.Start, span.End) {
+				at = append(at, span.Start)
 			}
 		}
 		if len(at) == 0 {

@@ -12,7 +12,7 @@ require (
 	github.com/albertocavalcante/buck2-debug-go v0.0.0-20270101111819-61cb0d88287b
 	github.com/albertocavalcante/dap-go v0.5.1-0.20270101193214-39de1815c3c1
 	github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a
-	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261226050948-94fae81e28c5
+	github.com/albertocavalcante/starlark-cst-go v0.0.0-20270102132704-973797aa9578
 	github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d88
 	github.com/albertocavalcante/starlark-hir-go v0.0.0-20270102132719-b29d305ec9d2
 	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20270102074942-431fdbba783f
