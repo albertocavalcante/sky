@@ -772,6 +772,27 @@ func TestSemanticFallbackTokenizesWholeNumbers(t *testing.T) {
 	}
 }
 
+func TestSemanticFallbackTokenizesWholeStrings(t *testing.T) {
+	for line, want := range map[string]string{
+		`x = r"a"`:    `r"a"`,
+		`x = b"a"`:    `b"a"`,
+		`x = rb"a"`:   `rb"a"`,
+		`x = f"{a}"`:  `f"{a}"`,
+		`x = f"{a`:    `f"{a`,
+		`x = "a`:      `"a`,
+		`x = "a" # b`: `"a"`,
+	} {
+		tokens := tokenizeContent(line + "\ny = 1\nbroken = (\n")
+		got := filterByType(tokens, TokenString)
+		if len(got) != 1 || line[got[0].StartChar:got[0].StartChar+got[0].Length] != want {
+			t.Errorf("%s: strings = %+v, want %s", line, got, want)
+		}
+		if numbers := filterByType(tokens, TokenNumber); len(numbers) != 1 || numbers[0].Line != 1 {
+			t.Errorf("%s: numbers = %+v, want the one on the next line", line, numbers)
+		}
+	}
+}
+
 func TestSemanticTokensSliceReceiverRegression(t *testing.T) {
 	got := tokenizeContent("a[19:]\n")
 	want := []SemanticToken{

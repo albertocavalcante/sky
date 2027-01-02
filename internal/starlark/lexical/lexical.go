@@ -1,4 +1,5 @@
-// Package lexical finds the comments and strings of Starlark source.
+// Package lexical finds the tokens, comments and strings of Starlark source, which
+// can be incomplete.
 package lexical
 
 import (
