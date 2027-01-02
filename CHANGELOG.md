@@ -27,6 +27,10 @@ Sky is a pre-release: commands, flags and output can still change.
   `format_style = "buildifier@10.2"` does this for buildifier 10.1 and 10.2, and
   for 8.5 unless a comment stands before the `)` of a `def`.
 
+- **skycheck** and **skyls** warn about a loop over a Bazel `depset`, and about
+  operators such as `+`, `|` and `in` on one, with the code `type-error`.
+  Bazel rejects these. Hovering over a variable shows the type `depset`.
+
 ### Changed
 
 - The help and guides of **skycheck** and **skylint** say which one to use:

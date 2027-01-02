@@ -259,3 +259,24 @@ func TestBuck2ExtensionFiles(t *testing.T) {
 		t.Errorf("Buck2 syntax is reported: %v", diags)
 	}
 }
+
+// Only Bazel has depset, and only in some files.
+func TestOpaqueConstructors(t *testing.T) {
+	for _, tt := range []struct {
+		dialect string
+		kind    filekind.Kind
+		want    bool
+	}{
+		{"bazel", filekind.KindBzl, true},
+		{"bazel", filekind.KindBUILD, true},
+		{"bazel", filekind.KindMODULE, false},
+		{"bazel", filekind.KindScl, false},
+		{"buck2", filekind.KindBzl, false},
+		{"starlark", filekind.KindStarlark, false},
+	} {
+		env, _ := Provider{}.Environment(tt.dialect, tt.kind)
+		if got := slices.Contains(env.OpaqueConstructors, "depset"); got != tt.want {
+			t.Errorf("%s %v: depset is opaque: %v, want %v", tt.dialect, tt.kind, got, tt.want)
+		}
+	}
+}

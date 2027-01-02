@@ -43,6 +43,8 @@ func (Provider) Environment(dialect string, kind filekind.Kind) (builtins.Enviro
 			env.Signatures["depset"] = builtins.Signature{Name: "depset", Params: []builtins.Param{
 				{Name: "direct"}, {Name: "order"}, {Variadic: true}, {Name: "transitive"},
 			}}
+			// tools/boundary-probe.sh checks this with Bazel.
+			env.OpaqueConstructors = []string{"depset"}
 		}
 		// Lexer.java, line 571 of 9.3.2; also in 7.7.3 and 8.9.0.
 		env.Syntax.ReservesAssert = true

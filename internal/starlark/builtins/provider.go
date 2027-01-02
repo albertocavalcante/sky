@@ -250,6 +250,11 @@ type Environment struct {
 	RuleFactory       RuleFactory
 	LiteralMethods    LiteralMethods
 
+	// OpaqueConstructors names predeclared functions whose result has no elements
+	// and no operators, so that a loop over it or a sum of two fails. The type of
+	// the result has the name of the function.
+	OpaqueConstructors []string
+
 	// GlobalReassign permits rebinding a top-level name, including a name
 	// that a load statement bound. Bazel parses BUILD and WORKSPACE files
 	// with allowToplevelRebinding(true).

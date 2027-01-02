@@ -72,6 +72,10 @@ add depset_loop 7 "type 'depset' is not iterable" 'def run():
         pass'
 add depset_plus_depset 7 'unsupported binary operation: depset + depset' 'def run():
     return depset(["a"]) + depset(["b"])'
+add depset_or_depset 7 'unsupported binary operation: depset | depset' 'def run():
+    return depset(["a"]) | depset(["b"])'
+add in_depset 7 'unsupported binary operation: string in depset' 'def run():
+    return "a" in depset(["a"])'
 add cfg_data 7 'cfg must be' "X = attr.label(cfg = \"data\")
 $noop"
 add unset_on_one_path 7 "local variable 'late' is referenced before assignment" 'def run(flag = False):
