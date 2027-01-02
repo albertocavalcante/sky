@@ -16,6 +16,7 @@ go_library(
         "//internal/starlark/dialects/dialectfile",
         "//internal/starlark/dialects/project",
         "//internal/starlark/filekind",
+        "//internal/starlark/formatstyle",
     ],
 )
 

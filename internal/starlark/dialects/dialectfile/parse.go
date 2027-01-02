@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/albertocavalcante/sky/internal/starlark/formatstyle"
 )
 
 const (
@@ -243,8 +245,8 @@ func (p *parser) header(f *File) error {
 		case "format_style":
 			value := p.tok
 			if f.FormatStyle, err = p.text(); err == nil {
-				if _, ok := styles[f.FormatStyle]; !ok {
-					err = p.failAt(value, "unknown format_style %q (known: %s%s)", shorten(f.FormatStyle), styleNames(), update)
+				if _, ok := formatstyle.Find(f.FormatStyle); !ok {
+					err = p.failAt(value, "unknown format_style %q (known: %s%s)", shorten(f.FormatStyle), strings.Join(formatstyle.Names(), ", "), update)
 				}
 			}
 		}

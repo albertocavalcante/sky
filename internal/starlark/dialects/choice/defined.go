@@ -11,6 +11,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/classifier"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectfile"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/formatstyle"
 )
 
 var _ classifier.Discoverer = (*Classifier)(nil)
@@ -94,11 +95,13 @@ func (c *Classifier) AllowsWhile(dialect string) bool {
 	return d != nil && slices.Contains(d.Syntax, "while")
 }
 
-// TightClosing reports whether the formatter of the host closes brackets as older
-// versions of buildifier do: see formatter.TightClosing.
-func (c *Classifier) TightClosing(dialect string) bool {
+// Style returns how the formatter of the host writes the files of a dialect.
+func (c *Classifier) Style(dialect string) formatstyle.Style {
 	// The name of a built-in dialect in a file is a mistake. It must not change BUILD files.
-	return !builtIn(dialect) && c.defined.Style(dialect).TightClosing
+	if builtIn(dialect) {
+		return formatstyle.Style{}
+	}
+	return c.defined.Style(dialect)
 }
 
 // FlagDialect returns the name of the dialect that the --dialect flag asks for, or "".

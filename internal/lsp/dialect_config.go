@@ -88,10 +88,7 @@ func (s *Server) formatRule(uri string) (formatter.Engine, filekind.Kind, error)
 		if names.AllowsWhile(class.Dialect) {
 			engine = formatter.AllowWhile(engine)
 		}
-		if names.TightClosing(class.Dialect) {
-			engine = formatter.TightClosing(engine)
-		}
-		return engine, choice.FormatKind(class), nil
+		return formatter.InStyle(engine, names.Style(class.Dialect)), choice.FormatKind(class), nil
 	}
 	if !strings.HasPrefix(uri, "file://") {
 		// The path is not one of this file system.

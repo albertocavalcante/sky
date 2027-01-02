@@ -19,6 +19,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/ordered"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/choice"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/starlark/formatstyle"
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 	"github.com/albertocavalcante/sky/internal/version"
 )
@@ -177,7 +178,7 @@ const stdinName = "<stdin>"
 type rule struct {
 	kind  filekind.Kind
 	while bool // the dialect allows while: see formatter.AllowWhile
-	tight bool // the formatter of the host does this: see formatter.TightClosing
+	style formatstyle.Style
 }
 
 // engine returns e with the extensions that the rule allows.
@@ -185,10 +186,7 @@ func (r rule) engine(e formatter.Engine) formatter.Engine {
 	if r.while {
 		e = formatter.AllowWhile(e)
 	}
-	if r.tight {
-		e = formatter.TightClosing(e)
-	}
-	return e
+	return formatter.InStyle(e, r.style)
 }
 
 // fileRules returns the function that decides how each file is formatted, and the one
@@ -224,7 +222,7 @@ func fileRules(kind filekind.Kind, dialect string, paths []string, write bool, s
 		cli.Writef(stderr, "skyfmt: note: formatting without what a dialect file says: %s\n", note)
 	}
 	ofDialect := func(kind filekind.Kind, dialect string) rule {
-		return rule{kind, dialects.AllowsWhile(dialect), dialects.TightClosing(dialect)}
+		return rule{kind, dialects.AllowsWhile(dialect), dialects.Style(dialect)}
 	}
 	if kind != "" {
 		fixed := ofDialect(choice.TypeKind(dialect, kind), dialects.FlagDialect())
