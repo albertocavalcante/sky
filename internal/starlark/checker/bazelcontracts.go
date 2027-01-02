@@ -222,6 +222,17 @@ func countBindingStores(root syntax.Node) map[*syntax.Ident]int {
 func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 	mutated := make(map[*syntax.Ident]bool)
 	loaded := loadedBindings(f)
+	// An unreferenced helper cannot change a declaration. Count even
+	// indirect uses, such as passing the helper to another function.
+	referenced := make(map[*syntax.Ident]bool)
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok {
+			if b := identBinding(id); b != nil && b.Scope == resolve.Global && b.First != nil && b.First != id {
+				referenced[b.First] = true
+			}
+		}
+		return true
+	})
 	markMutated := func(e syntax.Expr) {
 		if b := identBinding(e); b != nil && b.First != nil {
 			mutated[b.First] = true
@@ -229,6 +240,14 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 	}
 	// share marks what a new name for the value of e can change.
 	var share func(e syntax.Expr)
+	// A loop or *args exposes the elements, not the container. Calls
+	// such as enumerate([A]) can forward them under new names.
+	shareElements := func(e syntax.Expr) {
+		switch unparen(e).(type) {
+		case *syntax.ListExpr, *syntax.TupleExpr, *syntax.CallExpr:
+			share(e)
+		}
+	}
 	share = func(e syntax.Expr) {
 		switch e := unparen(e).(type) {
 		case *syntax.Ident:
@@ -253,14 +272,39 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 			for _, x := range e.List {
 				share(x.(*syntax.DictEntry).Value)
 			}
-		}
-	}
-	// shareElements marks what a loop over e or a *e argument can change. That gives the
-	// elements, not e itself.
-	shareElements := func(e syntax.Expr) {
-		switch unparen(e).(type) {
-		case *syntax.ListExpr, *syntax.TupleExpr:
-			share(e)
+		case *syntax.CallExpr:
+			if dot, ok := unparen(e.Fn).(*syntax.DotExpr); ok && len(e.Args) == 0 && (dot.Name.Name == "items" || dot.Name.Name == "values") {
+				if dict, ok := unparen(dot.X).(*syntax.DictExpr); ok {
+					share(dict)
+				}
+				return
+			}
+			id, ok := unparen(e.Fn).(*syntax.Ident)
+			if !ok || !isUniversalOrPredeclaredIdent(id, id.Name) {
+				return
+			}
+			switch id.Name {
+			case "min", "max":
+				// One argument yields an element (a key for min(dict)).
+				// Multiple arguments yield one of the arguments themselves.
+				args := e.Args
+				if n := len(args); n > 0 {
+					if kw, ok := args[n-1].(*syntax.BinaryExpr); ok && kw.Op == syntax.EQ {
+						args = args[:n-1] // key=
+					}
+				}
+				if len(args) == 1 {
+					shareElements(args[0])
+				} else {
+					for _, arg := range args {
+						share(arg)
+					}
+				}
+			case "enumerate", "zip", "list", "tuple", "reversed", "sorted":
+				for _, arg := range e.Args {
+					shareElements(arg)
+				}
+			}
 		}
 	}
 	mutatingMethods := map[string]bool{
@@ -274,7 +318,8 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 		"setdefault": true,
 		"update":     true,
 	}
-	syntax.Walk(f, func(n syntax.Node) bool {
+	var visit func(syntax.Node) bool
+	visit = func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.AssignStmt:
 			if idx, ok := unparen(n.LHS).(*syntax.IndexExpr); ok {
@@ -289,10 +334,19 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 					share(p.Y) // a default value
 				}
 			}
+			if b := identBinding(n.Name); b != nil && b.Scope == resolve.Global && b.First == n.Name && !referenced[n.Name] {
+				// Only the defaults execute when this function is defined.
+				for _, param := range n.Params {
+					syntax.Walk(param, visit)
+				}
+				return false
+			}
 		case *syntax.ReturnStmt:
 			if n.Result != nil {
 				share(n.Result)
 			}
+		case *syntax.LambdaExpr:
+			share(n.Body) // implicit return
 		case *syntax.ForStmt:
 			shareElements(n.X)
 		case *syntax.ForClause:
@@ -321,7 +375,8 @@ func collectMutatedBindings(f *syntax.File) map[*syntax.Ident]bool {
 			}
 		}
 		return true
-	})
+	}
+	syntax.Walk(f, visit)
 	return mutated
 }
 

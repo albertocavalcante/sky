@@ -9,6 +9,12 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+### Fixed
+
+- **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
+  and provider fields added through loops such as `enumerate([attrs])` or
+  a dictionary literal's `.items()`.
+
 ## v0.1.0-rc.4 (2027-01-02)
 
 [Download](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.4) ·
