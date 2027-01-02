@@ -106,17 +106,11 @@ def test_fail():
 }
 
 func TestRun_TestWithSetup(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "test_setup.star")
-	// Note: setup() cannot modify frozen globals in Starlark.
-	// This test verifies that setup() is called before each test.
-	// We use a simple setup that doesn't require mutable state.
-	content := `_setup_called = [False]
-
-def setup():
-    # setup() is called but globals are frozen, so we can't track state.
-    # Just verify the function runs without error.
-    pass
+	t.Run("setup runs before each test", func(t *testing.T) {
+		dir := t.TempDir()
+		file := filepath.Join(dir, "test_setup.star")
+		content := `def setup():
+    print("setup_ran")
 
 def test_basic():
     assert.eq(1 + 1, 2)
@@ -124,16 +118,42 @@ def test_basic():
 def test_another():
     assert.eq(2 * 3, 6)
 `
-	if err := os.WriteFile(file, []byte(content), 0644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
+		if err := os.WriteFile(file, []byte(content), 0644); err != nil {
+			t.Fatalf("failed to write test file: %v", err)
+		}
 
-	var stdout, stderr bytes.Buffer
-	code := RunWithIO(context.Background(), []string{file}, nil, &stdout, &stderr)
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), []string{"-v", file}, nil, &stdout, &stderr)
+		if code != 0 {
+			t.Fatalf("RunWithIO(test with setup) = %d, want 0\nstderr: %s", code, stderr.String())
+		}
+		if got := strings.Count(stdout.String(), "setup_ran"); got != 2 {
+			t.Errorf("setup ran %d times, want 2\nstdout:\n%s", got, stdout.String())
+		}
+	})
 
-	if code != 0 {
-		t.Errorf("RunWithIO(test with setup) returned %d, want 0\nstderr: %s", code, stderr.String())
-	}
+	t.Run("failing setup fails tests", func(t *testing.T) {
+		dir := t.TempDir()
+		file := filepath.Join(dir, "test_setup_fail.star")
+		content := `def setup():
+    fail("setup boom")
+
+def test_basic():
+    assert.eq(1, 1)
+`
+		if err := os.WriteFile(file, []byte(content), 0644); err != nil {
+			t.Fatalf("failed to write test file: %v", err)
+		}
+
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(context.Background(), []string{file}, nil, &stdout, &stderr)
+		if code == 0 {
+			t.Fatalf("RunWithIO(failing setup) = 0, want non-zero\nstdout:\n%s", stdout.String())
+		}
+		if !strings.Contains(stdout.String(), "setup boom") {
+			t.Errorf("expected setup failure message in stdout:\n%s", stdout.String())
+		}
+	})
 }
 
 func TestRun_MultipleTestFiles(t *testing.T) {
@@ -583,10 +603,10 @@ def test_ccc_should_not_run():
 func TestRun_BailShortFlag(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "test_bail_x.star")
-	content := `def test_fails():
+	content := `def test_aaa_fails():
     assert.eq(1, 2)
 
-def test_passes():
+def test_zzz_passes():
     assert.eq(1, 1)
 `
 	if err := os.WriteFile(file, []byte(content), 0644); err != nil {
@@ -594,36 +614,45 @@ def test_passes():
 	}
 
 	var stdout, stderr bytes.Buffer
-	// Use -x short form
-	code := RunWithIO(context.Background(), []string{"-x", file}, nil, &stdout, &stderr)
+	code := RunWithIO(context.Background(), []string{"-v", "-x", file}, nil, &stdout, &stderr)
 
-	// Should fail
 	if code == 0 {
-		t.Error("RunWithIO(-x) returned 0, expected failure")
+		t.Fatalf("RunWithIO(-x) = 0, want non-zero")
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "test_aaa_fails") {
+		t.Errorf("expected failing test in output:\n%s", out)
+	}
+	if strings.Contains(out, "test_zzz_passes") {
+		t.Errorf("-x should stop before test_zzz_passes, got output:\n%s", out)
 	}
 }
 
 func TestRun_BailMultipleFiles(t *testing.T) {
 	dir := t.TempDir()
 
-	// First file fails
 	file1 := filepath.Join(dir, "test_a_fails.star")
-	if err := os.WriteFile(file1, []byte("def test_fail():\n    assert.eq(1, 2)"), 0644); err != nil {
+	if err := os.WriteFile(file1, []byte("def test_fail():\n    assert.eq(1, 2)\n"), 0644); err != nil {
 		t.Fatalf("failed to write test file: %v", err)
 	}
 
-	// Second file passes
 	file2 := filepath.Join(dir, "test_b_passes.star")
-	if err := os.WriteFile(file2, []byte("def test_pass():\n    assert.eq(1, 1)"), 0644); err != nil {
+	if err := os.WriteFile(file2, []byte("def test_pass():\n    assert.eq(1, 1)\n"), 0644); err != nil {
 		t.Fatalf("failed to write test file: %v", err)
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := RunWithIO(context.Background(), []string{"--bail", file1, file2}, nil, &stdout, &stderr)
+	code := RunWithIO(context.Background(), []string{"-v", "--bail", file1, file2}, nil, &stdout, &stderr)
 
-	// Should fail
 	if code == 0 {
-		t.Error("RunWithIO(--bail with multiple files) returned 0, expected failure")
+		t.Fatalf("RunWithIO(--bail with multiple files) = 0, want non-zero")
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "test_fail") {
+		t.Errorf("expected failing test from first file in output:\n%s", out)
+	}
+	if strings.Contains(out, "test_pass") {
+		t.Errorf("--bail should stop before second file's test_pass, got output:\n%s", out)
 	}
 }
 
