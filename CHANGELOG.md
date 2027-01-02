@@ -60,6 +60,8 @@ Sky is a pre-release: commands, flags and output can still change.
   warns for `dict(ban = [...])`, which it missed.
 - The **VS Code** extension no longer lists a test for a `def` inside a string
   that a backslash continues on the next line.
+- **skyls** shows the type of a parameter from its own line in the docstring.
+  It could take a wrong one from an example or a code block below it.
 - **`skytest -github`** names the right file when a test file has a syntax
   error or an undefined name, so GitHub can show the error on its line.
   `-json` now has the `line` for these errors too.

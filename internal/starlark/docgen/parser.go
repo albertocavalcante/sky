@@ -17,6 +17,10 @@ type ParsedDocstring struct {
 	// Args maps parameter names to their descriptions.
 	Args map[string]string
 
+	// ArgTypes maps the parameters written as "name (type):" to that type. It may
+	// end in ", optional".
+	ArgTypes map[string]string `json:"-"`
+
 	// ArgsText is free text in the Args section that is not a "name:" entry
 	// (lines before the first entry), joined by newlines; blank lines between
 	// paragraphs are kept.
@@ -59,8 +63,9 @@ var sectionRegex = pattern(`^(Args|Arguments|Parameters|Keyword Args|Keyword Arg
 // ParseDocstring parses a docstring into structured sections.
 func ParseDocstring(docstring string) *ParsedDocstring {
 	parsed := &ParsedDocstring{
-		Args:   make(map[string]string),
-		Raises: make(map[string]string),
+		Args:     make(map[string]string),
+		ArgTypes: make(map[string]string),
+		Raises:   make(map[string]string),
 	}
 
 	if docstring == "" {
@@ -78,7 +83,7 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 	// Parameters:, ...) or repeats one, the last one wins. This must not depend
 	// on map iteration order. The extra argument sections (Keyword Args:, ...)
 	// all add to Args instead.
-	extraArgs := make(map[string]string)
+	extraArgs, extraTypes := make(map[string]string), make(map[string]string)
 	var extraText []string
 	for _, sec := range sections {
 		header := strings.ToLower(strings.TrimSuffix(sec.header, ":"))
@@ -101,11 +106,12 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 
 		case "args", "arguments", "parameters":
 			// Don't TrimSpace - parseArgsSection needs indentation to detect arg boundaries
-			parsed.Args, parsed.ArgsText = parseEntries(content)
+			parsed.Args, parsed.ArgTypes, parsed.ArgsText = parseEntries(content)
 
 		case "keyword args", "keyword arguments", "other parameters", "optional args":
-			args, text := parseEntries(content)
+			args, types, text := parseEntries(content)
 			maps.Copy(extraArgs, args)
+			maps.Copy(extraTypes, types)
 			if text != "" {
 				extraText = append(extraText, text)
 			}
@@ -118,7 +124,7 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 
 		case "raises", "throws":
 			// Don't TrimSpace - parseArgsSection needs indentation to detect arg boundaries
-			parsed.Raises, parsed.RaisesText = parseEntries(content)
+			parsed.Raises, _, parsed.RaisesText = parseEntries(content)
 
 		case "example", "examples":
 			parsed.Example = dedentDocstring(content)
@@ -144,6 +150,11 @@ func ParseDocstring(docstring string) *ParsedDocstring {
 	for name, desc := range extraArgs {
 		if parsed.Args[name] == "" {
 			parsed.Args[name] = desc
+		}
+	}
+	for name, typ := range extraTypes {
+		if parsed.ArgTypes[name] == "" {
+			parsed.ArgTypes[name] = typ
 		}
 	}
 	if parsed.ArgsText != "" {
@@ -268,14 +279,14 @@ func splitSummaryDescription(text string) []string {
 
 // parseArgsSection parses an Args: section into name->description map.
 func parseArgsSection(content string) map[string]string {
-	args, _ := parseEntries(content)
+	args, _, _ := parseEntries(content)
 	return args
 }
 
-// parseEntries parses an Args:/Raises: section into a name->description map
-// and the free text that precedes the first entry.
-func parseEntries(content string) (map[string]string, string) {
-	args := make(map[string]string)
+// parseEntries parses an Args:/Raises: section into the descriptions and the
+// types by name, and the free text that precedes the first entry.
+func parseEntries(content string) (args, types map[string]string, _ string) {
+	args, types = make(map[string]string), make(map[string]string)
 	var text []string
 
 	lines := strings.Split(content, "\n")
@@ -316,7 +327,11 @@ func parseEntries(content string) (map[string]string, string) {
 		switch {
 		case indent <= baseIndent && colonIdx > 0:
 			save()
-			currentArg = argNameFromKey(strings.TrimSpace(trimmed[:colonIdx]))
+			var typ string
+			currentArg, typ = splitArgKey(strings.TrimSpace(trimmed[:colonIdx]))
+			if typ != "" {
+				types[currentArg] = typ
+			}
 			inline, more = strings.TrimSpace(trimmed[colonIdx+1:]), nil
 			fenceEnd = closingLine(lines, i, inline, baseIndent)
 		case currentArg != "":
@@ -329,7 +344,7 @@ func parseEntries(content string) (map[string]string, string) {
 	}
 	save()
 
-	return args, strings.TrimRight(strings.Join(text, "\n"), "\n")
+	return args, types, strings.TrimRight(strings.Join(text, "\n"), "\n")
 }
 
 // closingLine returns the line that closes the fence that text, on line i,
@@ -394,15 +409,26 @@ func entryText(inline string, more []string) string {
 	return strings.Trim(strings.Join(lines, "\n"), "\n")
 }
 
-// typedArgRegex matches the Google-style "name (type)" form.
-var typedArgRegex = pattern(`^(\*{0,2}[A-Za-z_][A-Za-z0-9_]*)\s*\(.*\)$`)
-
-// argNameFromKey strips an optional "(type)" suffix from an argument key.
-func argNameFromKey(key string) string {
-	if m := typedArgRegex().FindStringSubmatch(key); m != nil {
-		return m[1]
+// splitArgKey splits the Google-style "name (type)" form of an argument key. Any
+// other key is a name without a type.
+func splitArgKey(key string) (name, typ string) {
+	name, typ, ok := strings.Cut(key, "(")
+	typ, closed := strings.CutSuffix(typ, ")")
+	name = strings.TrimSpace(name)
+	bare := strings.TrimPrefix(strings.TrimPrefix(name, "*"), "*")
+	if !ok || !closed || !isIdentifier(bare) {
+		return key, ""
 	}
-	return key
+	return name, strings.TrimSpace(typ)
+}
+
+func isIdentifier(s string) bool {
+	for i, r := range s {
+		if r != '_' && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (i == 0 || r < '0' || r > '9') {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // HasDocumentation returns true if the parsed docstring has meaningful content.

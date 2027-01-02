@@ -387,29 +387,26 @@ func TestParseDocstringArgs(t *testing.T) {
 	}
 }
 
-func TestParseParamLine(t *testing.T) {
-	tests := []struct {
-		line     string
-		wantName string
-		wantType string
-	}{
-		{"name (str): description", "name", "str"},
-		{"srcs (list[Label]): sources", "srcs", "list[Label]"},
-		{"deps (list[Label], optional): deps", "deps", "list[Label]"},
-		{"foo: no type here", "foo", ""},
-		{"bar (int): with type", "bar", "int"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.line, func(t *testing.T) {
-			name, typeStr := parseParamLine(tt.line)
-			if name != tt.wantName {
-				t.Errorf("name = %q, want %q", name, tt.wantName)
-			}
-			if typeStr != tt.wantType {
-				t.Errorf("type = %q, want %q", typeStr, tt.wantType)
-			}
-		})
+// Only the line of an argument gives its type, not the text below it.
+func TestParseDocstringArgsText(t *testing.T) {
+	for docstring, want := range map[string]string{
+		"Args:\n    mode (string, optional): the mode\n":                                                  "string",
+		"Args:\n    mode (string,optional): the mode\n":                                                   "string",
+		"Args:\n    mode: the mode\n":                                                                     "",
+		"Doc.\n\nArgs:\n    mode (list[string]): modes, as in\n        mode (string): the old form.\n":    "list[string]",
+		"Doc.\n\n    Args:\n        mode (int): modes, as in\n            mode (string): the old form.\n": "int",
+		"Args:\n    mode (int): as in\n        ```\n        mode (string): code\n        ```\n":           "int",
+		"```\nArgs:\n    mode (string): code\n```\n":                                                      "",
+		"Args:\n    mode (int): the mode\n\nReturns:\n    mode (string): the mode\n":                      "int",
+		"Keyword Args:\n    mode (int): the mode\n":                                                       "int",
+	} {
+		got := ""
+		if typ, ok := parseDocstringArgs(docstring)["mode"]; ok {
+			got = typ.String()
+		}
+		if got != want {
+			t.Errorf("%q: type %q, want %q", docstring, got, want)
+		}
 	}
 }
 

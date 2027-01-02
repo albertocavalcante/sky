@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/protocol"
+	"github.com/albertocavalcante/sky/internal/starlark/docgen"
 	"github.com/bazel-contrib/buildtools/v10/build"
 
 	"github.com/albertocavalcante/sky/internal/types"
@@ -447,86 +448,21 @@ func (c *inlayHintCollector) getDocstringInfo(def *build.DefStmt) map[string]typ
 // parseDocstringArgs extracts parameter types from a Google-style docstring.
 func parseDocstringArgs(docstring string) map[string]types.TypeRef {
 	result := make(map[string]types.TypeRef)
-
-	lines := strings.Split(docstring, "\n")
-	inArgs := false
-	argsIndent := -1 // Track the indentation level of Args:
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		lineIndent := len(line) - len(strings.TrimLeft(line, " \t"))
-
-		// Detect Args section header
-		if trimmed == "Args:" || trimmed == "Arguments:" || trimmed == "Parameters:" ||
-			trimmed == "Keyword Args:" || trimmed == "Keyword Arguments:" {
-			inArgs = true
-			argsIndent = lineIndent
-			continue
+	for name, text := range docgen.ParseDocstring(docgen.CleanDocstring(docstring)).ArgTypes {
+		// "optional" says that there is a default, not what the type is.
+		if i := strings.LastIndexByte(text, ','); i >= 0 && strings.TrimSpace(text[i+1:]) == "optional" {
+			text = text[:i]
 		}
-
-		if inArgs && trimmed != "" {
-			// Any non-empty line at or less than the Args: header indent
-			// ends the Args section (another Google-style section such as
-			// Attributes:, Notes:, Warning:, See Also:, Todo:, Deprecated:,
-			// Returns:, or trailing prose).
-			if lineIndent <= argsIndent {
-				inArgs = false
-				continue
-			}
-
-			// Check this is a parameter line (has colon) not a continuation
-			if strings.Contains(trimmed, ":") {
-				// Extract parameter name and type
-				name, typeStr := parseParamLine(trimmed)
-				if name != "" && typeStr != "" {
-					// Try to parse the type
-					if typeRef, err := types.ParseTypeString(typeStr); err == nil {
-						result[name] = typeRef
-					}
-				}
-			}
+		if typeRef, err := types.ParseTypeString(strings.TrimSpace(text)); err == nil {
+			result[name] = typeRef
 		}
 	}
-
 	return result
 }
 
 func isBareStarParam(param build.Expr) bool {
 	u, ok := param.(*build.UnaryExpr)
 	return ok && u.Op == "*" && u.X == nil
-}
-
-// parseParamLine parses a docstring parameter line.
-// Returns the parameter name and type string.
-func parseParamLine(line string) (name, typeStr string) {
-	// Format 1: "name (type): description"
-	// Format 2: "name (type, optional): description"
-
-	colonIdx := strings.Index(line, ":")
-	if colonIdx == -1 {
-		return "", ""
-	}
-
-	nameAndType := strings.TrimSpace(line[:colonIdx])
-
-	// Check for type in parentheses
-	parenStart := strings.Index(nameAndType, "(")
-	parenEnd := strings.LastIndex(nameAndType, ")")
-
-	if parenStart != -1 && parenEnd != -1 && parenEnd > parenStart {
-		name = strings.TrimSpace(nameAndType[:parenStart])
-		typeStr = strings.TrimSpace(nameAndType[parenStart+1 : parenEnd])
-
-		// Remove "optional" suffix if present
-		typeStr = strings.TrimSuffix(typeStr, ", optional")
-		typeStr = strings.TrimSuffix(typeStr, ",optional")
-		typeStr = strings.TrimSpace(typeStr)
-	} else {
-		// No type specified
-		name = nameAndType
-	}
-
-	return name, typeStr
 }
 
 // getParamName extracts the parameter name from a parameter expression.
