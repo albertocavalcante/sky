@@ -35,7 +35,8 @@ func IsLabel(module string) bool {
 }
 
 // ParseLabel parses a load path for which IsLabel is true. It accepts only the
-// form that names a file explicitly, "//pkg:file": hosts read "//pkg/file" as
+// form that names a file explicitly, "//pkg:file", and "@repo.bzl", which is
+// short for "@repo.bzl//:repo.bzl". Hosts read "//pkg/file" as
 // the target "file" of a package "pkg/file", which is never a file to load. No
 // part of the result can climb out of its directory, on any operating system.
 func ParseLabel(module string) (Label, error) {
@@ -48,6 +49,9 @@ func ParseLabel(module string) (Label, error) {
 	if after, ok := strings.CutPrefix(rest, "@"); ok {
 		rest, label.Canonical = strings.CutPrefix(after, "@")
 		repo, below, ok := strings.Cut(rest, "//")
+		if !ok && path.Ext(rest) != "" && !strings.ContainsAny(rest, "/:") {
+			repo, below, ok = rest, ":"+rest, true
+		}
 		if !ok {
 			if i := strings.IndexAny(rest, "/:"); i >= 0 && !strings.HasSuffix(rest, "/") && !strings.HasSuffix(rest, ":") {
 				// A single slash or none before the package.

@@ -20,6 +20,11 @@ func TestParseLabel(t *testing.T) {
 		"@@//p:a.bzl":             {Main: true, Canonical: true, Package: "p", File: "a.bzl"},
 		"@r//:a.bzl":              {Repo: "r", File: "a.bzl"},
 		"@@r+//p:a.bzl":           {Repo: "r+", Canonical: true, Package: "p", File: "a.bzl"},
+
+		// Short for "//:" and the name of the repository.
+		"@toml.bzl":   {Repo: "toml.bzl", File: "toml.bzl"},
+		"@@toml.bzl":  {Repo: "toml.bzl", Canonical: true, File: "toml.bzl"},
+		"@@toml.bzl+": {Repo: "toml.bzl+", Canonical: true, File: "toml.bzl+"},
 	} {
 		if !IsLabel(module) {
 			t.Errorf("IsLabel(%q) = false", module)
@@ -42,6 +47,15 @@ func TestParseLabelRejects(t *testing.T) {
 		"@r//p/a.bzl":       `write "@r//p:a.bzl"`,
 		"@r":                "names no file",
 		"@r//":              "names no file",
+		"@@r":               "names no file",
+		"@":                 "names no file",
+		"@@":                "names no file",
+		"@toml.bzl//":       "names no file",
+		"@toml.bzl/":        `write "@toml.bzl//pkg:file.bzl"`,
+		"@toml.bzl:a.bzl":   `write "@toml.bzl//:a.bzl"`,
+		"@..":               "repository",
+		`@r\s.bzl`:          "repository",
+		"@r\x00.bzl":        "repository",
 		"@r/":               `write "@r//pkg:file.bzl"`,
 		"@r:":               `write "@r//pkg:file.bzl"`,
 		"@r:a.bzl":          `write "@r//:a.bzl"`,
