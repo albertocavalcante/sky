@@ -6,14 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/albertocavalcante/sky/internal/mdfence"
 	"github.com/albertocavalcante/sky/internal/reportpath"
+	"go.starlark.net/resolve"
 	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
 )
 
 // Reporter formats test results for output.
@@ -496,7 +498,7 @@ func (r *JSONReporter) ReportSummary(w io.Writer, result *RunResult) {
 				jt.Error = errorText(t.Error)
 				// Only link a frame in the reported test file. Loaded modules
 				// can use unrelated paths or virtual filenames.
-				if file, line := parseErrorLocation(fr.File, t.Error); file == fr.File {
+				if file, line := errorLocation(fr.File, t.Error); file == fr.File {
 					jt.Line = line
 				}
 				var comparison *equalityFailure
@@ -585,7 +587,7 @@ func (r *GitHubReporter) Report(w io.Writer, result *FileResult) error {
 
 		default:
 			// Failed test - extract line number if possible
-			file, line := parseErrorLocation(result.File, t.Error)
+			file, line := errorLocation(result.File, t.Error)
 			errMsg := ""
 			if t.Error != nil {
 				errMsg = errorText(t.Error)
@@ -653,8 +655,6 @@ func (r *GitHubReporter) ReportSummary(w io.Writer, result *RunResult) {
 	}
 }
 
-var errorLocationPattern = regexp.MustCompile(`^([^\n]*\.(?:star|bzl)):([0-9]+)(?::|$)`)
-
 // errorText retains wrapped/joined error context while exposing Starlark frames.
 func errorText(err error) string {
 	return FormatError(err)
@@ -693,70 +693,35 @@ func FormatError(err error) string {
 	return err.Error() + "\n" + strings.Join(traces, "\n")
 }
 
-// parseErrorLocation tries to extract file and line number from an error.
-// Returns the original file and 0 if no line number can be extracted.
-func parseErrorLocation(defaultFile string, err error) (string, int) {
-	if err == nil {
-		return defaultFile, 0
+// errorLocation returns the file and line that err has as a position: of the
+// innermost call in Starlark code, or of a syntax or resolver error. Without one it
+// returns defaultFile and 0. It does not read the message, which can name any file.
+func errorLocation(defaultFile string, err error) (string, int) {
+	var (
+		evalErr     *starlark.EvalError
+		syntaxErr   syntax.Error
+		resolveErrs resolve.ErrorList
+		resolveErr  resolve.Error
+		positions   []syntax.Position
+	)
+	switch {
+	case errors.As(err, &evalErr):
+		for _, frame := range slices.Backward(evalErr.CallStack) {
+			positions = append(positions, frame.Pos)
+		}
+	case errors.As(err, &syntaxErr):
+		positions = append(positions, syntaxErr.Pos)
+	case errors.As(err, &resolveErrs) && len(resolveErrs) > 0:
+		positions = append(positions, resolveErrs[0].Pos)
+	case errors.As(err, &resolveErr):
+		positions = append(positions, resolveErr.Pos)
 	}
-
-	var evalErr *starlark.EvalError
-	if errors.As(err, &evalErr) {
-		for i := len(evalErr.CallStack) - 1; i >= 0; i-- {
-			pos := evalErr.CallStack[i].Pos
-			if pos.Line > 0 && pos.Filename() != "" {
-				return pos.Filename(), int(pos.Line)
-			}
+	for _, pos := range positions {
+		// A builtin has a name for a file and no line.
+		if pos.Line > 0 && pos.Filename() != "" {
+			return pos.Filename(), int(pos.Line)
 		}
 	}
-	if match := errorLocationPattern.FindStringSubmatch(err.Error()); len(match) == 3 {
-		if line, parseErr := strconv.Atoi(match[2]); parseErr == nil && line > 0 {
-			return match[1], line
-		}
-	}
-
-	errStr := err.Error()
-
-	// Try to parse Starlark error format: "filename:line:col: message"
-	// Example: "test.star:15:5: assertion failed"
-	// Also handles: "test.star:15: in test_foo"
-	parts := strings.SplitN(errStr, ":", 4)
-	if len(parts) >= 2 {
-		// First part might be the file
-		file := strings.TrimSpace(parts[0])
-		// Second part should be line number
-		lineStr := strings.TrimSpace(parts[1])
-
-		// Check if it looks like a valid file path (has extension or is the default file)
-		if strings.HasSuffix(file, ".star") || file == defaultFile {
-			// Parse line number
-			var line int
-			if _, scanErr := fmt.Sscanf(lineStr, "%d", &line); scanErr == nil && line > 0 {
-				return file, line
-			}
-		}
-	}
-
-	// Try to find "at <file>:<line>" pattern in error message
-	// Example: "assertion failed: eq(1, 2)\n  at test.star:15"
-	atIdx := strings.LastIndex(errStr, " at ")
-	if atIdx == -1 {
-		atIdx = strings.LastIndex(errStr, "\n  at ")
-	}
-	if atIdx != -1 {
-		location := strings.TrimSpace(errStr[atIdx+4:])
-		parts := strings.SplitN(location, ":", 2)
-		if len(parts) == 2 {
-			file := strings.TrimSpace(parts[0])
-			if strings.HasSuffix(file, ".star") {
-				var line int
-				if _, scanErr := fmt.Sscanf(parts[1], "%d", &line); scanErr == nil && line > 0 {
-					return file, line
-				}
-			}
-		}
-	}
-
 	return defaultFile, 0
 }
 

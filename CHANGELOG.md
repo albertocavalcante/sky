@@ -25,6 +25,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **`skytest -github`** names the right file when a test file has a syntax
+  error or an undefined name, so GitHub can show the error on its line.
+  `-json` now has the `line` for these errors too.
 - In VS Code, pressing Enter after a block header with a trailing comment,
   such as `def welcome(name):  # helper`, indents the next line. A comment
   that ends in a colon no longer does.
