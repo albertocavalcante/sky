@@ -5,7 +5,7 @@ description: Attach to the Buck2 daemon, stop inside a rule or a BXL script, and
 
 Pause a Buck2 rule while it runs and read the attributes it received. Your editor attaches to the Buck2 [daemon](https://buck2.build/docs/concepts/daemon/) through `skydap`, and you start the build from a terminal as usual.
 
-You need `buck2`, `skydap` and the [Sky extension for VS Code](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#installation). Only attach to projects you trust. Watches and conditions run as Starlark in the live daemon.
+You need [`buck2`](https://buck2.build/docs/getting_started/install/), `skydap` and the [Sky extension for VS Code](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#installation). Only attach to projects you trust. Watches and conditions run as Starlark in the live daemon.
 
 ## Set up the example
 
@@ -78,8 +78,9 @@ The command decides how far Buck2 goes. This is the second common reason for a b
 
 | Code | Runs with | Name in the Call Stack view | Buck2 docs |
 | --- | --- | --- | --- |
-| `BUCK` file, top level of a `.bzl` file, or macro | `targets`, `build` | `load/...` | [Build files](https://buck2.build/docs/concepts/build_file/) |
-| Rule implementation | `build` | `analysis/...` | [Writing rules](https://buck2.build/docs/rule_authors/writing_rules/) |
+| `BUCK` file, or a macro that it calls | `targets`, `build`, and `bxl` when the script uses the package | `load/...` | [Build files](https://buck2.build/docs/concepts/build_file/) |
+| Top level of a `.bzl` file | Any command that loads the file | `load_bzl/...` | [Load](https://buck2.build/docs/rule_authors/load/) |
+| Rule implementation | `build`, and `bxl` when the script analyzes the target | `analysis/...` | [Writing rules](https://buck2.build/docs/rule_authors/writing_rules/) |
 | BXL function | `bxl` | `bxl/...` | [BXL](https://buck2.build/docs/bxl/) |
 | The command of an action | `build` | None. It is a separate process and not Starlark | [Logging](https://buck2.build/docs/users/build_observability/logging/) |
 
@@ -108,22 +109,24 @@ The first run stops and then prints `Al, Bo`. A second run prints `Al, Bo` witho
 
 ## Start the command from the debugger
 
-If you start a command too early, it can finish before Buck2 has your breakpoints. `skydap` can run the command at the right moment. Use this as the adapter command in a DAP client that lets you set one.
+If you start a command too early, it can finish before Buck2 has your breakpoints. `skydap` can run the command at the right moment. Use this as the adapter command in a DAP client that lets you set one, and start it in the project folder. The Sky extension has no setting for it.
 
 ```sh
 skydap --attach-buck2 --guard-buck2-logpoints \
   --buck2-trigger=build --buck2-label=//:hello -- --isolation-dir sky-demo
 ```
 
-`skydap` waits until the client has sent its breakpoints and `configurationDone`, then runs `buck2 build //:hello` once. See [managed commands](/sky/tools/skydap/#run-a-command-once-the-debugger-is-ready) for the other triggers and the limits.
+`skydap` waits until Buck2 has accepted the breakpoints and `configurationDone`, then runs `buck2 build //:hello` once. If you just built this target, first change a name in `BUCK`, or the build reuses the cached result and does not stop. See [managed commands](/sky/tools/skydap/#run-a-command-once-the-debugger-is-ready) for the other triggers and the limits.
 
 ## What Buck2 does not support
 
-Checked with Buck2 2027-01-01. Another version can differ, and its answer to [`initialize`](/sky/debugging/protocol/#1-agree-on-features) tells you what it supports.
+Checked with Buck2 2027-01-01. Another version can differ. Buck2 also advertises two features that it does not implement, so your editor can offer a control that fails.
 
 | Feature | What happens | Do this instead |
 | --- | --- | --- |
-| Logpoint | The build pauses as if it were a normal breakpoint, and nothing is logged | Use `print()`, or start `skydap` with [`--guard-buck2-logpoints`](/sky/tools/skydap/#buck2-attach) |
+| Logpoint | The build pauses as if it were a normal breakpoint, and nothing is logged | Use `print()`. Where you set the adapter command, [`--guard-buck2-logpoints`](/sky/tools/skydap/#buck2-attach) prevents the pause |
+| Condition with a mistake, such as an unknown name | The build stops every time and shows no error | Try the expression as a watch first |
+| **Set Value** and **Step Into Target** | The request fails | Edit the file and run again, or use **Step Into** |
 | **Pause** button | The request fails | Set a breakpoint |
 | Exception breakpoints | The request fails. Line breakpoints still work | Set a breakpoint before the line that calls `fail()` |
 | Watch in a caller's frame | The request fails | Select the top frame, or read the value in Variables |
