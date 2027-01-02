@@ -141,8 +141,9 @@ func (r *FixtureRegistry) GetOrCompute(thread *starlark.Thread, name string, reg
 	return val, nil
 }
 
-// resolveFunctionArgs resolves fixtures and defaults, preserving keyword-only parameters.
-func resolveFunctionArgs(thread *starlark.Thread, fn *starlark.Function, registry *FixtureRegistry, skip int) (starlark.Tuple, []starlark.Tuple, error) {
+// FixtureParamCount counts parameters eligible for fixture injection,
+// including keyword-only parameters but excluding *args and **kwargs.
+func FixtureParamCount(fn *starlark.Function) int {
 	count := fn.NumParams()
 	if fn.HasVarargs() {
 		count--
@@ -150,6 +151,12 @@ func resolveFunctionArgs(thread *starlark.Thread, fn *starlark.Function, registr
 	if fn.HasKwargs() {
 		count--
 	}
+	return count
+}
+
+// resolveFunctionArgs resolves fixtures and defaults, preserving keyword-only parameters.
+func resolveFunctionArgs(thread *starlark.Thread, fn *starlark.Function, registry *FixtureRegistry, skip int) (starlark.Tuple, []starlark.Tuple, error) {
+	count := FixtureParamCount(fn)
 	positional := count - fn.NumKwonlyParams()
 	var args starlark.Tuple
 	var kwargs []starlark.Tuple

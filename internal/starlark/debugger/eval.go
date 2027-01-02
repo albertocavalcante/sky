@@ -223,7 +223,7 @@ func (a *Adapter) runProgram() {
 		}
 	} else if launch.Mode == "test" {
 		globals.Freeze() // as skytest does, before setup and the tests
-		exitCode = a.runTestFunctions(thread, sess, globals, launch.Program, launch.TestName, testPrefix)
+		exitCode = a.runTestFunctions(thread, sess, globals, launch.Program, launch.TestName, testPrefix, launch.Cwd)
 	}
 
 	a.emitExitOnce(sess, exitCode)
@@ -278,7 +278,7 @@ type phaseFailure struct {
 	err   error
 }
 
-func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, program, testName, testPrefix string) int {
+func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, program, testName, testPrefix, cwd string) int {
 	if testPrefix == "" {
 		testPrefix = "test_"
 	}
@@ -325,6 +325,7 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 	snapshots := tester.NewSnapshotManager(false)
 	thread.SetLocal(tester.SnapshotManagerKey, snapshots)
 
+	guard := defaultFixtureGuard{globals: globals, program: program, cwd: cwd}
 	passed := 0
 	failed := 0
 	skipped := 0
@@ -346,6 +347,11 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 		if reqParams := requiredParamCount(fn); reqParams > 0 {
 			failed++
 			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: parameterized/fixture tests (%d required parameters) are not yet supported in skydap test mode; use skytest\n", name, reqParams))
+			continue
+		}
+		if reason := guard.check(fn); reason != "" {
+			failed++
+			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: %s; use skytest\n", name, reason))
 			continue
 		}
 		snapshots.SetContext(program, name)
@@ -399,16 +405,48 @@ func withReason(name, reason string) string {
 	return name + ": " + reason
 }
 
+// A default can be replaced by skytest's fixture injection. Do not run a
+// conftest merely to decide whether debugging the default is safe.
+type defaultFixtureGuard struct {
+	globals      starlark.StringDict
+	program, cwd string
+	fixtures     *tester.FixtureRegistry
+	checked      bool
+	found        bool
+	err          error
+}
+
+func (g *defaultFixtureGuard) check(fn *starlark.Function) string {
+	// The caller has already rejected all required parameters.
+	count := tester.FixtureParamCount(fn)
+	if count == 0 {
+		return ""
+	}
+	if g.fixtures == nil {
+		g.fixtures = tester.FindFixtures(g.globals)
+	}
+	for i := range count {
+		name, _ := fn.Param(i)
+		if _, ok := g.fixtures.Get(name); ok || name == "mock" {
+			return fmt.Sprintf("fixture %q overrides a default; fixture tests are not supported in skydap test mode", name)
+		}
+	}
+	if !g.checked {
+		g.found, g.err = tester.HasConftest(g.program, g.cwd)
+		g.checked = true
+	}
+	if g.err != nil {
+		return fmt.Sprintf("cannot check conftest.star fixtures: %v", g.err)
+	}
+	if g.found {
+		return "a conftest.star may override test defaults; fixture tests are not supported in skydap test mode"
+	}
+	return ""
+}
+
 func requiredParamCount(fn *starlark.Function) int {
-	n := fn.NumParams()
-	if fn.HasVarargs() {
-		n--
-	}
-	if fn.HasKwargs() {
-		n--
-	}
 	req := 0
-	for i := range n {
+	for i := range tester.FixtureParamCount(fn) {
 		if fn.ParamDefault(i) == nil {
 			req++
 		}

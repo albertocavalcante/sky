@@ -123,6 +123,8 @@ Sky is a pre-release: commands, flags and output can still change.
   was an error.
 - **skytest** preserves mocks of nested functions held by file-scoped fixtures
   across tests.
+- **`skydap`** directs you to `skytest` when a fixture could override a test
+  parameter's default. Previously, the debugger could pass a failing test.
 - **`skydap`** debugs files that start with a byte order mark. Before, they did not start.
 - **`skydap`** no longer mixes up a comprehension variable with a parameter or another
   variable of the same name. After the comprehension it showed the wrong value, and
