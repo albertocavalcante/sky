@@ -813,8 +813,8 @@ r = f(a = x)
 
 - Renaming parameter `a` of a nested function `f` also renames the keyword
   label `a = ...` at calls that resolve to `f`. Calls to other functions with a parameter of the
-  same name are left alone. References report the same spans that rename
-  edits.
+  same name are left alone. In the current file, references report the same
+  spans that rename edits.
 - Renaming a private local load alias keeps the exported name inside the
   string unchanged.
 - A local that shadows a builtin, such as a parameter named `len`, can be
@@ -837,7 +837,8 @@ from there, whether you start at the definition or at a use.
 
 The search reads saved files and unsaved buffers, and skips:
 
-- files that do not parse. The server log names them.
+- files that do not parse, and files and directories that skyls cannot read.
+  The server log names them.
 - files that are not open and are in a directory whose name starts with a dot,
   have a name that skyls does not know as Starlark, or are links that lead out
   of the workspace.
