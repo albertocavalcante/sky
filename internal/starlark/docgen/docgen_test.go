@@ -272,3 +272,33 @@ func TestHasDocumentation(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitArgKey(t *testing.T) {
+	for key, want := range map[string][2]string{
+		"x":                    {"x", ""},
+		"x (int)":              {"x", "int"},
+		"x(int)":               {"x", "int"},
+		"**kwargs (dict)":      {"**kwargs", "dict"},
+		"x (int, optional)":    {"x", "int, optional"},
+		"x (list[(int, str)])": {"x", "list[(int, str)]"},
+		"x ()":                 {"x", ""},
+		"x (int":               {"x (int", ""},
+		"x (int) or so":        {"x (int) or so", ""},
+		"see f (x)":            {"see f (x)", ""},
+		"2x (int)":             {"2x (int)", ""},
+		"***x (int)":           {"***x (int)", ""},
+		"(int)":                {"(int)", ""},
+	} {
+		if name, typ := splitArgKey(key); name != want[0] || typ != want[1] {
+			t.Errorf("%q: got %q and %q, want %q", key, name, typ, want)
+		}
+	}
+}
+
+func TestArgTypes(t *testing.T) {
+	// The Args section wins over an extra one, in any order.
+	got := ParseDocstring("Keyword Args:\n    a (x): one\n    b (y): two\n\nArgs:\n    a (z): three\n").ArgTypes
+	if len(got) != 2 || got["a"] != "z" || got["b"] != "y" {
+		t.Errorf("got %v", got)
+	}
+}

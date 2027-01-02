@@ -187,7 +187,7 @@ func TestNoLiveHTMLAfterList(t *testing.T) {
 func TestPatternsCompile(t *testing.T) {
 	for _, pattern := range []func() *regexp.Regexp{
 		listItem, blockStart, oneLineBlock, autolink, characterRef,
-		markup, bareLinkDef, scriptLink, sectionRegex, typedArgRegex,
+		markup, bareLinkDef, scriptLink, sectionRegex,
 	} {
 		pattern()
 	}
