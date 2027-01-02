@@ -268,3 +268,30 @@ func TestDetectCyclesDotPaths(t *testing.T) {
 		t.Errorf("cycles = %v", got)
 	}
 }
+
+func TestDetectCyclesWithPrefixAndDiamond(t *testing.T) {
+	// Entry prefix node ("entry.bzl") leads into cycle b -> c -> b so cycleStart > 0.
+	// Another entry ("other.bzl") also reaches the already-finished cycle; visited==2 prevents duplicates.
+	g := &LoadGraph{
+		Forward: map[string][]string{
+			"entry.bzl": {"//:b.bzl"},
+			"other.bzl": {"//:b.bzl"},
+			"b.bzl":     {"//:c.bzl"},
+			"c.bzl":     {"//:b.bzl"},
+		},
+	}
+	cycles := g.DetectCycles()
+	if len(cycles) != 1 {
+		t.Fatalf("cycles = %v, want exactly 1", cycles)
+	}
+	want := []string{"b.bzl", "c.bzl", "b.bzl"}
+	if fmt.Sprint(cycles[0]) != fmt.Sprint(want) {
+		t.Errorf("cycle = %v, want %v", cycles[0], want)
+	}
+	if got := moduleToPath("//"); got != "" {
+		t.Errorf("moduleToPath(%q) = %q, want empty", "//", got)
+	}
+	if got := canonicalLabel("@ext//pkg:a.bzl"); got != "@ext//pkg:a.bzl" {
+		t.Errorf("canonicalLabel external = %q", got)
+	}
+}

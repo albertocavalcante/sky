@@ -4,7 +4,11 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
+
+// maxParseDepth caps expression nesting to prevent stack overflow on crafted input.
+const maxParseDepth = 256
 
 // Parse parses a query string into an AST.
 //
@@ -34,6 +38,7 @@ func Parse(query string) (Expr, error) {
 type parser struct {
 	input string
 	pos   int
+	depth int
 }
 
 // parseExpr parses an expression, which may be a binary expression.
@@ -87,6 +92,11 @@ func (p *parser) parsePrimary() (Expr, error) {
 
 	// Check for parenthesized expression
 	if p.peekChar() == '(' {
+		if p.depth >= maxParseDepth {
+			return nil, fmt.Errorf("query nesting depth exceeds limit (%d)", maxParseDepth)
+		}
+		p.depth++
+		defer func() { p.depth-- }()
 		p.pos++ // consume '('
 		expr, err := p.parseExpr()
 		if err != nil {
@@ -138,6 +148,11 @@ func (p *parser) parsePrimary() (Expr, error) {
 
 // parseArgs parses function arguments.
 func (p *parser) parseArgs() ([]Expr, error) {
+	if p.depth >= maxParseDepth {
+		return nil, fmt.Errorf("query nesting depth exceeds limit (%d)", maxParseDepth)
+	}
+	p.depth++
+	defer func() { p.depth-- }()
 	var args []Expr
 
 	p.skipWhitespace()
@@ -222,8 +237,12 @@ func (p *parser) peekChar() byte {
 
 // skipWhitespace advances past any whitespace characters.
 func (p *parser) skipWhitespace() {
-	for p.pos < len(p.input) && unicode.IsSpace(rune(p.input[p.pos])) {
-		p.pos++
+	for p.pos < len(p.input) {
+		r, size := utf8.DecodeRuneInString(p.input[p.pos:])
+		if r == utf8.RuneError && size == 1 || !unicode.IsSpace(r) {
+			break
+		}
+		p.pos += size
 	}
 }
 

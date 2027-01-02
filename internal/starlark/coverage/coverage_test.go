@@ -760,3 +760,134 @@ func TestCollectorMergeMatchesOneCollector(t *testing.T) {
 		t.Errorf("merged = %+v, want %+v", got, want)
 	}
 }
+
+func TestMergePreservesSourceWhenOnlyOneSideRecordedIt(t *testing.T) {
+	t.Run("collector merge hits then source", func(t *testing.T) {
+		one := NewCollector()
+		one.BeforeExec("shared.star", 1)
+		one.RecordSource("shared.star", []byte("x = 1\ny = 2\n"))
+		one.BeforeExec("shared.star", 2)
+
+		a, b, merged := NewCollector(), NewCollector(), NewCollector()
+		a.BeforeExec("shared.star", 1)
+		b.RecordSource("shared.star", []byte("x = 1\ny = 2\n"))
+		b.BeforeExec("shared.star", 2)
+		merged.Merge(a)
+		merged.Merge(b)
+
+		got, want := merged.Report(), one.Report()
+		if !reflect.DeepEqual(got.Files, want.Files) {
+			t.Fatalf("merged files = %+v, want %+v", got.Files["shared.star"], want.Files["shared.star"])
+		}
+		if got.Files["shared.star"].Source != "x = 1\ny = 2\n" {
+			t.Fatalf("source = %q, want preserved source", got.Files["shared.star"].Source)
+		}
+	})
+
+	t.Run("collector merge source then hits", func(t *testing.T) {
+		a, b := NewCollector(), NewCollector()
+		a.RecordSource("shared.star", []byte("x = 1\n"))
+		a.BeforeExec("shared.star", 1)
+		b.BeforeExec("shared.star", 2)
+		a.Merge(b)
+
+		got := a.Report().Files["shared.star"]
+		if got.Source != "x = 1\n" {
+			t.Fatalf("source = %q, want preserved source", got.Source)
+		}
+	})
+
+	t.Run("empty recorded source conflicts with nonempty source", func(t *testing.T) {
+		a, b := NewCollector(), NewCollector()
+		a.RecordSource("empty.star", []byte(""))
+		b.RecordSource("empty.star", []byte("x = 1\n"))
+		a.Merge(b)
+
+		got := a.Report().Files["empty.star"]
+		if got.Source != "" || !got.sourceConflict {
+			t.Fatalf("expected conflict between empty recorded source and nonempty source, got %+v", got)
+		}
+	})
+}
+
+func TestCoverageMutationHardening(t *testing.T) {
+	// AddHits ignores line <= 0 and count <= 0.
+	c := NewCollector()
+	c.AddHits("hits.star", []int{5, 0, -2, 3})
+	fc := c.Report().GetFile("hits.star")
+	if len(fc.Lines.Hits) != 1 || fc.Lines.Hits[3] != 3 {
+		t.Fatalf("AddHits recorded unexpected entries: %+v", fc.Lines.Hits)
+	}
+
+	// JSONReporter missing_lines contains only uncovered lines.
+	r := NewReport()
+	f := r.AddFile("app.star")
+	f.Lines.RecordHit(1)
+	f.Lines.Register(2)
+	f.Lines.Register(3)
+	jr := NewJSONReport(r)
+	if !reflect.DeepEqual(jr.Files[0].Lines, []int{2, 3}) {
+		t.Fatalf("missing_lines = %v, want [2 3]", jr.Files[0].Lines)
+	}
+
+	// DecodeJSON rejects invalid entries.
+	for _, bad := range []string{
+		`{not-json`,
+		`{"schema_version":2,"files":[{"path":"","lines":{"1":1}}]}`,
+		`{"schema_version":2,"files":[{"path":"a.star"}]}`,
+		`{"schema_version":2,"files":[{"path":"a.star","lines":{"1":1}},{"path":"a.star","lines":{"2":1}}]}`,
+		`{"schema_version":2,"files":[{"path":"a.star","lines":{"0":1}}]}`,
+		`{"schema_version":2,"files":[{"path":"a.star","lines":{"abc":1}}]}`,
+		`{"schema_version":2,"files":[{"path":"a.star","lines":{"1":-1}}]}`,
+	} {
+		if _, err := DecodeJSON([]byte(bad)); err == nil {
+			t.Errorf("DecodeJSON accepted invalid input: %s", bad)
+		}
+	}
+
+	// CoberturaReporter handles a 0-line file without emitting NaN.
+	emptyFileReport := NewReport()
+	emptyFileReport.AddFile("empty.star")
+	var xmlBuf bytes.Buffer
+	if err := (&CoberturaReporter{}).Report(&xmlBuf, emptyFileReport); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(xmlBuf.String(), "NaN") {
+		t.Fatalf("Cobertura output contains NaN:\n%s", xmlBuf.String())
+	}
+
+	// HTMLReporter opens only the first file when multiple files have misses,
+	// and renders accurate 1-based line numbers.
+	htmlReport := NewReport()
+	f1 := htmlReport.AddFile("a.star")
+	f1.Source = "x = 1\ny = 2\n"
+	f1.Lines.RecordHit(1)
+	f1.Lines.Register(2)
+	f2 := htmlReport.AddFile("b.star")
+	f2.Lines.Register(1)
+	var htmlBuf bytes.Buffer
+	if err := (&HTMLReporter{}).Report(&htmlBuf, htmlReport); err != nil {
+		t.Fatal(err)
+	}
+	page := htmlBuf.String()
+	if strings.Count(page, "<details open>") != 1 {
+		t.Errorf("expected exactly 1 open details element, got %d", strings.Count(page, "<details open>"))
+	}
+	if !strings.Contains(page, `<span class="sr">Line </span>1</span>`) || !strings.Contains(page, `<span class="sr">Line </span>2</span>`) {
+		t.Errorf("expected 1-based line numbers in HTML output")
+	}
+
+	// LCOVReporter counts hit vs unhit functions accurately in FNH.
+	lcovReport := NewReport()
+	lf := lcovReport.AddFile("fn.star")
+	lf.Lines.RecordHit(1)
+	lf.Functions["hit_fn"] = &FunctionCoverage{Name: "hit_fn", StartLine: 1, Hits: 2}
+	lf.Functions["unhit_fn"] = &FunctionCoverage{Name: "unhit_fn", StartLine: 5, Hits: 0}
+	var lcovBuf bytes.Buffer
+	if err := (&LCOVReporter{}).Report(&lcovBuf, lcovReport); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(lcovBuf.String(), "FNF:2\nFNH:1\n") {
+		t.Fatalf("unexpected LCOV function summary:\n%s", lcovBuf.String())
+	}
+}

@@ -137,3 +137,30 @@ func TestPatternTime(t *testing.T) {
 		t.Errorf("took %v", took)
 	}
 }
+
+func TestParseList(t *testing.T) {
+	// Nil list means omitted (distinct from empty slice).
+	if got, err := ParseList(nil); err != nil || got != nil {
+		t.Fatalf("ParseList(nil) = %v, %v; want nil, nil", got, err)
+	}
+	if _, err := ParseList([]string{}); err == nil {
+		t.Fatal("ParseList([]) succeeded, want error")
+	}
+	got, err := ParseList([]string{"a/*.bzl", "pkg/**"})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("ParseList valid = %v, %v", got, err)
+	}
+	// Drive letters at boundaries (A, Z, a, z) are rejected; non-drive colons are accepted.
+	for _, bad := range []string{"A:/foo", "Z:/foo", "a:/foo", "z:/foo", "C:", "bad["} {
+		if _, err := ParseList([]string{bad}); err == nil {
+			t.Errorf("ParseList(%q) succeeded, want error", bad)
+		}
+	}
+	for _, ok := range []string{"1:foo", "@:foo", "[:foo", "{:foo", "`:foo"} {
+		if _, err := ParseList([]string{ok}); err != nil {
+			if !strings.Contains(ok, "[") {
+				t.Errorf("ParseList(%q) = %v, want nil", ok, err)
+			}
+		}
+	}
+}

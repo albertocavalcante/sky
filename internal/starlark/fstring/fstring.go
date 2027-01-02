@@ -168,8 +168,10 @@ func (file *File) assigned(target syntax.Expr) error {
 }
 
 const (
-	notHere = "an f-string is not allowed here"
-	gotFor  = "got for, want '}' of the f-string"
+	notHere         = "an f-string is not allowed here"
+	gotFor          = "got for, want '}' of the f-string"
+	tooDeep         = "f-string nesting depth exceeds limit"
+	maxFStringDepth = 64
 )
 
 // Explain returns an error of go.starlark.net for Src in the words of the source,
@@ -372,6 +374,10 @@ func (s *scanner) skipString() bool {
 func (s *scanner) literal(start int) {
 	s.keep(start)
 	pos, quote := s.position(), s.pos
+	if s.depth >= maxFStringDepth {
+		s.failAt(pos, tooDeep)
+		return
+	}
 	s.calls[placeOf(pos)] = int32(quote - start)
 	quotes := s.quotes(quote)
 	if s.depth == 0 {

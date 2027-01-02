@@ -82,6 +82,9 @@ func ParseLabel(module string) (Label, error) {
 	if label.File == "" {
 		return invalid("it names no file")
 	}
+	if label.Repo != "" && (label.Repo == "." || label.Repo == ".." || strings.ContainsAny(label.Repo, "/\\:@\x00")) {
+		return invalid("invalid repository name %q", label.Repo)
+	}
 	if strings.ContainsAny(rest, "\\\x00") {
 		return invalid(`"/" is the only separator`)
 	}

@@ -19,7 +19,13 @@ func TestLintPoliciesInTOML(t *testing.T) {
 [[lint.ban]]
 id = "acme/no-genrule"
 call = "genrule"
+allow_loaded = true
 message = "Use acme_genrule."
+
+[[lint.ban]]
+id = "acme/no-old-load"
+load = "//old:defs.bzl"
+message = "Use //new:defs.bzl."
 
 [[lint.require]]
 id = "acme/test-size"
@@ -31,8 +37,19 @@ severity = "error"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(config.Lint.Bans) != 1 || config.Lint.Bans[0].Call != "genrule" || len(config.Lint.Requirements) != 1 || config.Lint.Requirements[0].Args[0] != "size" {
+	if len(config.Lint.Bans) != 2 || config.Lint.Bans[0].Call != "genrule" || len(config.Lint.Requirements) != 1 || config.Lint.Requirements[0].Args[0] != "size" {
 		t.Fatalf("got %+v", config.Lint)
+	}
+
+	// Invalid require args (empty or non-identifier).
+	for _, req := range []string{
+		"[[lint.require]]\nid = \"a/b\"\ncall = \"x\"\nargs = []\n",
+		"[[lint.require]]\nid = \"a/b\"\ncall = \"x\"\nargs = [\"1bad\"]\n",
+	} {
+		write(req)
+		if _, err := LoadTOMLConfig(path); err == nil || !strings.Contains(err.Error(), "args needs") {
+			t.Errorf("%q: got %v, want args error", req, err)
+		}
 	}
 
 	write("[[lint.require]]\nid = \"a/b\"\ncall = \"a\"\nargs = [\"b\"]\nallow_loaded = true\n")
@@ -104,6 +121,10 @@ func TestLintCheckMistakes(t *testing.T) {
 		{good + "[[lint.ban]]\nid = \"acme/x\"\ncall = \"a\"\nmessage = \"m\"\n", "another"},
 		{strings.Replace(good, "lint/x.star", "../x.star", 1), "file must be"},
 		{strings.Replace(good, "lint/x.star", "/x.star", 1), "file must be"},
+		{strings.Replace(good, "lint/x.star", ".", 1), "file must be"},
+		{strings.Replace(good, "lint/x.star", "./", 1), "file must be"},
+		{strings.Replace(good, "lint/x.star", "lint/..", 1), "file must be"},
+		{strings.Replace(good, "lint/x.star", "C:/lint/x.star", 1), "file must be"},
 		{strings.Replace(good, "lint/x.star", "", 1), "file must be"},
 		{strings.Replace(good, "\"f\"", "\"\"", 1), "function"},
 		{good + "severity = \"fatal\"\n", "severity"},

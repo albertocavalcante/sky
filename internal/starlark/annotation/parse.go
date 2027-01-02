@@ -282,8 +282,12 @@ type locator struct {
 }
 
 func (l *locator) at(offset int) syntax.Position {
-	for l.offset < offset {
+	limit := min(offset, len(l.src))
+	for l.offset < limit {
 		r, size := utf8.DecodeRune(l.src[l.offset:])
+		if size == 0 {
+			break
+		}
 		l.offset += size
 		switch {
 		case r == '\r' && l.offset < len(l.src) && l.src[l.offset] == '\n':
