@@ -31,13 +31,10 @@ files = [
   "!**/internal/plugins/names.go",
   "!**/internal/starlark/testconfig/loads.go",
   # To replace.
-  "!**/internal/starlark/coverage/reporter.go",
   "!**/internal/starlark/linter/buildtools/unnamed_macro.go",
   "!**/internal/starlark/linter/keep.go",
   "!**/internal/starlark/linter/lintconfig/lintconfig.go",
-  "!**/internal/starlark/linter/starcheck/edit.go",
   "!**/internal/starlark/linter/suppress.go",
-  "!**/internal/starlark/parsecompat/hex.go",
 ]
 deny = [
   { pkg = "regexp", desc = "use the lexer, the syntax tree, a typed error or a parser; see .golangci.toml" },

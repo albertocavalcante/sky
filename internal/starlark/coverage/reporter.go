@@ -8,7 +8,6 @@ import (
 	"html/template"
 	"io"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -488,10 +487,51 @@ type fragment struct {
 	Kind, Text string
 }
 
+var highlightKeywords = map[string]bool{
+	"and": true, "break": true, "continue": true, "def": true, "elif": true,
+	"else": true, "for": true, "if": true, "in": true, "lambda": true,
+	"load": true, "not": true, "or": true, "pass": true, "return": true,
+	"True": true, "False": true, "None": true,
+}
+
+func isWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+// scanStringLiteral returns the end offset of a closed single- or triple-quoted
+// Starlark string starting at source[i], or -1 if unclosed.
+func scanStringLiteral(source string, i int) int {
+	q := source[i]
+	if i+2 < len(source) && source[i+1] == q && source[i+2] == q {
+		j := i + 3
+		for j < len(source) {
+			if source[j] == '\\' && j+1 < len(source) {
+				j += 2
+				continue
+			}
+			if source[j] == q && j+2 < len(source) && source[j+1] == q && source[j+2] == q {
+				return j + 3
+			}
+			j++
+		}
+		return -1
+	}
+	j := i + 1
+	for j < len(source) && source[j] != '\n' {
+		if source[j] == '\\' && j+1 < len(source) {
+			j += 2
+			continue
+		}
+		if source[j] == q {
+			return j + 1
+		}
+		j++
+	}
+	return -1
+}
+
 // Highlight just strings, comments and control words. Keep all source as
 // untrusted plain text for html/template, including the unmatched gaps.
-var lexeme = regexp.MustCompile(`(?s)"""(?:\\.|[^\\"]|"[^"]|""[^"])*?"""|'''(?:\\.|[^\\']|'[^']|''[^'])*?'''|"([^\\"\n]|\\.)*"|'([^\\'\n]|\\.)*'|#[^\n]*|\b(?:and|break|continue|def|elif|else|for|if|in|lambda|load|not|or|pass|return|True|False|None)\b`)
-
 func highlight(source string) [][]fragment {
 	lines := [][]fragment{nil}
 	appendText := func(kind, text string) {
@@ -508,21 +548,48 @@ func highlight(source string) [][]fragment {
 			text = rest
 		}
 	}
-	start := 0
-	for _, m := range lexeme.FindAllStringIndex(source, -1) {
-		appendText("", source[start:m[0]])
-		token := source[m[0]:m[1]]
-		kind := "keyword"
-		switch token[0] {
-		case '#':
-			kind = "comment"
-		case '\'', '"':
-			kind = "string"
+
+	plainStart := 0
+	for i := 0; i < len(source); {
+		c := source[i]
+		switch {
+		case c == '#':
+			appendText("", source[plainStart:i])
+			end := i + 1
+			for end < len(source) && source[end] != '\n' {
+				end++
+			}
+			appendText("comment", source[i:end])
+			i = end
+			plainStart = i
+
+		case c == '"' || c == '\'':
+			if end := scanStringLiteral(source, i); end > 0 {
+				appendText("", source[plainStart:i])
+				appendText("string", source[i:end])
+				i = end
+				plainStart = i
+				continue
+			}
+			i++
+
+		case isWordByte(c):
+			end := i + 1
+			for end < len(source) && isWordByte(source[end]) {
+				end++
+			}
+			if highlightKeywords[source[i:end]] {
+				appendText("", source[plainStart:i])
+				appendText("keyword", source[i:end])
+				plainStart = end
+			}
+			i = end
+
+		default:
+			i++
 		}
-		appendText(kind, token)
-		start = m[1]
 	}
-	appendText("", source[start:])
+	appendText("", source[plainStart:])
 	return lines
 }
 
