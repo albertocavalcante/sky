@@ -86,6 +86,7 @@ Deprecated:
 		SeeAlso:    "other_fn",
 		Deprecated: "use new_fn",
 		Args:       map[string]string{},
+		ArgTypes:   map[string]string{},
 		Raises:     map[string]string{},
 	}
 	if diff := cmp.Diff(want, p); diff != "" {
