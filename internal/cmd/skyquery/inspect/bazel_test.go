@@ -1,7 +1,6 @@
 package inspect
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -66,11 +65,14 @@ func TestParseBazelRejectsAmbiguity(t *testing.T) {
 }
 
 func TestBazelProviderExprQuotesInput(t *testing.T) {
-	name := `//:file.bzl%Odd"Name`
-	expr := bazelProviderExpr(name)
-	encoded, _ := json.Marshal(name)
-	if !strings.Contains(expr, string(encoded)) {
-		t.Fatalf("provider not safely quoted: %s", expr)
+	for name, want := range map[string]string{
+		`//:file.bzl%Odd"Name`:    `get("//:file.bzl%Odd\"Name")`,
+		`//:fi\le.bzl%Info`:       `get("//:fi\\le.bzl%Info")`,
+		"//p&q:<\u2028>.bzl%Info": "get(\"//p&q:<\u2028>.bzl%Info\")",
+	} {
+		if expr := bazelProviderExpr(name); !strings.Contains(expr, want) {
+			t.Errorf("no %s in %s", want, expr)
+		}
 	}
 }
 

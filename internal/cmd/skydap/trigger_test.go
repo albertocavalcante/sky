@@ -6,7 +6,7 @@ import (
 )
 
 func TestTriggerArguments(t *testing.T) {
-	for _, pair := range [][2]string{{"targets", "//:hello"}, {"build", "root//p:x"}, {"bxl", "//demo.bxl:main"}} {
+	for _, pair := range [][2]string{{"targets", "//:hello"}, {"build", "root//p:x"}, {"build", "//p:sub/x"}, {"targets", "//p:a=b+c"}, {"bxl", "//demo.bxl:main"}} {
 		command, label := pair[0], pair[1]
 		for _, flags := range [][]string{{"--isolation-dir", "demo"}, {"--isolation-dir=demo"}} {
 			plan, err := planBuck2(command, label, flags)

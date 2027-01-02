@@ -11,6 +11,7 @@ go_library(
     ],
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skyquery/inspect",
     visibility = ["//internal/cmd/skyquery:__subpackages__"],
+    deps = ["//internal/starlark/dialects/targetlabel"],
 )
 
 go_test(

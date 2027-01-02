@@ -92,3 +92,31 @@ func TestOutputLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The host reads the label as a query, where "+" is an operator.
+func TestLabelStaysOneQueryWord(t *testing.T) {
+	stop := errors.New("stop")
+	for label, want := range map[string]string{"//p:a": "//p:a", "//p:sub/a.txt": "//p:sub/a.txt", "//p:a+b": `"//p:a+b"`} {
+		for host, o := range map[string]options{
+			"bazel": {provider: "//p+q:rules.bzl%Info"},
+			"buck2": {isolation: "demo"},
+		} {
+			o.host, o.label, o.left, o.right = host, label, []string{"a.b=c"}, []string{"a.b=d"}
+			var queries []string
+			_, err := compare(t.Context(), o, func(_ context.Context, args ...string) ([]byte, error) {
+				if slices.Equal(args, []string{"--version"}) {
+					return []byte("test version\n"), nil
+				}
+				i := slices.IndexFunc(args, func(arg string) bool { return arg == "cquery" || arg == "aquery" })
+				queries = append(queries, args[i:i+2]...)
+				if args[i] == "cquery" {
+					return nil, nil
+				}
+				return nil, stop
+			})
+			if !errors.Is(err, stop) || !slices.Equal(queries, []string{"cquery", want, "aquery", want}) {
+				t.Errorf("%s %s: queries %q, want %s, error %v", host, label, queries, want, err)
+			}
+		}
+	}
+}
