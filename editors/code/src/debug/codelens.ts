@@ -4,8 +4,7 @@ import type { ExtensionContext } from "../context";
 import { documentTests } from "./discovery";
 import { testLaunchConfiguration } from "./testDebug";
 import { isStarlarkTestFile } from "./logic";
-
-const TEST_BINARY_NAME = "skytest";
+import { configuredTestPath, skytestArgs } from "./skytest";
 
 /** Registers Run Test / Debug Test CodeLenses and commands for Starlark test files. */
 export function registerTestCodeLens(ctx: ExtensionContext): void {
@@ -81,7 +80,7 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
     const folder = vscode.workspace.getWorkspaceFolder(targetUri);
     const command = configuredTestPath();
     const selector = testName === undefined ? targetUri.fsPath : `${targetUri.fsPath}::${testName}`;
-    const args = [selector];
+    const args = skytestArgs([selector]);
 
     const options: vscode.ProcessExecutionOptions =
       folder !== undefined ? { cwd: folder.uri.fsPath } : {};
@@ -147,10 +146,4 @@ async function saveTestDocument(doc: vscode.TextDocument): Promise<boolean> {
 
 function isTestUri(uri: vscode.Uri): boolean {
   return uri.scheme === "file" && isStarlarkTestFile(uri.fsPath);
-}
-
-export function configuredTestPath(): string {
-  const configured =
-    vscode.workspace.getConfiguration("sky-starlark").get<string>("test.path") ?? "";
-  return configured || TEST_BINARY_NAME;
 }

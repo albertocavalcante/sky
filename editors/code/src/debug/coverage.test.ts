@@ -52,13 +52,9 @@ async function fixture(): Promise<{ root: string; uri: vscode.Uri }> {
   return { root, uri: vscode.Uri.file(file) };
 }
 
-function writer(value: unknown, captured: string[]): (args: string[]) => Promise<void> {
-  return async (args) => {
-    expect(args[0]).toBe("-coverage");
-    const profile = args[1]?.slice("-coverprofile=".length);
-    if (profile === undefined || profile.length === 0) {
-      throw new Error("Missing profile path");
-    }
+function writer(value: unknown, captured: string[]): (profile: string) => Promise<void> {
+  return async (profile) => {
+    expect(path.isAbsolute(profile)).toBe(true);
     captured.push(profile);
     await fs.writeFile(profile, JSON.stringify(value));
   };
@@ -206,11 +202,7 @@ describe("coverage", () => {
       coverage.collect(
         uri,
         root,
-        async (args) => {
-          const output = args[1]?.slice("-coverprofile=".length);
-          if (output === undefined || output.length === 0) {
-            throw new Error("Missing profile path");
-          }
+        async (output) => {
           paths.push(output);
           await fs.writeFile(output, Buffer.alloc(10 * 1024 * 1024 + 1));
         },
@@ -221,11 +213,7 @@ describe("coverage", () => {
       coverage.collect(
         uri,
         root,
-        async (args) => {
-          const output = args[1]?.slice("-coverprofile=".length);
-          if (output === undefined || output.length === 0) {
-            throw new Error("Missing profile path");
-          }
+        async (output) => {
           paths.push(output);
           await fs.symlink(uri.fsPath, output);
         },

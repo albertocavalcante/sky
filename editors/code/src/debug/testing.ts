@@ -6,7 +6,7 @@ import { CoverageRun, loadDetailedCoverage } from "./coverage";
 import { debugTest } from "./testDebug";
 import { workspacePath } from "./workspaceTests";
 import { createTestTree, type TestFile } from "./testTree";
-import { configuredTestPath } from "./codelens";
+import { configuredTestPath, skytestArgs } from "./skytest";
 
 /** VS Code owns the gutter, keyboard actions and result history. */
 export function registerTests(ctx: ExtensionContext): void {
@@ -218,8 +218,8 @@ async function runFile(
         await coverage.collect(
           uri,
           cwd,
-          async (options): Promise<void> => {
-            report = await execute(uri, names, signal, cwd, options);
+          async (profile): Promise<void> => {
+            report = await execute(uri, names, signal, cwd, profile);
           },
           () => !stale()
         );
@@ -234,7 +234,7 @@ async function runFile(
         }
       }
     } else {
-      report = await execute(uri, names, signal, cwd, []);
+      report = await execute(uri, names, signal, cwd);
     }
     if (!report || stale()) {
       skip();
@@ -327,12 +327,18 @@ async function execute(
   names: string[],
   signal: AbortSignal,
   cwd: string,
-  options: string[]
+  profile?: string
 ): Promise<Report> {
   if (uri.fsPath.includes("::")) {
     throw new Error("Rename the file or folder containing '::' before running a test.");
   }
-  const args = ["-json", ...options, ...names.map((name) => uri.fsPath + "::" + name)];
+  const args = [
+    "-json",
+    ...skytestArgs(
+      names.map((name) => uri.fsPath + "::" + name),
+      profile
+    ),
+  ];
   return new Promise((resolve, reject) => {
     execFile(
       configuredTestPath(),
@@ -344,17 +350,12 @@ async function execute(
           return;
         }
         try {
-          const profile = options.find((option) => option.startsWith("-coverprofile="));
           // The CLI advertises an output file that we remove after collecting it.
           const diagnostics =
             profile !== undefined
               ? stderr
                   .split(/\r?\n/u)
-                  .filter(
-                    (line) =>
-                      line !==
-                      "skytest: coverage written to " + profile.slice("-coverprofile=".length)
-                  )
+                  .filter((line) => line !== "skytest: coverage written to " + profile)
                   .join("\n")
                   .trimEnd()
               : stderr;
