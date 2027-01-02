@@ -6,10 +6,52 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
+
+// dedent strips common leading indentation from a multi-line raw string
+// literal, removing one leading newline and whitespace on the closing line.
+func dedent(s string) string {
+	s = strings.TrimPrefix(s, "\n")
+	lines := strings.Split(s, "\n")
+	if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines[len(lines)-1] = ""
+	}
+
+	prefix := ""
+	havePrefix := false
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		ws := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		if !havePrefix {
+			prefix = ws
+			havePrefix = true
+			continue
+		}
+		n := min(len(prefix), len(ws))
+		i := 0
+		for i < n && prefix[i] == ws[i] {
+			i++
+		}
+		prefix = prefix[:i]
+	}
+
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			lines[i] = ""
+			continue
+		}
+		lines[i] = strings.TrimPrefix(line, prefix)
+	}
+
+	return strings.Join(lines, "\n")
+}
 
 func bazelBzlOptions() Options {
 	opts := OptionsFor(predeclared.Provider{}, "bazel", filekind.KindBzl)
@@ -23,47 +65,67 @@ func bazelBuildOptions() Options {
 	return opts
 }
 
-func contractCodes(t *testing.T, opts Options, filename, src string) []string {
+func contractDiags(t *testing.T, opts Options, filename, src string) []Diagnostic {
 	t.Helper()
+
 	diags, err := New(opts).CheckFile(filename, []byte(src))
 	if err != nil {
 		t.Fatalf("CheckFile(%s): %v", filename, err)
 	}
+
+	return diags
+}
+
+func contractCodes(t *testing.T, opts Options, filename, src string) []string {
+	t.Helper()
+
 	var got []string
-	for _, d := range diags {
+	for _, d := range contractDiags(t, opts, filename, src) {
 		got = append(got, d.Code)
 	}
+
 	return got
 }
 
-func contractDiags(t *testing.T, opts Options, filename, src string) []Diagnostic {
+type contractCase struct {
+	name string
+	src  string
+	want []string
+}
+
+func runContractCases(t *testing.T, opts Options, filename string, cases []contractCase) {
 	t.Helper()
-	diags, err := New(opts).CheckFile(filename, []byte(src))
-	if err != nil {
-		t.Fatalf("CheckFile(%s): %v", filename, err)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := contractCodes(t, opts, filename, tc.src)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("diagnostic codes mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
-	return diags
 }
 
 // --- Dialect gating: Bazel contracts must NOT fire on non-Bazel files ---
 
 func TestBazelContracts_DialectGating(t *testing.T) {
-	bzlBug := `
-def _impl(a, b):
-    return [a.attr.missing]
+	bzlBug := dedent(`
+		def _impl(a, b):
+		    return [a.attr.missing]
 
-MyInfo = provider(fields = ["x"])
+		MyInfo = provider(fields = ["x"])
 
-def _use():
-    return MyInfo(y = 1)
+		def _use():
+		    return MyInfo(y = 1)
 
-my_rule = rule(
-    implementation = _impl,
-    attrs = {
-        "tool": attr.label(executable = True),
-    },
-)
-`
+		my_rule = rule(
+		    implementation = _impl,
+		    attrs = {
+		        "tool": attr.label(executable = True),
+		    },
+		)
+	`)
+
 	nonBazelEnvs := []struct {
 		name    string
 		dialect string
@@ -118,6 +180,7 @@ my_rule = rule(
 				opts = opts.WithEnvironment(tc.env)
 			}
 			opts.ReportUnused = false
+
 			for _, d := range contractDiags(t, opts, "defs.bzl", bzlBug) {
 				if contractRuleIDs[d.Code] {
 					t.Errorf("unexpected Bazel contract diagnostic %q on %s: %s", d.Code, tc.name, d.Message)
@@ -126,20 +189,23 @@ my_rule = rule(
 		})
 	}
 
-	// BUILD duplicate-label check must not run on Buck2 BUCK or plain Starlark or Bazel .bzl.
+	// BUILD duplicate-label check must not run on Buck2 BUCK, plain Starlark, or Bazel .bzl.
 	buildDup := `cc_library(name = "lib", deps = [":a", "a"])` + "\n"
-	for _, tc := range []struct {
+	nonBuildEnvs := []struct {
 		name    string
 		dialect string
 		kind    filekind.Kind
 	}{
-		{"buck2 BUCK", "buck2", filekind.KindBUCK},
-		{"plain starlark", "starlark", filekind.KindStarlark},
-		{"bazel bzl", "bazel", filekind.KindBzl},
-	} {
+		{name: "buck2 BUCK", dialect: "buck2", kind: filekind.KindBUCK},
+		{name: "plain starlark", dialect: "starlark", kind: filekind.KindStarlark},
+		{name: "bazel bzl", dialect: "bazel", kind: filekind.KindBzl},
+	}
+
+	for _, tc := range nonBuildEnvs {
 		t.Run("no B11 on "+tc.name, func(t *testing.T) {
 			opts := OptionsFor(predeclared.Provider{}, tc.dialect, tc.kind)
 			opts.ReportUnused = false
+
 			for _, d := range contractDiags(t, opts, "BUILD", buildDup) {
 				if d.Code == "duplicate-label-in-list" {
 					t.Errorf("unexpected duplicate-label-in-list on %s: %s", tc.name, d.Message)
@@ -150,38 +216,127 @@ my_rule = rule(
 }
 
 func TestBazelContracts_AttrInvalidCfg(t *testing.T) {
-	const message = `attr.%s: cfg must be "target", "exec" or a transition, not %q`
-	for _, tc := range []struct{ name, src, want string }{
-		{"data", `A = attr.label(cfg = "data")`, fmt.Sprintf(message, "label", "data")},
-		{"empty", `A = attr.label(cfg = "")`, fmt.Sprintf(message, "label", "")},
-		{"list", `A = attr.label_list(cfg = "data")`, fmt.Sprintf(message, "label_list", "data")},
-		{"label keys", `A = attr.label_keyed_string_dict(cfg = "data")`, fmt.Sprintf(message, "label_keyed_string_dict", "data")},
-		{"label values", `A = attr.string_keyed_label_dict(cfg = "data")`, fmt.Sprintf(message, "string_keyed_label_dict", "data")},
-		{"lists of labels", `A = attr.label_list_dict(cfg = "data")`, fmt.Sprintf(message, "label_list_dict", "data")},
-		{"parentheses", `A = (attr.label)(cfg = ("data"))`, fmt.Sprintf(message, "label", "data")},
-		{"executable", `A = attr.label(executable = True, cfg = "data")`, fmt.Sprintf(message, "label", "data")},
-		{"with other arguments", "def f(**kwargs):\n    return attr.label(cfg = \"data\", **kwargs)", fmt.Sprintf(message, "label", "data")},
+	const msgFmt = `attr.%s: cfg must be "target", "exec" or a transition, not %q`
 
-		{"target", `A = attr.label(cfg = "target")`, ""},
-		{"exec", `A = attr.label(cfg = "exec")`, ""},
-		{"old but accepted", `A = attr.label(cfg = "host")`, ""},
-		{"None", `A = attr.label(cfg = None)`, ""},
-		{"transition", `A = attr.label(cfg = config.exec("group"))`, ""},
-		{"unknown value", "def f(cfg):\n    return attr.label(cfg = cfg)", ""},
-		{"own attr", "attr = struct(label = dict)\nA = attr.label(cfg = \"data\")", ""},
-		{"parameter attr", "def f(attr):\n    return attr.label(cfg = \"data\")", ""},
-		{"function without cfg", `A = attr.string(cfg = "data")`, ""},
-		{"loaded attr", "load(\":a.bzl\", \"attr\")\nA = attr.label(cfg = \"data\")", ""},
-	} {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "data",
+			src:  `A = attr.label(cfg = "data")` + "\n",
+			want: fmt.Sprintf(msgFmt, "label", "data"),
+		},
+		{
+			name: "empty",
+			src:  `A = attr.label(cfg = "")` + "\n",
+			want: fmt.Sprintf(msgFmt, "label", ""),
+		},
+		{
+			name: "list",
+			src:  `A = attr.label_list(cfg = "data")` + "\n",
+			want: fmt.Sprintf(msgFmt, "label_list", "data"),
+		},
+		{
+			name: "label keys",
+			src:  `A = attr.label_keyed_string_dict(cfg = "data")` + "\n",
+			want: fmt.Sprintf(msgFmt, "label_keyed_string_dict", "data"),
+		},
+		{
+			name: "label values",
+			src:  `A = attr.string_keyed_label_dict(cfg = "data")` + "\n",
+			want: fmt.Sprintf(msgFmt, "string_keyed_label_dict", "data"),
+		},
+		{
+			name: "lists of labels",
+			src:  `A = attr.label_list_dict(cfg = "data")` + "\n",
+			want: fmt.Sprintf(msgFmt, "label_list_dict", "data"),
+		},
+		{
+			name: "parentheses",
+			src:  `A = (attr.label)(cfg = ("data"))` + "\n",
+			want: fmt.Sprintf(msgFmt, "label", "data"),
+		},
+		{
+			name: "executable",
+			src:  `A = attr.label(executable = True, cfg = "data")` + "\n",
+			want: fmt.Sprintf(msgFmt, "label", "data"),
+		},
+		{
+			name: "with other arguments",
+			src: dedent(`
+				def f(**kwargs):
+				    return attr.label(cfg = "data", **kwargs)
+			`),
+			want: fmt.Sprintf(msgFmt, "label", "data"),
+		},
+		{
+			name: "target",
+			src:  `A = attr.label(cfg = "target")` + "\n",
+		},
+		{
+			name: "exec",
+			src:  `A = attr.label(cfg = "exec")` + "\n",
+		},
+		{
+			name: "old but accepted",
+			src:  `A = attr.label(cfg = "host")` + "\n",
+		},
+		{
+			name: "None",
+			src:  `A = attr.label(cfg = None)` + "\n",
+		},
+		{
+			name: "transition",
+			src:  `A = attr.label(cfg = config.exec("group"))` + "\n",
+		},
+		{
+			name: "unknown value",
+			src: dedent(`
+				def f(cfg):
+				    return attr.label(cfg = cfg)
+			`),
+		},
+		{
+			name: "own attr",
+			src: dedent(`
+				attr = struct(label = dict)
+				A = attr.label(cfg = "data")
+			`),
+		},
+		{
+			name: "parameter attr",
+			src: dedent(`
+				def f(attr):
+				    return attr.label(cfg = "data")
+			`),
+		},
+		{
+			name: "function without cfg",
+			src:  `A = attr.string(cfg = "data")` + "\n",
+		},
+		{
+			name: "loaded attr",
+			src: dedent(`
+				load(":a.bzl", "attr")
+				A = attr.label(cfg = "data")
+			`),
+		},
+	}
+
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, dialect := range []string{"bazel", "buck2"} {
 				opts := OptionsFor(predeclared.Provider{}, dialect, filekind.KindBzl)
+
 				var got string
-				for _, d := range contractDiags(t, opts, "defs.bzl", tc.src+"\n") {
+				for _, d := range contractDiags(t, opts, "defs.bzl", tc.src) {
 					if d.Code == "attr-invalid-cfg" {
 						got += d.Message
 					}
 				}
+
 				want := tc.want
 				if dialect != "bazel" {
 					want = ""
@@ -197,11 +352,7 @@ func TestBazelContracts_AttrInvalidCfg(t *testing.T) {
 // --- Rule 1 (B3): attr-executable-missing-cfg ---
 
 func TestBazelContracts_B3_AttrExecutableMissingCfg(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		want []string
-	}{
+	runContractCases(t, bazelBzlOptions(), "defs.bzl", []contractCase{
 		{
 			name: "positive: executable True without cfg",
 			src:  `ATTR = attr.label(executable = True)` + "\n",
@@ -214,17 +365,17 @@ func TestBazelContracts_B3_AttrExecutableMissingCfg(t *testing.T) {
 		},
 		{
 			name: "positive: inside rule attrs dict",
-			src: `
-def _impl(ctx):
-    return []
+			src: dedent(`
+				def _impl(ctx):
+				    return []
 
-r = rule(
-    implementation = _impl,
-    attrs = {
-        "tool": attr.label(executable = True, allow_files = True),
-    },
-)
-`,
+				r = rule(
+				    implementation = _impl,
+				    attrs = {
+				        "tool": attr.label(executable = True, allow_files = True),
+				    },
+				)
+			`),
 			want: []string{"attr-executable-missing-cfg"},
 		},
 		{
@@ -244,48 +395,35 @@ r = rule(
 		},
 		{
 			name: "negative: executable variable without cfg",
-			src: `
-def make_attr(is_exec):
-    return attr.label(executable = is_exec)
-`,
+			src: dedent(`
+				def make_attr(is_exec):
+				    return attr.label(executable = is_exec)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: kwargs may supply cfg",
-			src: `
-def make_attr(**kwargs):
-    return attr.label(executable = True, **kwargs)
-`,
+			src: dedent(`
+				def make_attr(**kwargs):
+				    return attr.label(executable = True, **kwargs)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: shadowed attr is not predeclared",
-			src: `
-def f(attr):
-    return attr.label(executable = True)
-`,
+			src: dedent(`
+				def f(attr):
+				    return attr.label(executable = True)
+			`),
 			want: nil,
 		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := contractCodes(t, bazelBzlOptions(), "defs.bzl", tc.src)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("codes = %v, want %v", got, tc.want)
-			}
-		})
-	}
+	})
 }
 
 // --- Rule 2 (B11): duplicate-label-in-list ---
 
 func TestBazelContracts_B11_DuplicateLabelInList(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		want []string
-	}{
+	runContractCases(t, bazelBuildOptions(), "BUILD.bazel", []contractCase{
 		{
 			name: "positive: exact duplicate in deps",
 			src:  `cc_library(name = "lib", deps = ["//a:b", "//a:b"])` + "\n",
@@ -303,15 +441,15 @@ func TestBazelContracts_B11_DuplicateLabelInList(t *testing.T) {
 		},
 		{
 			name: "positive: multiple known label_list attrs",
-			src: `
-cc_library(
-    name = "lib",
-    textual_hdrs = ["t.h", "t.h"],
-    data = [":d", "d"],
-    exports = ["//e:e", "//e:e"],
-    implementation_deps = [":i", ":i"],
-)
-`,
+			src: dedent(`
+				cc_library(
+				    name = "lib",
+				    textual_hdrs = ["t.h", "t.h"],
+				    data = [":d", "d"],
+				    exports = ["//e:e", "//e:e"],
+				    implementation_deps = [":i", ":i"],
+				)
+			`),
 			want: []string{
 				"duplicate-label-in-list",
 				"duplicate-label-in-list",
@@ -356,10 +494,10 @@ cc_library(
 		},
 		{
 			name: "negative: list containing variable skipped",
-			src: `
-COMMON = ":c"
-cc_library(name = "lib", deps = [COMMON, ":a", ":a"])
-`,
+			src: dedent(`
+				COMMON = ":c"
+				cc_library(name = "lib", deps = [COMMON, ":a", ":a"])
+			`),
 			want: nil,
 		},
 		{
@@ -367,92 +505,123 @@ cc_library(name = "lib", deps = [COMMON, ":a", ":a"])
 			src:  `DEPS = [":a", ":a"]` + "\n",
 			want: nil,
 		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := contractCodes(t, bazelBuildOptions(), "BUILD.bazel", tc.src)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("codes = %v, want %v", got, tc.want)
-			}
-		})
-	}
+	})
 }
 
 // A macro can accept repeated labels, and a loaded name can be a macro.
 func TestDuplicateLabelsOfLoadedName(t *testing.T) {
-	const srcs = `(name = "m", srcs = ["a.txt", ":a.txt"])` + "\n"
-	for _, tc := range []struct {
+	cases := []struct {
+		name string
 		src  string
-		want string // the severity, or empty for no finding
+		want string // severity, or empty for no finding
 		note string
 	}{
-		{"load(\":defs.bzl\", \"mac\")\nmac" + srcs, "warning", "if mac is a rule"},
-		{"load(\":defs.bzl\", m = \"mac\")\nm" + srcs, "warning", "if m is a rule"},
-		{"load(\":defs.bzl\", \"lib\")\nlib.a.mac" + srcs, "warning", "if lib.a.mac is a rule"},
-		{"load(\":defs.bzl\", \"mac\")\nfilegroup" + srcs, "error", ""},
-		{"exports_files(srcs = [\"b.txt\", \"b.txt\"])\n", "", ""},
-	} {
-		var got []Diagnostic
-		for _, d := range contractDiags(t, bazelBuildOptions(), "BUILD.bazel", tc.src) {
-			if d.Code == "duplicate-label-in-list" {
-				got = append(got, d)
+		{
+			name: "loaded symbol downgraded to warning",
+			src: dedent(`
+				load(":defs.bzl", "mac")
+				mac(name = "m", srcs = ["a.txt", ":a.txt"])
+			`),
+			want: "warning",
+			note: "if mac is a rule",
+		},
+		{
+			name: "aliased loaded symbol downgraded to warning",
+			src: dedent(`
+				load(":defs.bzl", m = "mac")
+				m(name = "m", srcs = ["a.txt", ":a.txt"])
+			`),
+			want: "warning",
+			note: "if m is a rule",
+		},
+		{
+			name: "dotted attribute on loaded symbol downgraded to warning",
+			src: dedent(`
+				load(":defs.bzl", "lib")
+				lib.a.mac(name = "m", srcs = ["a.txt", ":a.txt"])
+			`),
+			want: "warning",
+			note: "if lib.a.mac is a rule",
+		},
+		{
+			name: "native rule stays error despite other load",
+			src: dedent(`
+				load(":defs.bzl", "mac")
+				filegroup(name = "m", srcs = ["a.txt", ":a.txt"])
+			`),
+			want: "error",
+			note: "",
+		},
+		{
+			name: "exports_files ignored",
+			src:  `exports_files(srcs = ["b.txt", "b.txt"])` + "\n",
+			want: "",
+			note: "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []Diagnostic
+			for _, d := range contractDiags(t, bazelBuildOptions(), "BUILD.bazel", tc.src) {
+				if d.Code == "duplicate-label-in-list" {
+					got = append(got, d)
+				}
 			}
-		}
-		if tc.want == "" {
-			if len(got) != 0 {
-				t.Errorf("%s: got %v, want nothing", tc.src, got)
+
+			if tc.want == "" {
+				if len(got) != 0 {
+					t.Errorf("got %v, want nothing", got)
+				}
+				return
 			}
-		} else if len(got) != 1 || got[0].Severity.String() != tc.want || !strings.HasSuffix(got[0].Message, tc.note) {
-			t.Errorf("%s: got %v, want one %s with %q", tc.src, got, tc.want, tc.note)
-		}
+			if len(got) != 1 || got[0].Severity.String() != tc.want || !strings.HasSuffix(got[0].Message, tc.note) {
+				t.Errorf("got %v, want one %s ending with %q", got, tc.want, tc.note)
+			}
+		})
 	}
 }
 
 // --- Rule 3 (B1, B2, B6, B14): rule-attr-contract ---
 
 func TestBazelContracts_B2_RuleAttrAccessorMismatch(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		want []string
-	}{
+	runContractCases(t, bazelBzlOptions(), "defs.bzl", []contractCase{
 		{
 			name: "positive: ctx.file on attr.label without allow_single_file",
-			src: `
-def _impl(ctx):
-    return [ctx.file.src]
+			src: dedent(`
+				def _impl(ctx):
+				    return [ctx.file.src]
 
-r = rule(implementation = _impl, attrs = {"src": attr.label()})
-`,
+				r = rule(implementation = _impl, attrs = {"src": attr.label()})
+			`),
 			want: []string{"rule-attr-accessor-mismatch"},
 		},
 		{
 			name: "positive: ctx.file on attr.label with allow_files only",
-			src: `
-def _impl(ctx):
-    return [ctx.file.src]
+			src: dedent(`
+				def _impl(ctx):
+				    return [ctx.file.src]
 
-r = rule(implementation = _impl, attrs = {"src": attr.label(allow_files = True)})
-`,
+				r = rule(implementation = _impl, attrs = {"src": attr.label(allow_files = True)})
+			`),
 			want: []string{"rule-attr-accessor-mismatch"},
 		},
 		{
 			name: "positive: ctx.file on attr.label_list and scalar attrs",
-			src: `
-def _impl(ctx):
-    return [ctx.file.srcs, ctx.file.s, ctx.file.b, ctx.file.i]
+			src: dedent(`
+				def _impl(ctx):
+				    return [ctx.file.srcs, ctx.file.s, ctx.file.b, ctx.file.i]
 
-r = rule(
-    implementation = _impl,
-    attrs = {
-        "srcs": attr.label_list(allow_files = True),
-        "s": attr.string(),
-        "b": attr.bool(),
-        "i": attr.int(),
-    },
-)
-`,
+				r = rule(
+				    implementation = _impl,
+				    attrs = {
+				        "srcs": attr.label_list(allow_files = True),
+				        "s": attr.string(),
+				        "b": attr.bool(),
+				        "i": attr.int(),
+				    },
+				)
+			`),
 			want: []string{
 				"rule-attr-accessor-mismatch",
 				"rule-attr-accessor-mismatch",
@@ -462,19 +631,19 @@ r = rule(
 		},
 		{
 			name: "positive: ctx.executable on attr.label without executable=True or non-label",
-			src: `
-def _impl(ctx):
-    return [ctx.executable.tool, ctx.executable.flag, ctx.executable.deps]
+			src: dedent(`
+				def _impl(ctx):
+				    return [ctx.executable.tool, ctx.executable.flag, ctx.executable.deps]
 
-r = rule(
-    implementation = _impl,
-    attrs = {
-        "tool": attr.label(cfg = "exec"),
-        "flag": attr.string(),
-        "deps": attr.label_list(),
-    },
-)
-`,
+				r = rule(
+				    implementation = _impl,
+				    attrs = {
+				        "tool": attr.label(cfg = "exec"),
+				        "flag": attr.string(),
+				        "deps": attr.label_list(),
+				    },
+				)
+			`),
 			want: []string{
 				"rule-attr-accessor-mismatch",
 				"rule-attr-accessor-mismatch",
@@ -483,31 +652,31 @@ r = rule(
 		},
 		{
 			name: "positive: ctx.files on non-label attrs",
-			src: `
-def _impl(ctx):
-    return [
-        ctx.files.s,
-        ctx.files.i,
-        ctx.files.b,
-        ctx.files.sl,
-        ctx.files.il,
-        ctx.files.sd,
-        ctx.files.sld,
-    ]
+			src: dedent(`
+				def _impl(ctx):
+				    return [
+				        ctx.files.s,
+				        ctx.files.i,
+				        ctx.files.b,
+				        ctx.files.sl,
+				        ctx.files.il,
+				        ctx.files.sd,
+				        ctx.files.sld,
+				    ]
 
-r = rule(
-    implementation = _impl,
-    attrs = {
-        "s": attr.string(),
-        "i": attr.int(),
-        "b": attr.bool(),
-        "sl": attr.string_list(),
-        "il": attr.int_list(),
-        "sd": attr.string_dict(),
-        "sld": attr.string_list_dict(),
-    },
-)
-`,
+				r = rule(
+				    implementation = _impl,
+				    attrs = {
+				        "s": attr.string(),
+				        "i": attr.int(),
+				        "b": attr.bool(),
+				        "sl": attr.string_list(),
+				        "il": attr.int_list(),
+				        "sd": attr.string_dict(),
+				        "sld": attr.string_list_dict(),
+				    },
+				)
+			`),
 			want: []string{
 				"rule-attr-accessor-mismatch",
 				"rule-attr-accessor-mismatch",
@@ -520,82 +689,69 @@ r = rule(
 		},
 		{
 			name: "negative: valid accessors including allow_single_file False and label_keyed_string_dict",
-			src: `
-def _impl(ctx):
-    return [
-        ctx.file.single_true,
-        ctx.file.single_list,
-        ctx.file.single_false,
-        ctx.executable.tool,
-        ctx.files.plain_label,
-        ctx.files.deps,
-        ctx.files.lksd,
-        ctx.files.toolchains,
-    ]
+			src: dedent(`
+				def _impl(ctx):
+				    return [
+				        ctx.file.single_true,
+				        ctx.file.single_list,
+				        ctx.file.single_false,
+				        ctx.executable.tool,
+				        ctx.files.plain_label,
+				        ctx.files.deps,
+				        ctx.files.lksd,
+				        ctx.files.toolchains,
+				    ]
 
-r = rule(
-    implementation = _impl,
-    attrs = {
-        "single_true": attr.label(allow_single_file = True),
-        "single_list": attr.label(allow_single_file = [".txt"]),
-        "single_false": attr.label(allow_single_file = False),
-        "tool": attr.label(executable = True, cfg = "exec"),
-        "plain_label": attr.label(),
-        "deps": attr.label_list(),
-        "lksd": attr.label_keyed_string_dict(),
-    },
-)
-`,
+				r = rule(
+				    implementation = _impl,
+				    attrs = {
+				        "single_true": attr.label(allow_single_file = True),
+				        "single_list": attr.label(allow_single_file = [".txt"]),
+				        "single_false": attr.label(allow_single_file = False),
+				        "tool": attr.label(executable = True, cfg = "exec"),
+				        "plain_label": attr.label(),
+				        "deps": attr.label_list(),
+				        "lksd": attr.label_keyed_string_dict(),
+				    },
+				)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: attr.label with kwargs has unknown flags so no FP",
-			src: `
-def _make(**kw):
-    def _impl(ctx):
-        return [ctx.file.src, ctx.executable.src]
-    return rule(implementation = _impl, attrs = {"src": attr.label(**kw)})
-`,
+			src: dedent(`
+				def _make(**kw):
+				    def _impl(ctx):
+				        return [ctx.file.src, ctx.executable.src]
+				    return rule(implementation = _impl, attrs = {"src": attr.label(**kw)})
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: hasattr suppresses accessor mismatch",
-			src: `
-def _impl(ctx):
-    if hasattr(ctx.file, "src"):
-        return [ctx.file.src]
-    return []
+			src: dedent(`
+				def _impl(ctx):
+				    if hasattr(ctx.file, "src"):
+				        return [ctx.file.src]
+				    return []
 
-r = rule(implementation = _impl, attrs = {"src": attr.label()})
-`,
+				r = rule(implementation = _impl, attrs = {"src": attr.label()})
+			`),
 			want: nil,
 		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := contractCodes(t, bazelBzlOptions(), "defs.bzl", tc.src)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("codes = %v, want %v", got, tc.want)
-			}
-		})
-	}
+	})
 }
 
 func TestBazelContracts_B1_RuleUnknownAttr(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		want []string
-	}{
+	runContractCases(t, bazelBzlOptions(), "defs.bzl", []contractCase{
 		{
 			name: "positive: unknown attr on ctx.attr, ctx.file, ctx.files, ctx.executable",
-			src: `
-def _impl(ctx):
-    return [ctx.attr.nope, ctx.file.nope, ctx.files.nope, ctx.executable.nope]
+			src: dedent(`
+				def _impl(ctx):
+				    return [ctx.attr.nope, ctx.file.nope, ctx.files.nope, ctx.executable.nope]
 
-r = rule(implementation = _impl, attrs = {"ok": attr.string()})
-`,
+				r = rule(implementation = _impl, attrs = {"ok": attr.string()})
+			`),
 			want: []string{
 				"rule-unknown-attr",
 				"rule-unknown-attr",
@@ -605,539 +761,513 @@ r = rule(implementation = _impl, attrs = {"ok": attr.string()})
 		},
 		{
 			name: "positive: unknown attr with merged dict literals via | and dict()",
-			src: `
-BASE = {"a": attr.string()}
+			src: dedent(`
+				BASE = {"a": attr.string()}
 
-def _impl(ctx):
-    return [ctx.attr.a, ctx.attr.b, ctx.attr.c, ctx.attr.missing]
+				def _impl(ctx):
+				    return [ctx.attr.a, ctx.attr.b, ctx.attr.c, ctx.attr.missing]
 
-r = rule(
-    implementation = _impl,
-    attrs = dict(BASE | {"b": attr.int()}, c = attr.bool()),
-)
-`,
+				r = rule(
+				    implementation = _impl,
+				    attrs = dict(BASE | {"b": attr.int()}, c = attr.bool()),
+				)
+			`),
 			want: []string{"rule-unknown-attr"},
 		},
 		{
 			name: "positive: unknown attr on repository_rule",
-			src: `
-def _impl(rctx):
-    _ = rctx.attr.name
-    _ = rctx.attr.repo_mapping
-    _ = rctx.attr.known
-    _ = rctx.attr.missing
+			src: dedent(`
+				def _impl(rctx):
+				    _ = rctx.attr.name
+				    _ = rctx.attr.repo_mapping
+				    _ = rctx.attr.known
+				    _ = rctx.attr.missing
 
-repo = repository_rule(implementation = _impl, attrs = {"known": attr.string()})
-`,
+				repo = repository_rule(implementation = _impl, attrs = {"known": attr.string()})
+			`),
 			want: []string{"rule-unknown-attr"},
 		},
 		{
 			name: "positive: unknown output when outputs is a closed dict literal",
-			src: `
-def _impl(ctx):
-    return [ctx.outputs.out, ctx.outputs.missing]
+			src: dedent(`
+				def _impl(ctx):
+				    return [ctx.outputs.out, ctx.outputs.missing]
 
-r = rule(implementation = _impl, outputs = {"out": "%{name}.out"})
-`,
+				r = rule(implementation = _impl, outputs = {"out": "%{name}.out"})
+			`),
 			want: []string{"rule-unknown-attr"},
 		},
 		{
 			name: "negative: all Bazel implicit attrs allowed on rule",
-			src: `
-def _impl(ctx):
-    return [
-        ctx.attr.name,
-        ctx.attr.tags,
-        ctx.attr.visibility,
-        ctx.attr.testonly,
-        ctx.attr.features,
-        ctx.attr.deprecation,
-        ctx.attr.compatible_with,
-        ctx.attr.target_compatible_with,
-        ctx.attr.exec_compatible_with,
-        ctx.attr.restricted_to,
-        ctx.attr.toolchains,
-        ctx.attr.exec_properties,
-        ctx.attr.aspect_hints,
-        ctx.attr.package_metadata,
-        ctx.attr.applicable_licenses,
-    ]
+			src: dedent(`
+				def _impl(ctx):
+				    return [
+				        ctx.attr.name,
+				        ctx.attr.tags,
+				        ctx.attr.visibility,
+				        ctx.attr.testonly,
+				        ctx.attr.features,
+				        ctx.attr.deprecation,
+				        ctx.attr.compatible_with,
+				        ctx.attr.target_compatible_with,
+				        ctx.attr.exec_compatible_with,
+				        ctx.attr.restricted_to,
+				        ctx.attr.toolchains,
+				        ctx.attr.exec_properties,
+				        ctx.attr.aspect_hints,
+				        ctx.attr.package_metadata,
+				        ctx.attr.applicable_licenses,
+				    ]
 
-r = rule(implementation = _impl, attrs = {})
-`,
+				r = rule(implementation = _impl, attrs = {})
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: test implicits and ctx.outputs.executable allowed when test=True",
-			src: `
-def _impl(ctx):
-    return [
-        ctx.attr.args,
-        ctx.attr.env,
-        ctx.attr.env_inherit,
-        ctx.attr.size,
-        ctx.attr.timeout,
-        ctx.attr.flaky,
-        ctx.attr.local,
-        ctx.attr.shard_count,
-        ctx.outputs.executable,
-    ]
+			src: dedent(`
+				def _impl(ctx):
+				    return [
+				        ctx.attr.args,
+				        ctx.attr.env,
+				        ctx.attr.env_inherit,
+				        ctx.attr.size,
+				        ctx.attr.timeout,
+				        ctx.attr.flaky,
+				        ctx.attr.local,
+				        ctx.attr.shard_count,
+				        ctx.outputs.executable,
+				    ]
 
-r = rule(implementation = _impl, test = True, outputs = {"log": "%{name}.log"})
-`,
+				r = rule(implementation = _impl, test = True, outputs = {"log": "%{name}.log"})
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: build_setting_default allowed when build_setting is set",
-			src: `
-def _impl(ctx):
-    return [ctx.attr.build_setting_default]
+			src: dedent(`
+				def _impl(ctx):
+				    return [ctx.attr.build_setting_default]
 
-r = rule(implementation = _impl, build_setting = config.string())
-`,
+				r = rule(implementation = _impl, build_setting = config.string())
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: ctx.outputs NOT flagged when outputs kwarg is omitted or callback",
-			src: `
-def _outputs(name):
-    return {"dyn": name + ".out"}
+			src: dedent(`
+				def _outputs(name):
+				    return {"dyn": name + ".out"}
 
-def _impl(ctx):
-    return [ctx.outputs.dyn, ctx.outputs.anything]
+				def _impl(ctx):
+				    return [ctx.outputs.dyn, ctx.outputs.anything]
 
-r1 = rule(implementation = _impl, outputs = _outputs)
+				r1 = rule(implementation = _impl, outputs = _outputs)
 
-def _impl2(ctx):
-    return [ctx.outputs.executable]
+				def _impl2(ctx):
+				    return [ctx.outputs.executable]
 
-r2 = rule(implementation = _impl2, executable = True)
-`,
+				r2 = rule(implementation = _impl2, executable = True)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: public exported impl skipped",
-			src: `
-def my_impl(ctx):
-    return [ctx.attr.other]
+			src: dedent(`
+				def my_impl(ctx):
+				    return [ctx.attr.other]
 
-r = rule(implementation = my_impl, attrs = {})
-`,
+				r = rule(implementation = my_impl, attrs = {})
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: rule with parent, initializer, or kwargs skipped",
-			src: `
-load(":base.bzl", "BaseRule")
+			src: dedent(`
+				load(":base.bzl", "BaseRule")
 
-def _impl_parent(ctx):
-    return [ctx.attr.inherited]
+				def _impl_parent(ctx):
+				    return [ctx.attr.inherited]
 
-r1 = rule(implementation = _impl_parent, parent = BaseRule, attrs = {})
+				r1 = rule(implementation = _impl_parent, parent = BaseRule, attrs = {})
 
-def _impl_init(ctx):
-    return [ctx.attr.from_init]
+				def _impl_init(ctx):
+				    return [ctx.attr.from_init]
 
-def _init(**kw):
-    return kw
+				def _init(**kw):
+				    return kw
 
-r2 = rule(implementation = _impl_init, initializer = _init, attrs = {})
+				r2 = rule(implementation = _impl_init, initializer = _init, attrs = {})
 
-def _impl_kw(ctx):
-    return [ctx.attr.extra]
+				def _impl_kw(ctx):
+				    return [ctx.attr.extra]
 
-def make_rule(**kw):
-    return rule(implementation = _impl_kw, attrs = {}, **kw)
-`,
+				def make_rule(**kw):
+				    return rule(implementation = _impl_kw, attrs = {}, **kw)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: multiple local rules sharing _impl union their schemas",
-			src: `
-def _impl(ctx):
-    return [ctx.attr.a, ctx.attr.b]
+			src: dedent(`
+				def _impl(ctx):
+				    return [ctx.attr.a, ctx.attr.b]
 
-r1 = rule(implementation = _impl, attrs = {"a": attr.string()})
-r2 = rule(implementation = _impl, attrs = {"b": attr.int()})
-`,
+				r1 = rule(implementation = _impl, attrs = {"a": attr.string()})
+				r2 = rule(implementation = _impl, attrs = {"b": attr.int()})
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: multiple rules sharing _impl skipped if any is non-literal",
-			src: `
-def _impl(ctx):
-    return [ctx.attr.dynamic]
+			src: dedent(`
+				def _impl(ctx):
+				    return [ctx.attr.dynamic]
 
-def make_extra(extra_attrs):
-    return rule(implementation = _impl, attrs = extra_attrs)
+				def make_extra(extra_attrs):
+				    return rule(implementation = _impl, attrs = extra_attrs)
 
-r1 = rule(implementation = _impl, attrs = {"a": attr.string()})
-`,
+				r1 = rule(implementation = _impl, attrs = {"a": attr.string()})
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: hasattr suppresses unknown attr",
-			src: `
-def _impl(ctx):
-    if hasattr(ctx.attr, "maybe"):
-        return [ctx.attr.maybe]
-    return []
+			src: dedent(`
+				def _impl(ctx):
+				    if hasattr(ctx.attr, "maybe"):
+				        return [ctx.attr.maybe]
+				    return []
 
-r = rule(implementation = _impl, attrs = {})
-`,
+				r = rule(implementation = _impl, attrs = {})
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: mutated module attrs dict is not treated as closed",
-			src: `
-ATTRS = {"a": attr.string()}
-ATTRS["b"] = attr.int()
+			src: dedent(`
+				ATTRS = {"a": attr.string()}
+				ATTRS["b"] = attr.int()
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: attrs dict changed by a loaded helper",
-			src: `
-load(":helpers.bzl", "helpers")
+			src: dedent(`
+				load(":helpers.bzl", "helpers")
 
-ATTRS = {"a": attr.string()}
-helpers.add(ATTRS)
+				ATTRS = {"a": attr.string()}
+				helpers.add(ATTRS)
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: attrs dict changed by a helper",
-			src: `
-ATTRS = {"a": attr.string()}
+			src: dedent(`
+				ATTRS = {"a": attr.string()}
 
-def _add(attrs):
-    attrs["b"] = attr.int()
+				def _add(attrs):
+				    attrs["b"] = attr.int()
 
-_add(ATTRS)
+				_add(ATTRS)
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: attrs dict changed by a helper with a keyword",
-			src: `
-ATTRS = {"a": attr.string()}
+			src: dedent(`
+				ATTRS = {"a": attr.string()}
 
-def _add(attrs):
-    attrs["b"] = attr.int()
+				def _add(attrs):
+				    attrs["b"] = attr.int()
 
-_add(attrs = ATTRS)
+				_add(attrs = ATTRS)
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: attrs dict changed through a second name",
-			src: `
-ATTRS = {"a": attr.string()}
-OTHER = ATTRS
-OTHER["b"] = attr.int()
+			src: dedent(`
+				ATTRS = {"a": attr.string()}
+				OTHER = ATTRS
+				OTHER["b"] = attr.int()
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: attrs dict changed in a loop",
-			src: `
-ATTRS = {"a": attr.string()}
+			src: dedent(`
+				ATTRS = {"a": attr.string()}
 
-def _add():
-    for attrs in [ATTRS]:
-        attrs["b"] = attr.int()
+				def _add():
+				    for attrs in [ATTRS]:
+				        attrs["b"] = attr.int()
 
-_add()
+				_add()
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: attrs dict changed as a default value",
-			src: `
-ATTRS = {"a": attr.string()}
+			src: dedent(`
+				ATTRS = {"a": attr.string()}
 
-def _add(attrs = ATTRS):
-    attrs["b"] = attr.int()
+				def _add(attrs = ATTRS):
+				    attrs["b"] = attr.int()
 
-_add()
+				_add()
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: attrs dict changed after a return",
-			src: `
-ATTRS = {"a": attr.string()}
+			src: dedent(`
+				ATTRS = {"a": attr.string()}
 
-def _get():
-    return ATTRS
+				def _get():
+				    return ATTRS
 
-_get()["b"] = attr.int()
+				_get()["b"] = attr.int()
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: attrs dict changed as a starred argument",
-			src: `
-ATTRS = {"a": attr.string()}
+			src: dedent(`
+				ATTRS = {"a": attr.string()}
 
-def _add(attrs):
-    attrs["b"] = attr.int()
+				def _add(attrs):
+				    attrs["b"] = attr.int()
 
-_add(*[ATTRS])
+				_add(*[ATTRS])
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: attrs dict changed by a loaded function named update",
-			src: `
-load(":helpers.bzl", "helpers")
+			src: dedent(`
+				load(":helpers.bzl", "helpers")
 
-ATTRS = {"a": attr.string()}
-helpers.update(ATTRS)
+				ATTRS = {"a": attr.string()}
+				helpers.update(ATTRS)
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: nil,
 		},
 		{
 			name: "positive: loops and strings only read the attrs dict",
-			src: `
-ATTRS = {"a": attr.string()}
-NAMES = [n for n in ATTRS]
-TEXT = ", ".join(ATTRS) + "{}".format(ATTRS)
+			src: dedent(`
+				ATTRS = {"a": attr.string()}
+				NAMES = [n for n in ATTRS]
+				TEXT = ", ".join(ATTRS) + "{}".format(ATTRS)
 
-def _names():
-    for name in ATTRS:
-        print(name)
+				def _names():
+				    for name in ATTRS:
+				        print(name)
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: []string{"rule-unknown-attr"},
 		},
 		{
 			name: "positive: a named attribute in a named dict keeps its type",
-			src: `
-SRC = attr.label()
-OTHER = SRC
-ATTRS = {"src": SRC, "other": OTHER}
+			src: dedent(`
+				SRC = attr.label()
+				OTHER = SRC
+				ATTRS = {"src": SRC, "other": OTHER}
 
-def _impl(ctx):
-    return [ctx.file.src, ctx.file.other]
+				def _impl(ctx):
+				    return [ctx.file.src, ctx.file.other]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: []string{"rule-attr-accessor-mismatch", "rule-attr-accessor-mismatch"},
 		},
 		{
 			name: "positive: calls that only read or copy the attrs dict",
-			src: `
-ATTRS = {"a": attr.string()}
-COPY = dict(ATTRS)
-MORE = {}
-MORE.update(ATTRS)
-print(ATTRS)
-r2 = rule(implementation = lambda ctx: [], attrs = ATTRS)
+			src: dedent(`
+				ATTRS = {"a": attr.string()}
+				COPY = dict(ATTRS)
+				MORE = {}
+				MORE.update(ATTRS)
+				print(ATTRS)
+				r2 = rule(implementation = lambda ctx: [], attrs = ATTRS)
 
-def _impl(ctx):
-    return [ctx.attr.b]
+				def _impl(ctx):
+				    return [ctx.attr.b]
 
-r = rule(implementation = _impl, attrs = ATTRS)
-`,
+				r = rule(implementation = _impl, attrs = ATTRS)
+			`),
 			want: []string{"rule-unknown-attr"},
 		},
 		{
 			name: "negative: _impl also passed to aspect escapes and is skipped",
-			src: `
-def _impl(ctx):
-    return [ctx.attr.aspect_only]
+			src: dedent(`
+				def _impl(ctx):
+				    return [ctx.attr.aspect_only]
 
-r = rule(implementation = _impl, attrs = {})
-a = aspect(implementation = _impl, attrs = {"aspect_only": attr.string()})
-`,
+				r = rule(implementation = _impl, attrs = {})
+				a = aspect(implementation = _impl, attrs = {"aspect_only": attr.string()})
+			`),
 			// B8 still flags aspect(implementation = _impl) because _impl takes 1 arg instead of 2,
 			// while B1 skips _impl because it escaped outside rule().
 			want: []string{"callback-signature-mismatch"},
 		},
 		{
 			name: "negative: shadowed rule is not predeclared",
-			src: `
-def rule(implementation, attrs = None):
-    return (implementation, attrs)
+			src: dedent(`
+				def rule(implementation, attrs = None):
+				    return (implementation, attrs)
 
-def _impl(ctx):
-    return [ctx.attr.anything]
+				def _impl(ctx):
+				    return [ctx.attr.anything]
 
-r = rule(implementation = _impl, attrs = {})
-`,
+				r = rule(implementation = _impl, attrs = {})
+			`),
 			want: nil,
 		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := contractCodes(t, bazelBzlOptions(), "defs.bzl", tc.src)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("codes = %v, want %v", got, tc.want)
-			}
-		})
-	}
+	})
 }
 
 func TestBazelContracts_B6_RunExecutableIsTarget(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		want []string
-	}{
+	runContractCases(t, bazelBzlOptions(), "defs.bzl", []contractCase{
 		{
 			name: "positive: executable = ctx.attr.<label_attr>",
-			src: `
-def _impl(ctx):
-    out = ctx.actions.declare_file("out")
-    ctx.actions.run(executable = ctx.attr.tool, outputs = [out])
-    return [DefaultInfo(files = depset([out]))]
+			src: dedent(`
+				def _impl(ctx):
+				    out = ctx.actions.declare_file("out")
+				    ctx.actions.run(executable = ctx.attr.tool, outputs = [out])
+				    return [DefaultInfo(files = depset([out]))]
 
-r = rule(
-    implementation = _impl,
-    attrs = {"tool": attr.label(executable = True, cfg = "exec")},
-)
-`,
+				r = rule(
+				    implementation = _impl,
+				    attrs = {"tool": attr.label(executable = True, cfg = "exec")},
+				)
+			`),
 			want: []string{"run-executable-is-target"},
 		},
 		{
 			name: "negative: executable = ctx.attr.<string_attr> is valid in Bazel",
-			src: `
-def _impl(ctx):
-    out = ctx.actions.declare_file("out")
-    ctx.actions.run(executable = ctx.attr.tool_path, outputs = [out])
-    return [DefaultInfo(files = depset([out]))]
+			src: dedent(`
+				def _impl(ctx):
+				    out = ctx.actions.declare_file("out")
+				    ctx.actions.run(executable = ctx.attr.tool_path, outputs = [out])
+				    return [DefaultInfo(files = depset([out]))]
 
-r = rule(
-    implementation = _impl,
-    attrs = {"tool_path": attr.string()},
-)
-`,
+				r = rule(
+				    implementation = _impl,
+				    attrs = {"tool_path": attr.string()},
+				)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: executable = ctx.executable.<label_attr> is valid",
-			src: `
-def _impl(ctx):
-    out = ctx.actions.declare_file("out")
-    ctx.actions.run(executable = ctx.executable.tool, outputs = [out])
-    return [DefaultInfo(files = depset([out]))]
+			src: dedent(`
+				def _impl(ctx):
+				    out = ctx.actions.declare_file("out")
+				    ctx.actions.run(executable = ctx.executable.tool, outputs = [out])
+				    return [DefaultInfo(files = depset([out]))]
 
-r = rule(
-    implementation = _impl,
-    attrs = {"tool": attr.label(executable = True, cfg = "exec")},
-)
-`,
+				r = rule(
+				    implementation = _impl,
+				    attrs = {"tool": attr.label(executable = True, cfg = "exec")},
+				)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: shared _impl where one rule uses attr.string and one uses attr.label",
-			src: `
-def _impl(ctx):
-    out = ctx.actions.declare_file("out")
-    ctx.actions.run(executable = ctx.attr.tool, outputs = [out])
-    return [DefaultInfo(files = depset([out]))]
+			src: dedent(`
+				def _impl(ctx):
+				    out = ctx.actions.declare_file("out")
+				    ctx.actions.run(executable = ctx.attr.tool, outputs = [out])
+				    return [DefaultInfo(files = depset([out]))]
 
-r1 = rule(implementation = _impl, attrs = {"tool": attr.label(executable = True, cfg = "exec")})
-r2 = rule(implementation = _impl, attrs = {"tool": attr.string()})
-`,
+				r1 = rule(implementation = _impl, attrs = {"tool": attr.label(executable = True, cfg = "exec")})
+				r2 = rule(implementation = _impl, attrs = {"tool": attr.string()})
+			`),
 			want: nil,
 		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := contractCodes(t, bazelBzlOptions(), "defs.bzl", tc.src)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("codes = %v, want %v", got, tc.want)
-			}
-		})
-	}
+	})
 }
 
 func TestBazelContracts_B14_CtxRepoCtxConfusion(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		want []string
-	}{
+	runContractCases(t, bazelBzlOptions(), "defs.bzl", []contractCase{
 		{
 			name: "positive: repository_rule using ctx.actions and ctx.outputs",
-			src: `
-def _repo_impl(ctx):
-    ctx.actions.write(ctx.outputs.out, "hi")
+			src: dedent(`
+				def _repo_impl(ctx):
+				    ctx.actions.write(ctx.outputs.out, "hi")
 
-repo = repository_rule(implementation = _repo_impl)
-`,
+				repo = repository_rule(implementation = _repo_impl)
+			`),
 			want: []string{"ctx-repo-ctx-confusion", "ctx-repo-ctx-confusion"},
 		},
 		{
 			name: "positive: build rule using repository_ctx methods",
-			src: `
-def _rule_impl(ctx):
-    ctx.download(url = "https://example.com", output = "a")
-    ctx.download_and_extract(url = "https://example.com")
-    ctx.execute(["echo", "hi"])
-    _ = ctx.which("sh")
-    return []
+			src: dedent(`
+				def _rule_impl(ctx):
+				    ctx.download(url = "https://example.com", output = "a")
+				    ctx.download_and_extract(url = "https://example.com")
+				    ctx.execute(["echo", "hi"])
+				    _ = ctx.which("sh")
+				    return []
 
-r = rule(implementation = _rule_impl)
-`,
+				r = rule(implementation = _rule_impl)
+			`),
 			want: []string{
 				"ctx-repo-ctx-confusion",
 				"ctx-repo-ctx-confusion",
@@ -1147,408 +1277,382 @@ r = rule(implementation = _rule_impl)
 		},
 		{
 			name: "negative: valid repository_ctx and valid rule ctx",
-			src: `
-def _repo_impl(rctx):
-    rctx.file("BUILD.bazel", "")
-    rctx.download(url = "https://example.com", output = "a")
-    rctx.execute(["true"])
-    _ = rctx.which("sh")
+			src: dedent(`
+				def _repo_impl(rctx):
+				    rctx.file("BUILD.bazel", "")
+				    rctx.download(url = "https://example.com", output = "a")
+				    rctx.execute(["true"])
+				    _ = rctx.which("sh")
 
-repo = repository_rule(implementation = _repo_impl)
+				repo = repository_rule(implementation = _repo_impl)
 
-def _rule_impl(ctx):
-    out = ctx.actions.declare_file("out")
-    ctx.actions.write(out, "hi")
-    return [DefaultInfo(files = depset([out]))]
+				def _rule_impl(ctx):
+				    out = ctx.actions.declare_file("out")
+				    ctx.actions.write(out, "hi")
+				    return [DefaultInfo(files = depset([out]))]
 
-r = rule(implementation = _rule_impl)
-`,
+				r = rule(implementation = _rule_impl)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: hasattr(ctx, ...) suppresses confusion",
-			src: `
-def _repo_impl(ctx):
-    if hasattr(ctx, "actions"):
-        ctx.actions.write("a", "b")
+			src: dedent(`
+				def _repo_impl(ctx):
+				    if hasattr(ctx, "actions"):
+				        ctx.actions.write("a", "b")
 
-repo = repository_rule(implementation = _repo_impl)
-`,
+				repo = repository_rule(implementation = _repo_impl)
+			`),
 			want: nil,
 		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := contractCodes(t, bazelBzlOptions(), "defs.bzl", tc.src)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("codes = %v, want %v", got, tc.want)
-			}
-		})
-	}
+	})
 }
 
 // --- Rule 4 (B7): provider-unknown-field ---
 
 func TestBazelContracts_B7_ProviderUnknownField(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		want []string
-	}{
+	runContractCases(t, bazelBzlOptions(), "defs.bzl", []contractCase{
 		{
 			name: "positive: unknown kwarg on list-fields provider",
-			src: `
-MyInfo = provider(fields = ["a", "b"])
+			src: dedent(`
+				MyInfo = provider(fields = ["a", "b"])
 
-def make():
-    return MyInfo(a = 1, c = 2)
-`,
+				def make():
+				    return MyInfo(a = 1, c = 2)
+			`),
 			want: []string{"provider-unknown-field"},
 		},
 		{
 			name: "positive: unknown kwarg on dict-fields provider",
-			src: `
-MyInfo = provider(fields = {"a": "doc a", "b": "doc b"})
+			src: dedent(`
+				MyInfo = provider(fields = {"a": "doc a", "b": "doc b"})
 
-def make():
-    return MyInfo(typo = 1)
-`,
+				def make():
+				    return MyInfo(typo = 1)
+			`),
 			want: []string{"provider-unknown-field"},
 		},
 		{
 			name: "positive: unknown field on v = MyInfo(...) and v = target[MyInfo]",
-			src: `
-MyInfo = provider(fields = ["a", "b"])
+			src: dedent(`
+				MyInfo = provider(fields = ["a", "b"])
 
-def use(target):
-    v1 = MyInfo(a = 1)
-    v2 = target[MyInfo]
-    return (v1.a, v1.missing1, v2.b, v2.missing2)
-`,
+				def use(target):
+				    v1 = MyInfo(a = 1)
+				    v2 = target[MyInfo]
+				    return (v1.a, v1.missing1, v2.b, v2.missing2)
+			`),
 			want: []string{"provider-unknown-field", "provider-unknown-field"},
 		},
 		{
 			name: "positive: _, _raw = provider(fields=..., init=...) checks _raw only",
-			src: `
-def _init(x):
-    return {"a": x}
+			src: dedent(`
+				def _init(x):
+				    return {"a": x}
 
-MyInfo, _raw = provider(fields = ["a"], init = _init)
+				MyInfo, _raw = provider(fields = ["a"], init = _init)
 
-def use():
-    _ = MyInfo(custom_arg = 1)
-    v = _raw(bad_kw = 2)
-    return v.bad_field
-`,
+				def use():
+				    _ = MyInfo(custom_arg = 1)
+				    v = _raw(bad_kw = 2)
+				    return v.bad_field
+			`),
 			want: []string{"provider-unknown-field", "provider-unknown-field"},
 		},
 		{
 			name: "negative: open provider without fields accepts anything",
-			src: `
-OpenInfo = provider(doc = "open")
+			src: dedent(`
+				OpenInfo = provider(doc = "open")
 
-def use(target):
-    v = OpenInfo(anything = 1)
-    v2 = target[OpenInfo]
-    return (v.whatever, v2.elsewhere)
-`,
+				def use(target):
+				    v = OpenInfo(anything = 1)
+				    v2 = target[OpenInfo]
+				    return (v.whatever, v2.elsewhere)
+			`),
 			want: nil,
 		},
 		{
 			name: "positive: a tuple with a second name cannot change",
-			src: `
-FIELDS = ("a",)
-SAME = FIELDS
-MyInfo = provider(fields = SAME)
+			src: dedent(`
+				FIELDS = ("a",)
+				SAME = FIELDS
+				MyInfo = provider(fields = SAME)
 
-def make():
-    return MyInfo(b = 1)
-`,
+				def make():
+				    return MyInfo(b = 1)
+			`),
 			want: []string{"provider-unknown-field"},
 		},
 		{
 			name: "negative: fields list that grows through a second name",
-			src: `
-FIELDS = ["a"]
-MORE = FIELDS
-MORE.append("b")
-MyInfo = provider(fields = FIELDS)
+			src: dedent(`
+				FIELDS = ["a"]
+				MORE = FIELDS
+				MORE.append("b")
+				MyInfo = provider(fields = FIELDS)
 
-def make():
-    return MyInfo(b = 1)
-`,
+				def make():
+				    return MyInfo(b = 1)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: constructor with **kwargs skipped",
-			src: `
-MyInfo = provider(fields = ["a"])
+			src: dedent(`
+				MyInfo = provider(fields = ["a"])
 
-def make(**kw):
-    return MyInfo(unknown = 1, **kw)
-`,
+				def make(**kw):
+				    return MyInfo(unknown = 1, **kw)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: reassigned variable skipped",
-			src: `
-MyInfo = provider(fields = ["a"])
+			src: dedent(`
+				MyInfo = provider(fields = ["a"])
 
-def use(flag, other):
-    v = MyInfo(a = 1)
-    if flag:
-        v = other
-    return v.extra
-`,
+				def use(flag, other):
+				    v = MyInfo(a = 1)
+				    if flag:
+				        v = other
+				    return v.extra
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: hasattr(v, field) suppresses unknown field",
-			src: `
-MyInfo = provider(fields = ["a"])
+			src: dedent(`
+				MyInfo = provider(fields = ["a"])
 
-def use(target):
-    v = target[MyInfo]
-    if hasattr(v, "legacy"):
-        return v.legacy
-    return v.a
-`,
+				def use(target):
+				    v = target[MyInfo]
+				    if hasattr(v, "legacy"):
+				        return v.legacy
+				    return v.a
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: dict lookup using provider as key is not target[MyInfo]",
-			src: `
-MyInfo = provider(fields = ["a"])
+			src: dedent(`
+				MyInfo = provider(fields = ["a"])
 
-def use():
-    table = {MyInfo: struct(extra = 1)}
-    v = table[MyInfo]
-    return v.extra
-`,
+				def use():
+				    table = {MyInfo: struct(extra = 1)}
+				    v = table[MyInfo]
+				    return v.extra
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: the result of a call can be a dict",
-			src: `
-MyInfo = provider(fields = ["a"])
+			src: dedent(`
+				MyInfo = provider(fields = ["a"])
 
-def _by_provider(targets):
-    return {MyInfo: [t for t in targets if MyInfo in t]}
+				def _by_provider(targets):
+				    return {MyInfo: [t for t in targets if MyInfo in t]}
 
-def use(targets):
-    direct = _by_provider(targets)[MyInfo]
-    direct.append(1)
-    groups = _by_provider(targets)
-    stored = groups[MyInfo]
-    stored.append(1)
-`,
+				def use(targets):
+				    direct = _by_provider(targets)[MyInfo]
+				    direct.append(1)
+				    groups = _by_provider(targets)
+				    stored = groups[MyInfo]
+				    stored.append(1)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: other dicts",
-			src: `
-load(":kinds.bzl", "LOADED")
+			src: dedent(`
+				load(":kinds.bzl", "LOADED")
 
-MyInfo = provider(fields = ["a"])
+				MyInfo = provider(fields = ["a"])
 
-KINDS = {MyInfo: struct(extra = 1)}
+				KINDS = {MyInfo: struct(extra = 1)}
 
-def use(targets, flag):
-    v1 = KINDS[MyInfo]
-    v2 = LOADED[MyInfo]
-    comprehension = {p: struct(extra = 1) for p in [MyInfo]}
-    v3 = comprehension[MyInfo]
-    either = {MyInfo: struct(extra = 1)} if flag else None
-    v4 = either[MyInfo]
-    joined = {} | {MyInfo: struct(extra = 1)}
-    v5 = joined[MyInfo]
-    return (v1.extra, v2.extra, v3.extra, v4.extra, v5.extra)
-`,
+				def use(targets, flag):
+				    v1 = KINDS[MyInfo]
+				    v2 = LOADED[MyInfo]
+				    comprehension = {p: struct(extra = 1) for p in [MyInfo]}
+				    v3 = comprehension[MyInfo]
+				    either = {MyInfo: struct(extra = 1)} if flag else None
+				    v4 = either[MyInfo]
+				    joined = {} | {MyInfo: struct(extra = 1)}
+				    v5 = joined[MyInfo]
+				    return (v1.extra, v2.extra, v3.extra, v4.extra, v5.extra)
+			`),
 			want: nil,
 		},
 		{
 			name: "positive: targets from attributes, loops and other variables",
-			src: `
-MyInfo = provider(fields = ["a"])
+			src: dedent(`
+				MyInfo = provider(fields = ["a"])
 
-def _impl(ctx):
-    dep = ctx.attr.dep
-    v1 = dep[MyInfo]
-    v2 = ctx.attr.deps[0][MyInfo]
-    for target in ctx.attr.deps:
-        v3 = target[MyInfo]
-        print(v3.missing)
-    v4 = getattr(ctx.attr, "dep")[MyInfo]
-    return (v1.missing, v2.missing, v4.missing)
-`,
-			want: []string{"provider-unknown-field", "provider-unknown-field", "provider-unknown-field", "provider-unknown-field"},
+				def _impl(ctx):
+				    dep = ctx.attr.dep
+				    v1 = dep[MyInfo]
+				    v2 = ctx.attr.deps[0][MyInfo]
+				    for target in ctx.attr.deps:
+				        v3 = target[MyInfo]
+				        print(v3.missing)
+				    v4 = getattr(ctx.attr, "dep")[MyInfo]
+				    return (v1.missing, v2.missing, v4.missing)
+			`),
+			want: []string{
+				"provider-unknown-field",
+				"provider-unknown-field",
+				"provider-unknown-field",
+				"provider-unknown-field",
+			},
 		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := contractCodes(t, bazelBzlOptions(), "defs.bzl", tc.src)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("codes = %v, want %v", got, tc.want)
-			}
-		})
-	}
+	})
 }
 
 // --- Rule 5 (B8): callback-signature-mismatch ---
 
 func TestBazelContracts_B8_CallbackSignatureMismatch(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		want []string
-	}{
+	runContractCases(t, bazelBzlOptions(), "defs.bzl", []contractCase{
 		{
 			name: "positive: rule impl taking 0 args or 2 required args",
-			src: `
-def _zero():
-    return []
+			src: dedent(`
+				def _zero():
+				    return []
 
-def _two(target, ctx):
-    return []
+				def _two(target, ctx):
+				    return []
 
-r1 = rule(implementation = _zero)
-r2 = rule(implementation = _two)
-`,
+				r1 = rule(implementation = _zero)
+				r2 = rule(implementation = _two)
+			`),
 			want: []string{"callback-signature-mismatch", "callback-signature-mismatch"},
 		},
 		{
 			name: "positive: repository_rule and module_extension impl taking 2 args",
-			src: `
-def _repo(a, b):
-    pass
+			src: dedent(`
+				def _repo(a, b):
+				    pass
 
-def _ext():
-    pass
+				def _ext():
+				    pass
 
-repo = repository_rule(implementation = _repo)
-ext = module_extension(implementation = _ext)
-`,
+				repo = repository_rule(implementation = _repo)
+				ext = module_extension(implementation = _ext)
+			`),
 			want: []string{"callback-signature-mismatch", "callback-signature-mismatch"},
 		},
 		{
 			name: "positive: aspect impl taking 1 arg or 3 args",
-			src: `
-def _one(ctx):
-    return []
+			src: dedent(`
+				def _one(ctx):
+				    return []
 
-def _three(target, ctx, extra):
-    return []
+				def _three(target, ctx, extra):
+				    return []
 
-a1 = aspect(implementation = _one)
-a2 = aspect(implementation = _three)
-`,
+				a1 = aspect(implementation = _one)
+				a2 = aspect(implementation = _three)
+			`),
 			want: []string{"callback-signature-mismatch", "callback-signature-mismatch"},
 		},
 		{
 			name: "positive: positional implementation argument",
-			src: `
-def _bad():
-    return []
+			src: dedent(`
+				def _bad():
+				    return []
 
-r = rule(_bad)
-`,
+				r = rule(_bad)
+			`),
 			want: []string{"callback-signature-mismatch"},
 		},
 		{
 			name: "positive: required keyword-only parameter",
-			src: `
-def _kwonly(ctx, *, flag):
-    return [ctx, flag]
+			src: dedent(`
+				def _kwonly(ctx, *, flag):
+				    return [ctx, flag]
 
-r = rule(implementation = _kwonly)
-`,
+				r = rule(implementation = _kwonly)
+			`),
 			want: []string{"callback-signature-mismatch"},
 		},
 		{
 			name: "negative: valid signatures including defaults, *args, **kwargs, optional kw-only",
-			src: `
-def _rule_ok(ctx):
-    return []
+			src: dedent(`
+				def _rule_ok(ctx):
+				    return []
 
-def _rule_default(ctx, extra = 1):
-    return []
+				def _rule_default(ctx, extra = 1):
+				    return []
 
-def _rule_varargs(*args):
-    return []
+				def _rule_varargs(*args):
+				    return []
 
-def _rule_kwargs(ctx, **kwargs):
-    return []
+				def _rule_kwargs(ctx, **kwargs):
+				    return []
 
-def _rule_opt_kwonly(ctx, *, flag = True):
-    return []
+				def _rule_opt_kwonly(ctx, *, flag = True):
+				    return []
 
-def _aspect_ok(target, ctx):
-    return []
+				def _aspect_ok(target, ctx):
+				    return []
 
-def _aspect_default(target, ctx, extra = None):
-    return []
+				def _aspect_default(target, ctx, extra = None):
+				    return []
 
-def _aspect_varargs(target, *args):
-    return []
+				def _aspect_varargs(target, *args):
+				    return []
 
-r1 = rule(implementation = _rule_ok)
-r2 = rule(implementation = _rule_default)
-r3 = rule(implementation = _rule_varargs)
-r4 = rule(implementation = _rule_kwargs)
-r5 = rule(implementation = _rule_opt_kwonly)
-repo = repository_rule(implementation = _rule_ok)
-ext = module_extension(implementation = _rule_ok)
-a1 = aspect(implementation = _aspect_ok)
-a2 = aspect(implementation = _aspect_default)
-a3 = aspect(implementation = _aspect_varargs)
-`,
+				r1 = rule(implementation = _rule_ok)
+				r2 = rule(implementation = _rule_default)
+				r3 = rule(implementation = _rule_varargs)
+				r4 = rule(implementation = _rule_kwargs)
+				r5 = rule(implementation = _rule_opt_kwonly)
+				repo = repository_rule(implementation = _rule_ok)
+				ext = module_extension(implementation = _rule_ok)
+				a1 = aspect(implementation = _aspect_ok)
+				a2 = aspect(implementation = _aspect_default)
+				a3 = aspect(implementation = _aspect_varargs)
+			`),
 			want: nil,
 		},
 		{
 			name: "negative: shadowed rule/aspect is not predeclared",
-			src: `
-def aspect(implementation):
-    return implementation
+			src: dedent(`
+				def aspect(implementation):
+				    return implementation
 
-def _one(ctx):
-    return [ctx]
+				def _one(ctx):
+				    return [ctx]
 
-a = aspect(implementation = _one)
-`,
+				a = aspect(implementation = _one)
+			`),
 			want: nil,
 		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := contractCodes(t, bazelBzlOptions(), "defs.bzl", tc.src)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("codes = %v, want %v", got, tc.want)
-			}
-		})
-	}
+	})
 }
 
 func TestBazelContracts_MessagesAreActionable(t *testing.T) {
-	diags := contractDiags(t, bazelBzlOptions(), "defs.bzl", `
-def _impl(ctx):
-    out = ctx.actions.declare_file("out")
-    ctx.actions.run(executable = ctx.attr.tool, outputs = [out])
-    return [ctx.file.tool, ctx.attr.unknown_one]
+	src := dedent(`
+		def _impl(ctx):
+		    out = ctx.actions.declare_file("out")
+		    ctx.actions.run(executable = ctx.attr.tool, outputs = [out])
+		    return [ctx.file.tool, ctx.attr.unknown_one]
 
-r = rule(
-    implementation = _impl,
-    attrs = {"tool": attr.label(executable = True)},
-)
-`)
+		r = rule(
+		    implementation = _impl,
+		    attrs = {"tool": attr.label(executable = True)},
+		)
+	`)
+
+	diags := contractDiags(t, bazelBzlOptions(), "defs.bzl", src)
+
 	wantCodes := []string{
 		"run-executable-is-target",
 		"rule-attr-accessor-mismatch",
 		"rule-unknown-attr",
 		"attr-executable-missing-cfg",
 	}
+
 	var gotCodes []string
 	for _, d := range diags {
 		gotCodes = append(gotCodes, d.Code)
@@ -1559,105 +1663,193 @@ r = rule(
 			t.Errorf("diagnostic %q has empty message", d.Code)
 		}
 	}
-	if !slices.Equal(gotCodes, wantCodes) {
-		t.Errorf("codes = %v, want %v (diags: %+v)", gotCodes, wantCodes, diags)
+
+	if diff := cmp.Diff(wantCodes, gotCodes); diff != "" {
+		t.Errorf("codes mismatch (-want +got):\n%s\ndiags: %+v", diff, diags)
 	}
 }
 
 func TestBazelContracts_IteratorAliases(t *testing.T) {
-	for _, tc := range []struct{ name, loop string }{
-		{"items", `for _, d in {"a": A}.items():`},
-		{"values", `for d in {"a": A}.values():`},
-		{"enumerate", `for _, d in enumerate([A]):`},
-		{"stored iterator", "pairs = enumerate([A])\n    for _, d in pairs:"},
-		{"nested", `for _, d in enumerate(reversed([A])):`},
-		{"reversed", `for d in reversed([A]):`},
-		{"zip", `for d, _ in zip([A], [1]):`},
-		{"list", `for d in list([A]):`},
-		{"tuple", `for d in tuple([A]):`},
-		{"sorted", `for d in sorted([A]):`},
-		{"lambda", `for d in [(lambda: A)()]:`},
-		{"named lambda", "get = lambda: A\n    for d in [get()]:"},
-		{"min", `for d in [min([A])]:`},
-		{"max", `for d in [max([A])]:`},
-	} {
+	loopCases := []struct {
+		name string
+		loop string
+	}{
+		{
+			name: "items",
+			loop: `for _, d in {"a": A}.items():`,
+		},
+		{
+			name: "values",
+			loop: `for d in {"a": A}.values():`,
+		},
+		{
+			name: "enumerate",
+			loop: `for _, d in enumerate([A]):`,
+		},
+		{
+			name: "stored iterator",
+			loop: "pairs = enumerate([A])\n    for _, d in pairs:",
+		},
+		{
+			name: "nested",
+			loop: `for _, d in enumerate(reversed([A])):`,
+		},
+		{
+			name: "reversed",
+			loop: `for d in reversed([A]):`,
+		},
+		{
+			name: "zip",
+			loop: `for d, _ in zip([A], [1]):`,
+		},
+		{
+			name: "list",
+			loop: `for d in list([A]):`,
+		},
+		{
+			name: "tuple",
+			loop: `for d in tuple([A]):`,
+		},
+		{
+			name: "sorted",
+			loop: `for d in sorted([A]):`,
+		},
+		{
+			name: "lambda",
+			loop: `for d in [(lambda: A)()]:`,
+		},
+		{
+			name: "named lambda",
+			loop: "get = lambda: A\n    for d in [get()]:",
+		},
+		{
+			name: "min",
+			loop: `for d in [min([A])]:`,
+		},
+		{
+			name: "max",
+			loop: `for d in [max([A])]:`,
+		},
+	}
+
+	for _, tc := range loopCases {
 		t.Run(tc.name, func(t *testing.T) {
-			src := `A = {"x": attr.string()}
-def _add():
-    ` + tc.loop + `
-        d["extra"] = attr.string()
-_add()
-def _impl(ctx):
-    print(ctx.attr.extra)
-    return []
-r = rule(implementation = _impl, attrs = A)
-`
+			src := fmt.Sprintf(dedent(`
+				A = {"x": attr.string()}
+				def _add():
+				    %s
+				        d["extra"] = attr.string()
+				_add()
+				def _impl(ctx):
+				    print(ctx.attr.extra)
+				    return []
+				r = rule(implementation = _impl, attrs = A)
+			`), tc.loop)
+
 			if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", src); slices.Contains(got, "rule-unknown-attr") {
 				t.Errorf("unexpected unknown attribute: %v", got)
 			}
 		})
 	}
-	provider := `FIELDS = {"x": "x"}
-def _add():
-    for _, d in enumerate([FIELDS]):
-        d["extra"] = "extra"
-_add()
-P = provider(fields = FIELDS)
-p = P(extra = 1)
-`
-	if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", provider); slices.Contains(got, "provider-unknown-field") {
-		t.Errorf("unexpected provider field: %v", got)
-	}
-	// A function's defaults run at definition time even if the body never runs.
-	defaults := `A = {"x": attr.string()}
-def _unused(value = A.update({"extra": attr.string()})):
-    pass
-def _impl(ctx):
-    print(ctx.attr.extra)
-    return []
-r = rule(implementation = _impl, attrs = A)
-`
-	if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", defaults); slices.Contains(got, "rule-unknown-attr") {
-		t.Errorf("ignored mutation in a default argument: %v", got)
-	}
-	for _, src := range []string{
-		`A = {"x": attr.string()}
-def _add():
-    for _, d in {"a": A}.items():
-        d["extra"] = attr.string()
-def _impl(ctx):
-    return ctx.attr.typo
-r = rule(implementation = _impl, attrs = A)
-`,
-		`A = {"x": attr.string()}
-first_key = min(A)
-def _impl(ctx):
-    return ctx.attr.typo
-r = rule(implementation = _impl, attrs = A)
-`,
-		`A = {"x": attr.string()}
-def _impl(ctx):
-    return ctx.attr.typo
-r = rule(implementation = _impl, attrs = A)
-`,
-		`A = {"x": attr.string()}
-def _read():
-    print(len([A]))
-def _impl(ctx):
-    return ctx.attr.typo
-r = rule(implementation = _impl, attrs = A)
-`,
-		`A = {"x": attr.string()}
-def _read(enumerate):
-    for x in enumerate([1]):
-        print(x)
-def _impl(ctx):
-    return ctx.attr.typo
-r = rule(implementation = _impl, attrs = A)
-`,
-	} {
-		if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", src); !slices.Contains(got, "rule-unknown-attr") {
-			t.Errorf("missing real typo: %v", got)
+
+	t.Run("provider fields mutated via enumerate", func(t *testing.T) {
+		src := dedent(`
+			FIELDS = {"x": "x"}
+			def _add():
+			    for _, d in enumerate([FIELDS]):
+			        d["extra"] = "extra"
+			_add()
+			P = provider(fields = FIELDS)
+			p = P(extra = 1)
+		`)
+
+		if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", src); slices.Contains(got, "provider-unknown-field") {
+			t.Errorf("unexpected provider field: %v", got)
 		}
+	})
+
+	// A function's defaults run at definition time even if the body never runs.
+	t.Run("default argument mutates attrs dict", func(t *testing.T) {
+		src := dedent(`
+			A = {"x": attr.string()}
+			def _unused(value = A.update({"extra": attr.string()})):
+			    pass
+			def _impl(ctx):
+			    print(ctx.attr.extra)
+			    return []
+			r = rule(implementation = _impl, attrs = A)
+		`)
+
+		if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", src); slices.Contains(got, "rule-unknown-attr") {
+			t.Errorf("ignored mutation in a default argument: %v", got)
+		}
+	})
+
+	typoCases := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "uncalled mutating helper still reports typo",
+			src: dedent(`
+				A = {"x": attr.string()}
+				def _add():
+				    for _, d in {"a": A}.items():
+				        d["extra"] = attr.string()
+				def _impl(ctx):
+				    return ctx.attr.typo
+				r = rule(implementation = _impl, attrs = A)
+			`),
+		},
+		{
+			name: "min over dict keys still reports typo",
+			src: dedent(`
+				A = {"x": attr.string()}
+				first_key = min(A)
+				def _impl(ctx):
+				    return ctx.attr.typo
+				r = rule(implementation = _impl, attrs = A)
+			`),
+		},
+		{
+			name: "plain closed dict reports typo",
+			src: dedent(`
+				A = {"x": attr.string()}
+				def _impl(ctx):
+				    return ctx.attr.typo
+				r = rule(implementation = _impl, attrs = A)
+			`),
+		},
+		{
+			name: "read-only len helper still reports typo",
+			src: dedent(`
+				A = {"x": attr.string()}
+				def _read():
+				    print(len([A]))
+				def _impl(ctx):
+				    return ctx.attr.typo
+				r = rule(implementation = _impl, attrs = A)
+			`),
+		},
+		{
+			name: "shadowed enumerate parameter still reports typo",
+			src: dedent(`
+				A = {"x": attr.string()}
+				def _read(enumerate):
+				    for x in enumerate([1]):
+				        print(x)
+				def _impl(ctx):
+				    return ctx.attr.typo
+				r = rule(implementation = _impl, attrs = A)
+			`),
+		},
+	}
+
+	for _, tc := range typoCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := contractCodes(t, bazelBzlOptions(), "defs.bzl", tc.src); !slices.Contains(got, "rule-unknown-attr") {
+				t.Errorf("missing real typo: %v", got)
+			}
+		})
 	}
 }
