@@ -3,11 +3,10 @@
 # skycheck is for code that fails, skylint for code that could be better.
 #
 # BAZEL selects the program: BAZEL=/path/to/bazel tools/boundary-probe.sh
+# It needs Bazel 7 or later, and the network for Bazel's own modules.
 set -euo pipefail
 bazel=$(command -v "${BAZEL:-bazel}")
-version=$("$bazel" --version </dev/null)
-version=${version#bazel }
-major=${version%%.*}
+[[ $bazel == /* ]] || bazel=$PWD/$bazel
 
 tmp=$(mktemp -d)
 cleanup() {
@@ -19,12 +18,21 @@ mkdir -p "$tmp/work" "$tmp/output"
 cd "$tmp/work"
 printf 'module(name = "boundary_probe")\n' >MODULE.bazel
 
+# Bazelisk chooses the version by directory, so ask in the one of the query.
+version=$("$bazel" --version </dev/null)
+version=${version#bazel }
+major=${version%%.*}
+if [[ ! $major =~ ^[0-9]+$ || $major -lt 7 ]]; then
+  echo "boundary probe requires Bazel 7 or later, got: $version" >&2
+  exit 1
+fi
+
 names=()
 since=()
 messages=()
 
 # add NAME SINCE MESSAGE BZL [BUILD]
-# SINCE is the first major version that rejects the code, or "never".
+# SINCE is the first major version from 7 on that rejects the code, or "never".
 # MESSAGE is a part of Bazel's error.
 add() {
   names+=("$1")
@@ -32,7 +40,8 @@ add() {
   messages+=("$3")
   mkdir "$1"
   printf '%s\n' "$4" >"$1/defs.bzl"
-  printf '%s\n' "${5:-$call_run}" >"$1/BUILD.bazel"
+  # Bazel prints this last target only if it has read the whole file.
+  printf '%s\nfilegroup(name = "loaded")\n' "${5:-$call_run}" >"$1/BUILD.bazel"
 }
 
 noop='def run():
@@ -89,8 +98,10 @@ add build_global_set_twice never '' "$noop" 'x = 1
 x = 2'
 
 log=$tmp/log
-"$bazel" --batch --output_user_root="$tmp/output" --host_jvm_args=-Xmx768m query --keep_going \
-  --noshow_progress --color=no //... >/dev/null 2>"$log" </dev/null || true
+targets=$tmp/targets
+status=0
+"$bazel" --batch --ignore_all_rc_files --output_user_root="$tmp/output" --host_jvm_args=-Xmx768m query --keep_going \
+  --noshow_progress --color=no //... >"$targets" 2>"$log" </dev/null || status=$?
 
 # The part of the log about one package. Each error starts with "ERROR:".
 errors_of() {
@@ -106,6 +117,11 @@ errors_of() {
 }
 
 failed=0
+# 3 means that some packages have errors and Bazel finished the others.
+if [[ $status -ne 3 ]]; then
+  echo "bazel query: want exit status 3, got $status" >&2
+  failed=1
+fi
 for i in "${!names[@]}"; do
   name=${names[$i]}
   errors=$(errors_of "$name")
@@ -119,9 +135,14 @@ for i in "${!names[@]}"; do
     echo "$name: should load, got:" >&2
     printf '%s\n' "$errors" >&2
     failed=1
+  elif ! grep -Fxq "//$name:loaded" "$targets"; then
+    echo "$name: should load, but Bazel did not list its targets" >&2
+    failed=1
   fi
 done
 if [[ $failed -ne 0 ]]; then
+  echo 'Log of bazel query:' >&2
+  cat "$log" >&2
   echo "Bazel $version boundary probe failed" >&2
   exit 1
 fi
