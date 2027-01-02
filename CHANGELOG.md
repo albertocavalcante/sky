@@ -9,86 +9,115 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ## Unreleased
 
+## v0.1.0-rc.5 (2027-01-02)
+
+[Download](https://github.com/albertocavalcante/sky/releases/tag/v0.1.0-rc.5) ·
+[All changes](https://github.com/albertocavalcante/sky/compare/v0.1.0-rc.4...v0.1.0-rc.5)
+
+Find References now also lists uses in other files, and the debugger can run
+tests with fixtures. Several fixes stop `sky test`, `skydap` and `sky fmt` from
+reporting success when something was wrong.
+
 ### Added
 
+- **`sky edit remove deps`** previews the removal of one local dependency from a
+  Bazel `java_library` and writes nothing. It is in the all-in-one `sky` program. See
+  the [examples](https://github.com/albertocavalcante/sky/blob/main/README.md#working-alongside-bazel-tools).
+  If you have a plugin named `edit`, run it with `sky plugin run edit`.
 - **skyls** offers to remove the dependency under the cursor in a Bazel
-  `java_library` in editors that support versioned edits. In a `select()`,
-  it edits only the selected branch.
-- **`sky edit remove deps`** in the full bundle previews removal of one
-  local dependency from a Java library. Use `sky plugin run edit` to run
-  an installed plugin named `edit`.
-- **`skydap`** can debug tests with fixtures from the test file or
-  `conftest.star`. Set `useTestFixtures` to `true` in a trusted test launch.
-- A [dialect file](https://albertocavalcante.github.io/sky/reference/dialect-files/#format-style)
-  can set `format_style = "lucicfg"`. **skyfmt** and the editor then match
-  the brackets of `lucicfg fmt`, so the two no longer undo each other.
-  `format_style = "buildifier@10.2"` does this for buildifier 10.1 and 10.2, and
-  for 8.5 unless a comment stands before the `)` of a `def`.
+  `java_library`. In a `select()`, it edits only the selected branch. The editor
+  must support versioned edits.
+- **skyls:** Go to Definition opens the target of Buck2 labels without a cell, such
+  as `//lib:hello`, and of `:hello` in a build file.
+- **skydap** can debug tests with fixtures from the test file or `conftest.star`. Set
+  [`useTestFixtures`](https://albertocavalcante.github.io/sky/tools/skydap/#debug-a-test-with-fixtures)
+  to `true` in the launch configuration. This runs the `conftest.star` files, so use
+  it only in a project that you trust.
+- **skyfmt** and the editor can match the closing brackets of `lucicfg fmt` or of
+  buildifier 10.1 and 10.2, so the two formatters no longer undo each other. Set
+  [`format_style`](https://albertocavalcante.github.io/sky/reference/dialect-files/#format-style)
+  to `"lucicfg"` or `"buildifier@10.2"` in a dialect file. The second also matches
+  buildifier 8.5, unless a comment stands before the `)` of a `def`. Dialect files do not
+  apply to Bazel's own `BUILD` and `.bzl` files.
+- New guides explain how to
+  [debug Bazel and Buck2](https://albertocavalcante.github.io/sky/debugging/) code.
 
 ### Changed
 
-- The help and guides of **skycheck** and **skylint** say which one to use:
-  skycheck finds code that will fail, skylint finds code that could be better.
-  What they report has not changed.
+- **`skyfmt -w`** writes nothing and exits with status 2 if it cannot read or parse a
+  dialect file of the project. It printed only a note, and could sort files that are
+  not Bazel's. The editor does not format such a project either, unless it read a valid
+  version of the file since it started.
+- **skydap** refuses to debug a test when `skytest` might run it with other values: if the
+  test has declared parameter cases, or if a fixture could replace a default and
+  `useTestFixtures` is off. Before, the debugger could pass a test that fails.
+- The help and guides of **skycheck** and **skylint** say which one to use: skycheck finds
+  code that will fail, skylint finds code that could be better. What they report has not
+  changed.
 
 ### Fixed
 
-- **skyfmt**, **skytest**, **skyrepl** and **sky-ci** fail if they cannot
-  write to standard output, for example on a full disk. They used to exit 0
-  with an empty or cut file.
-- **skyls** finds references in the workspace files that load the symbol, also
-  under an alias. It used to list only those in the current file.
-- **`skyquery compare`** and the `--buck2-label` flag of **`skydap`** accept
-  target names such as `sub/file.txt` and `a=b`, and `compare` also accepts
-  `a+b`. They refused them as invalid labels.
-- **`skytest -github`** names the right file when a test file has a syntax
-  error or an undefined name, so GitHub can show the error on its line.
-  `-json` now has the `line` for these errors too.
-- **`skyfmt -w`** writes nothing if it cannot read or parse a dialect file of the
-  project. It printed only a note, and could sort files that are not Bazel's.
-  The editor does not format such a project either, unless it read a valid version
-  of the file since it started.
-- In VS Code, pressing Enter after a block header with a trailing comment,
-  such as `def welcome(name):  # helper`, indents the next line. A comment
-  that ends in a colon no longer does.
-- VS Code preserves test outcomes when selected coverage misses a threshold,
-  and labels the threshold diagnostic with its selection scope.
-- VS Code’s **Run Test** and **Debug Test** commands reject non-test
-  targets before saving the file or launching a process.
-- Running tests in VS Code leaves the coverage report configured in
-  `sky.toml` intact, even when running one test or one file.
-- Starting a valid test from Sky’s palette or inline actions no longer
-  requests a save of other editors. Find **Run Test** results in the
-  **Sky - Test Results** output channel.
-- VS Code finds tests that use the `prefix` under `[test]` in `sky.toml`.
-  Previously, it showed only `test_*` functions.
-- VS Code refreshes language-server workspace roots when folders are added
-  or removed, so definitions use the current workspace.
-- VS Code updates Bazel load errors in open files as soon as `.bazelignore`
-  is created or edited.
+**Output**
 
-- `sky test . hello_test.star::test_greet` runs every test found by `.` once.
-  Adding a named test can no longer hide failures in the same file.
-- When a custom prefix matches no tests, `sky test` shows where the prefix
-  came from and how to try the default.
+- **skyfmt**, **skytest**, **skyrepl** and **sky-ci** fail if they cannot write to standard
+  output, for example on a full disk. They exited with status 0, so a command such as
+  `skyfmt f > f.new && mv f.new f` could replace a file with an empty or cut one.
 
-- **`sky check` and editor hovers** account for values added to lists and
-  dictionaries. After `cups = [1]` and `cups.append("tea")`, Sky shows
-  `list[int | string]` on reads and accepts `cups[1].upper()`.
-- **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
-  and provider fields added through loops such as `enumerate([attrs])` or
-  a dictionary literal's `.items()`.
-- **`skyls`** opens the target of Buck2 labels without a cell, such as
-  `//lib:hello`, and of `:hello` in a build file.
+**Editor and checks**
+
+- **skyls:** Find References lists the uses in the workspace files that load the symbol,
+  also under an alias. It listed only those in the current file. Rename still edits only
+  the current file.
 - **`skycheck` and `skyls`** no longer report names from Bazel's
   `tools/build_rules/prelude_bazel` as undefined in `BUILD` files.
-- **`skydap`** directs you to `skytest` for tests with declared parameter cases.
-  Previously, it could report a pass using the default argument without running a case.
-- **`skydap`** stops when a fixture could override a test parameter's default
-  and fixture execution is off. Previously, the debugger could pass a failing test.
+- **`skycheck` and `skyls`** take into account the values that a file adds to a list or
+  dictionary. After `cups = [1]` and `cups.append("tea")`, hover shows
+  `list[int | string]`, and `cups[1].upper()` gives no warning.
+- **`skycheck` and `skyls`** no longer report Bazel rule attributes and provider fields as
+  unknown if a loop adds them, such as one over `enumerate([attrs])` or the `.items()` of
+  a dictionary literal.
 
-- **`sky test`** includes unmatched selections in saved reports. `sky ci`
-  rejects the incomplete run, and `-coverage` leaves no partial profile.
+**Tests**
+
+- **skytest** runs all the tests of a path when you also name one of them.
+  `sky test . hello_test.star::test_greet` ran only `test_greet` from that file, and could
+  pass although another test there fails.
+- **skytest** counts a test name, or a `-k` or `-m` filter, that matches nothing as a
+  failure in its reports, so `sky ci` rejects them. `-json` lists these in
+  `selection_errors`. With `-coverage`, such a run leaves no profile.
+- **`skytest -github`** names the right file for a syntax error or an undefined name, so
+  GitHub can show the error on its line. `-json` now has the `line` of these errors too.
+- **skytest** says where the prefix comes from and how to try the default if a custom
+  prefix matches no tests.
+
+**Labels**
+
+- **`skyquery compare`** and the `--buck2-label` flag of **skydap** accept target names such
+  as `sub/file.txt` and `a=b`, and `compare` also accepts `a+b`. They refused them as
+  invalid labels.
+
+### VS Code extension
+
+The extension is not in the release archives. See
+[how to install it](https://github.com/albertocavalcante/sky/blob/main/editors/code/README.md#installation).
+
+- It finds tests that use the `prefix` under `[test]` in `sky.toml`. It showed only `test_*`
+  functions.
+- **Run Test** from the Command Palette or above a test shows results in the
+  **Sky - Test Results** output channel, and you can cancel a run. Starting a test there no
+  longer asks to save other files.
+- **Run Test** and **Debug Test** reject a target that is not a test before they save the
+  file or start a process.
+- Running tests keeps the coverage report that `sky.toml` configures. It was replaced, even
+  by a run of one test. These runs also no longer check `fail_under`. Use the command line
+  for that.
+- A test that passes stays passed if the coverage of the selected tests is below the
+  threshold. The message says which tests the percentage is for.
+- Enter after a block header with a comment, such as `def welcome(name):  # helper`, indents
+  the next line. Enter after a comment that ends in a colon no longer does.
+- Go to Definition uses the current folders after you add one to the workspace or remove
+  one.
+- Load errors in open files update as soon as you create or edit `.bazelignore`.
 
 ## v0.1.0-rc.4 (2027-01-02)
 
