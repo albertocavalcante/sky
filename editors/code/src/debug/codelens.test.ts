@@ -133,7 +133,10 @@ describe("Run Test command", () => {
     expect(mocks.executeTask).toHaveBeenCalledOnce();
     expect(mocks.executeTask).toHaveBeenCalledWith(
       expect.objectContaining({
-        execution: expect.objectContaining({ process: "skytest", args: expected }),
+        execution: expect.objectContaining({
+          process: "skytest",
+          args: ["-coverage=false", ...expected],
+        }),
       })
     );
   });

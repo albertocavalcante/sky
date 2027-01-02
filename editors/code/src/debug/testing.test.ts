@@ -41,8 +41,8 @@ const mocks = vi.hoisted(() => ({
   profile: vi.fn(),
   publish: vi.fn(),
   collect: vi.fn(
-    async (_uri: vscode.Uri, _cwd: string, invoke: (args: string[]) => Promise<unknown>) =>
-      invoke(["-coverage", "-coverprofile=private.json"])
+    async (_uri: vscode.Uri, _cwd: string, invoke: (profile: string) => Promise<unknown>) =>
+      invoke("private.json")
   ),
   invalidate: vi.fn(),
   open: vi.fn(),
@@ -222,7 +222,11 @@ describe("VS Code Testing", () => {
     }
     await start([root]);
     expect(mocks.path).toHaveBeenCalledWith(other);
-    expect(execute.mock.calls[0]?.[1]).toEqual(["-json", "/a b/test_closed.star::test_tag"]);
+    expect(execute.mock.calls[0]?.[1]).toEqual([
+      "-json",
+      "-coverage=false",
+      "/a b/test_closed.star::test_tag",
+    ]);
     expect(run.passed).toHaveBeenCalledOnce();
   });
 
@@ -247,7 +251,11 @@ describe("VS Code Testing", () => {
     await start([target]);
     expect(mocks.read).toHaveBeenCalledOnce();
     expect(execute).toHaveBeenCalledOnce();
-    expect(execute.mock.calls[0]?.[1]).toEqual(["-json", "/a b/543_test.star::test_tag"]);
+    expect(execute.mock.calls[0]?.[1]).toEqual([
+      "-json",
+      "-coverage=false",
+      "/a b/543_test.star::test_tag",
+    ]);
   });
 
   it("never runs a closed file if its path changed since it was expanded", async () => {
@@ -425,7 +433,7 @@ describe("VS Code Testing", () => {
     await start([...items.values()].slice(0, 1));
     expect(execute).toHaveBeenCalledExactlyOnceWith(
       "/bin/skytest",
-      ["-json", "/a b/image_test.star::test_tag"],
+      ["-json", "-coverage=false", "/a b/image_test.star::test_tag"],
       expect.objectContaining({ cwd: "/a b" }),
       expect.any(Function)
     );
@@ -464,7 +472,7 @@ describe("VS Code Testing", () => {
 
   it("keeps a real failure when skytest did not write a coverage profile", async () => {
     mocks.collect.mockImplementationOnce(async (_uri, _cwd, invoke) => {
-      await invoke(["-coverage"]);
+      await invoke("private.json");
       throw new Error("missing profile");
     });
     execute.mockImplementationOnce((_cmd, _args, _opts, done) => {
@@ -565,7 +573,12 @@ describe("VS Code Testing", () => {
     await start();
     expect(execute).toHaveBeenCalledExactlyOnceWith(
       "/bin/skytest",
-      ["-json", "/a b/image_test.star::test_tag", "/a b/image_test.star::test_tag_more"],
+      [
+        "-json",
+        "-coverage=false",
+        "/a b/image_test.star::test_tag",
+        "/a b/image_test.star::test_tag_more",
+      ],
       expect.objectContaining({ cwd: "/a b" }),
       expect.any(Function)
     );
@@ -586,7 +599,11 @@ describe("VS Code Testing", () => {
     });
     await start([...one, ...one]);
     expect(run.passed).toHaveBeenCalledOnce();
-    expect(execute.mock.calls[0]?.[1]).toEqual(["-json", "/a b/image_test.star::test_tag"]);
+    expect(execute.mock.calls[0]?.[1]).toEqual([
+      "-json",
+      "-coverage=false",
+      "/a b/image_test.star::test_tag",
+    ]);
   });
 
   it("does not invent passes for missing selectors in a partial report", async () => {
@@ -632,8 +649,18 @@ describe("VS Code Testing", () => {
     await start();
     expect(document.save).toHaveBeenCalledOnce();
     expect(execute.mock.calls.map((call) => call[1])).toEqual([
-      ["-json", "/a b/image_test.star::test_tag", "/a b/image_test.star::test_tag_more"],
-      ["-json", "/other/test_more.star::test_tag", "/other/test_more.star::test_tag_more"],
+      [
+        "-json",
+        "-coverage=false",
+        "/a b/image_test.star::test_tag",
+        "/a b/image_test.star::test_tag_more",
+      ],
+      [
+        "-json",
+        "-coverage=false",
+        "/other/test_more.star::test_tag",
+        "/other/test_more.star::test_tag_more",
+      ],
     ]);
     expect(run.passed).toHaveBeenCalledTimes(4);
   });

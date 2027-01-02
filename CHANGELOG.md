@@ -13,6 +13,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - VS Code’s **Run Test** and **Debug Test** commands reject non-test
   targets before saving the file or launching a process.
+- Running tests in VS Code leaves the coverage report configured in
+  `sky.toml` intact, even when running one test or one file.
 
 - **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
   and provider fields added through loops such as `enumerate([attrs])` or

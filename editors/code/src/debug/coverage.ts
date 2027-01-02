@@ -79,7 +79,7 @@ export class CoverageRun {
   async collect(
     uri: vscode.Uri,
     cwd: string,
-    invoke: (args: string[]) => Promise<void>,
+    invoke: (profile: string) => Promise<void>,
     current: () => boolean
   ): Promise<void> {
     if (!current()) {
@@ -98,7 +98,7 @@ export class CoverageRun {
           this.changes.delete(file);
         }
       }
-      await invoke(["-coverage", `-coverprofile=${profile}`]);
+      await invoke(profile);
       if (!current()) {
         return;
       }
