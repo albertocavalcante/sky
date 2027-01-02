@@ -4,6 +4,11 @@ import { registerTestCodeLens } from "./codelens";
 
 const mocks = vi.hoisted(() => ({
   executeTask: vi.fn(),
+  executeFile: vi.fn(),
+  output: { show: vi.fn(), appendLine: vi.fn(), dispose: vi.fn() },
+  cancel: vi.fn(),
+  cancelDispose: vi.fn(),
+  cancelled: false,
   startDebugging: vi.fn(),
   executeCommand: vi.fn(),
   showWarningMessage: vi.fn(),
@@ -16,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   configure: vi.fn(),
   enabled: undefined as boolean | undefined,
 }));
+
+vi.mock("node:child_process", () => ({ execFile: mocks.executeFile }));
 
 vi.mock("vscode", () => ({
   ["Disposable"]: class {
@@ -60,7 +67,17 @@ vi.mock("vscode", () => ({
     }),
     textDocuments: mocks.documents,
   },
+  ["ProgressLocation"]: { ["Notification"]: 15 },
   window: {
+    createOutputChannel: (): typeof mocks.output => mocks.output,
+    withProgress: async (
+      _options: unknown,
+      start: (progress: unknown, token: unknown) => Promise<void>
+    ): Promise<void> =>
+      start(
+        {},
+        { isCancellationRequested: mocks.cancelled, onCancellationRequested: mocks.cancel }
+      ),
     get activeTextEditor(): { document: vscode.TextDocument } | undefined {
       return mocks.documents[0] && { document: mocks.documents[0] };
     },
@@ -74,23 +91,6 @@ vi.mock("vscode", () => ({
   debug: { startDebugging: mocks.startDebugging },
   commands: { executeCommand: mocks.executeCommand },
   languages: { registerCodeLensProvider: mocks.register },
-  ["ProcessExecution"]: class ProcessExecution {
-    constructor(
-      public process: string,
-      public args: string[],
-      public options?: unknown
-    ) {}
-  },
-  ["Task"]: class Task {
-    constructor(
-      public definition: unknown,
-      public scope: unknown,
-      public name: string,
-      public source: string,
-      public execution: unknown
-    ) {}
-  },
-  ["TaskScope"]: { ["Workspace"]: 2 },
   tasks: { executeTask: mocks.executeTask },
 }));
 
@@ -99,6 +99,13 @@ import * as vscode from "vscode";
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.documents.length = 0;
+  mocks.cancelled = false;
+  mocks.cancel.mockReturnValue({ dispose: mocks.cancelDispose });
+  mocks.executeFile.mockImplementation(
+    (_cmd, _args, _opts, done: (err: Error | null, out: string, errText: string) => void) => {
+      done(null, "PASS  test_value", "");
+    }
+  );
   mocks.trusted = true;
   mocks.remoteName = undefined;
   mocks.startDebugging.mockResolvedValue(false);
@@ -130,15 +137,19 @@ describe("Run Test command", () => {
       vscode.Uri.file("/workspace with spaces/a_test.star"),
       name
     );
-    expect(mocks.executeTask).toHaveBeenCalledOnce();
-    expect(mocks.executeTask).toHaveBeenCalledWith(
-      expect.objectContaining({
-        execution: expect.objectContaining({
-          process: "skytest",
-          args: ["-coverage=false", ...expected],
-        }),
-      })
+    expect(mocks.executeTask).not.toHaveBeenCalled();
+    expect(mocks.executeFile).toHaveBeenCalledOnce();
+    expect(mocks.executeFile).toHaveBeenCalledWith(
+      "skytest",
+      ["-coverage=false", ...expected],
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.any(Function)
     );
+    expect(mocks.output.appendLine).toHaveBeenCalledWith(
+      expect.stringContaining("PASS  test_value")
+    );
+    expect(mocks.output.show).toHaveBeenCalledOnce();
+    expect(mocks.cancelDispose).toHaveBeenCalledOnce();
   });
 
   it("runs from the selected workspace folder", async () => {
@@ -147,11 +158,53 @@ describe("Run Test command", () => {
       vscode.Uri.file("/workspace with spaces/a_test.star"),
       "test_value"
     );
-    expect(mocks.executeTask).toHaveBeenCalledWith(
-      expect.objectContaining({
-        execution: expect.objectContaining({ options: { cwd: "/workspace with spaces" } }),
-      })
+    expect(mocks.executeFile.mock.calls[0]?.[2]).toMatchObject({ cwd: "/workspace with spaces" });
+  });
+
+  it("shows failures and stderr", async () => {
+    mocks.executeFile.mockImplementationOnce(
+      (_cmd, _args, _opts, done: (err: Error, out: string, errText: string) => void) => {
+        done(new Error("exit 1"), "FAIL  test_value", "missing fixture");
+      }
     );
+    await commandFor("sky-starlark.runTest")(vscode.Uri.file("/a_test.star"));
+    expect(mocks.output.appendLine).toHaveBeenCalledWith(
+      expect.stringContaining("missing fixture")
+    );
+    expect(mocks.output.appendLine).toHaveBeenCalledWith(
+      expect.stringContaining("FAIL  test_value")
+    );
+    expect(mocks.output.appendLine).toHaveBeenCalledWith(expect.stringContaining("failed"));
+  });
+  it("cancels only the selected process and releases its listener", async () => {
+    let cancel: (() => void) | undefined;
+    mocks.cancel.mockImplementation((callback: () => void) => {
+      cancel = callback;
+      return { dispose: mocks.cancelDispose };
+    });
+    mocks.executeFile.mockImplementationOnce(
+      (
+        _cmd,
+        _args,
+        options: { signal: AbortSignal },
+        done: (error: Error, stdout: string, stderr: string) => void
+      ) => {
+        expect(options.signal.aborted).toBe(false);
+        cancel?.();
+        expect(options.signal.aborted).toBe(true);
+        done(new Error("aborted"), "", "");
+      }
+    );
+    await commandFor("sky-starlark.runTest")(vscode.Uri.file("/a_test.star"));
+    expect(mocks.output.appendLine).toHaveBeenCalledWith(expect.stringContaining("cancelled"));
+    expect(mocks.cancelDispose).toHaveBeenCalledOnce();
+  });
+
+  it("does not start a cancelled request", async () => {
+    mocks.cancelled = true;
+    await commandFor("sky-starlark.runTest")(vscode.Uri.file("/a_test.star"));
+    expect(mocks.executeFile).not.toHaveBeenCalled();
+    expect(mocks.executeTask).not.toHaveBeenCalled();
   });
 });
 
@@ -170,7 +223,8 @@ describe("Debug Test command", () => {
         cwd: "/workspace with spaces",
         useTestConfig: true,
         testName: "test_value",
-      })
+      }),
+      { suppressSaveBeforeStart: true }
     );
   });
 
@@ -281,6 +335,7 @@ describe.each(["sky-starlark.runTest", "sky-starlark.debugTest"])("%s target", (
   }
 
   function expectStopped(): void {
+    expect(mocks.executeFile).not.toHaveBeenCalled();
     expect(mocks.executeTask).not.toHaveBeenCalled();
     expect(mocks.startDebugging).not.toHaveBeenCalled();
     expect(mocks.showWarningMessage).toHaveBeenCalled();
@@ -346,7 +401,7 @@ describe.each(["sky-starlark.runTest", "sky-starlark.debugTest"])("%s target", (
     expect(unrelated.save).not.toHaveBeenCalled();
     expect(selected.save).toHaveBeenCalledOnce();
     expect(
-      command.endsWith("runTest") ? mocks.executeTask : mocks.startDebugging
+      command.endsWith("runTest") ? mocks.executeFile : mocks.startDebugging
     ).toHaveBeenCalledOnce();
   });
 });

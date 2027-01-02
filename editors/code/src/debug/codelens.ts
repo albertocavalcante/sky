@@ -1,4 +1,5 @@
-import { basename } from "node:path";
+import { execFile } from "node:child_process";
+import { basename, dirname } from "node:path";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
 import { documentTests } from "./discovery";
@@ -69,31 +70,74 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
     const folder = vscode.workspace.getWorkspaceFolder(targetUri);
     const started = await vscode.debug.startDebugging(
       folder,
-      testLaunchConfiguration(folder, targetUri, testName)
+      testLaunchConfiguration(folder, targetUri, testName),
+      { suppressSaveBeforeStart: true }
     );
     if (started) {
       await vscode.commands.executeCommand("workbench.view.debug");
     }
   });
 
+  const results = vscode.window.createOutputChannel("Sky - Test Results");
+  const lifetime = new AbortController();
+  ctx.registerDisposable(
+    new vscode.Disposable(() => {
+      lifetime.abort();
+      results.dispose();
+    })
+  );
   registerTestCommand(ctx, "sky-starlark.runTest", async (targetUri, testName) => {
     const folder = vscode.workspace.getWorkspaceFolder(targetUri);
-    const command = configuredTestPath();
     const selector = testName === undefined ? targetUri.fsPath : `${targetUri.fsPath}::${testName}`;
-    const args = skytestArgs([selector]);
+    const file = basename(targetUri.fsPath);
+    const title = testName === undefined ? `Run ${file}` : `Run ${testName} (${file})`;
 
-    const options: vscode.ProcessExecutionOptions =
-      folder !== undefined ? { cwd: folder.uri.fsPath } : {};
-    const execution = new vscode.ProcessExecution(command, args, options);
-    const fileLabel = basename(targetUri.fsPath);
-    const task = new vscode.Task(
-      { type: "sky-starlark-test", file: targetUri.fsPath, testName: testName ?? "" },
-      folder ?? vscode.TaskScope.Workspace,
-      testName !== undefined ? `Run ${testName} (${fileLabel})` : `Run ${fileLabel}`,
-      "Sky - Starlark",
-      execution
+    // VS Code tasks may save every editor before launch. Run the selected
+    // test directly so only the document validated below can be saved.
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+      async (_, token) => {
+        const abort = new AbortController();
+        const signal = AbortSignal.any([lifetime.signal, abort.signal]);
+        if (token.isCancellationRequested || signal.aborted) {
+          return;
+        }
+        const subscription = token.onCancellationRequested(() => {
+          abort.abort();
+        });
+        try {
+          const text = await runSelection(
+            selector,
+            folder?.uri.fsPath ?? dirname(targetUri.fsPath),
+            signal
+          );
+          if (!lifetime.signal.aborted) {
+            results.appendLine(`\n${title}\n${text}`);
+            results.show(true);
+          }
+        } finally {
+          subscription.dispose();
+        }
+      }
     );
-    await vscode.tasks.executeTask(task);
+  });
+}
+
+async function runSelection(selector: string, cwd: string, signal: AbortSignal): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(
+      configuredTestPath(),
+      skytestArgs([selector]),
+      { cwd, signal, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        const status = signal.aborted
+          ? "Test run cancelled."
+          : error
+            ? "Test run failed. " + (stderr.trim() ? "" : error.message)
+            : "Test run completed.";
+        resolve([stdout.trimEnd(), stderr.trimEnd(), status].filter(Boolean).join("\n"));
+      }
+    );
   });
 }
 

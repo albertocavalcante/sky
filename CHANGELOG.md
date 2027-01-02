@@ -21,6 +21,9 @@ Sky is a pre-release: commands, flags and output can still change.
   targets before saving the file or launching a process.
 - Running tests in VS Code leaves the coverage report configured in
   `sky.toml` intact, even when running one test or one file.
+- Starting a valid test from Sky’s palette or inline actions no longer
+  requests a save of other editors. Find **Run Test** results in the
+  **Sky - Test Results** output channel.
 
 - `sky test . hello_test.star::test_greet` runs every test found by `.` once.
   Adding a named test can no longer hide failures in the same file.
