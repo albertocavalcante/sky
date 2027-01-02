@@ -329,6 +329,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 			return r
 		}
 		if r.classErr == nil && r.class.Dialect == "bazel" {
+			r.diags = wsChecker.WithoutPreludeNames(path, r.diags)
 			if wsDiags := wsChecker.CheckFile(path, r.src); len(wsDiags) > 0 {
 				r.diags = workspacecheck.Merge(r.diags, wsDiags)
 				slices.SortStableFunc(r.diags, func(a, b checker.Diagnostic) int {

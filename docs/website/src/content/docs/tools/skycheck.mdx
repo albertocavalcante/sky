@@ -312,7 +312,7 @@ plus the host globals for its kind:
 
 | File | Classified as | Also predeclared | Unknown names |
 |------|---------------|------------------|---------------|
-| `BUILD`, `BUILD.bazel`, `*.BUILD`, `*.BUILD.bazel`, `*_BUILD.bazel`, `BUILD.*.bazel`, `BUILD.oss`, `BUILD.*.oss` | Bazel BUILD | Native rules (`cc_library`, `filegroup`, `genrule`, `config_setting`, ...), `glob`, `select`, `package`, `package_group`, `licenses`, `exports_files`, `package_name`, `repo_name`, `existing_rules`, `subpackages`, `depset`, `json` and the rest of [BUILD globals](https://bazel.build/rules/lib/globals/build). Not `struct` or `native` | `unknown-name` warning when called, `undefined` error otherwise |
+| `BUILD`, `BUILD.bazel`, `*.BUILD`, `*.BUILD.bazel`, `*_BUILD.bazel`, `BUILD.*.bazel`, `BUILD.oss`, `BUILD.*.oss` | Bazel BUILD | Native rules (`cc_library`, `filegroup`, `genrule`, `config_setting`, ...), `glob`, `select`, `package`, `package_group`, `licenses`, `exports_files`, `package_name`, `repo_name`, `existing_rules`, `subpackages`, `depset`, `json` and the rest of [BUILD globals](https://bazel.build/rules/lib/globals/build). Not `struct` or `native`. In `BUILD` and `BUILD.bazel`, also the names that the repository's [`prelude_bazel`](#bazel-prelude) defines | `unknown-name` warning when called, `undefined` error otherwise |
 | `*.bzl` | Bazel .bzl | `rule`, `attr`, `provider`, `struct`, `depset`, `select`, `native`, `aspect`, `macro`, `repository_rule`, `module_extension`, `tag_class`, `transition`, `Label`, `visibility`, `json`, top-level modules such as `config_common` and `platform_common`, and providers such as `DefaultInfo`, `OutputGroupInfo` and `CcInfo` ([.bzl globals](https://bazel.build/rules/lib/globals/bzl), [top-level modules](https://bazel.build/rules/lib/toplevel), [providers](https://bazel.build/rules/lib/providers)) | `unknown-name` warning |
 | `*.scl` | Bazel Starlark Configuration Language | `struct`, `visibility` | `undefined` error |
 | `MODULE.bazel`, `*.MODULE.bazel` | Bazel MODULE | `module`, `bazel_dep`, `use_extension`, `use_repo`, `use_repo_rule`, `include`, `register_toolchains`, `register_execution_platforms`, `inject_repo`, `override_repo`, `flag_alias` and the `*_override` functions ([MODULE.bazel globals](https://bazel.build/rules/lib/globals/module)) | `undefined` error |
@@ -350,6 +350,14 @@ core builtins and the file's own names, such as
 `undefined: cc_libary (did you mean cc_library?)`. Plain Starlark files get no host names: hosts such as Tilt
 or Copybara are not built in. [Describe the tool in a file](/sky/reference/dialect-files/), or pass
 its names with `--predeclared`.
+
+### Bazel prelude
+
+Bazel adds the names of `tools/build_rules/prelude_bazel` to every `BUILD` and
+`BUILD.bazel` file of the same repository. skycheck does the same with its functions,
+variables and loaded names. Like Bazel, it ignores the file when `tools/build_rules`
+has no `BUILD` file. While the prelude has a syntax error, skycheck reports no unknown
+names in any of these files.
 
 ### Choosing the dialect
 

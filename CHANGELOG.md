@@ -60,6 +60,8 @@ Sky is a pre-release: commands, flags and output can still change.
   a dictionary literal's `.items()`.
 - **`skyls`** opens the target of Buck2 labels without a cell, such as
   `//lib:hello`, and of `:hello` in a build file.
+- **`skycheck` and `skyls`** no longer report names from Bazel's
+  `tools/build_rules/prelude_bazel` as undefined in `BUILD` files.
 - **`skydap`** directs you to `skytest` for tests with declared parameter cases.
   Previously, it could report a pass using the default argument without running a case.
 - **`skydap`** stops when a fixture could override a test parameter's default

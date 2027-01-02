@@ -50,6 +50,9 @@ type Diagnostic struct {
 
 	// Message is a human-readable description of the issue.
 	Message string
+
+	// Unbound is the name that is not defined, if that is the issue.
+	Unbound string
 }
 
 // RelatedLocation is an exclusive source range with a human-readable label.
@@ -479,6 +482,7 @@ func (c *Checker) checkParsedFile(annotated *annotation.File) ([]Diagnostic, err
 				}
 				if u, ok := unbound[e.Pos]; ok && isUndefinedNameError(e.Msg, u.name) {
 					d.Code = "undefined"
+					d.Unbound = u.name
 					d.End = u.end
 					if candidates == nil {
 						candidates = c.knownNames(f)
