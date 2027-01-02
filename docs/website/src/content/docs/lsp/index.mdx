@@ -813,8 +813,7 @@ r = f(a = x)
 
 - Renaming parameter `a` of a nested function `f` also renames the keyword
   label `a = ...` at calls that resolve to `f`. Calls to other functions with a parameter of the
-  same name are left alone. In the current file, references report the same
-  spans that rename edits.
+  same name are left alone. References to `a` list the same labels.
 - Renaming a private local load alias keeps the exported name inside the
   string unchanged.
 - A local that shadows a builtin, such as a parameter named `len`, can be
