@@ -193,15 +193,23 @@ func TestNotificationsOrderedBeforeRequests(t *testing.T) {
 }
 
 // blockingReader blocks Read until released, like stdin with no data.
-type blockingReader struct{ release chan struct{} }
+type blockingReader struct {
+	startOnce sync.Once
+	started   chan struct{}
+	release   chan struct{}
+}
 
 func (r *blockingReader) Read([]byte) (int, error) {
+	r.startOnce.Do(func() { close(r.started) })
 	<-r.release
 	return 0, io.EOF
 }
 
 func TestRunReturnsPromptlyOnCancelWhileBlockedInRead(t *testing.T) {
-	br := &blockingReader{release: make(chan struct{})}
+	br := &blockingReader{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
 	defer close(br.release)
 	conn := NewConn(&mockConn{Reader: br, Writer: io.Discard}, HandlerFunc(
 		func(context.Context, *Request) (any, error) { return nil, nil }))
@@ -209,8 +217,10 @@ func TestRunReturnsPromptlyOnCancelWhileBlockedInRead(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- conn.Run(ctx) }()
-	time.Sleep(20 * time.Millisecond)
+
+	<-br.started
 	cancel()
+
 	select {
 	case err := <-done:
 		t.Logf("Run returned: %v", err)
@@ -223,8 +233,12 @@ func TestRunWaitsForInFlightHandlersOnEOF(t *testing.T) {
 	var out syncBuffer
 	var finished bool
 	var mu sync.Mutex
+	inHandler := make(chan struct{})
+	release := make(chan struct{})
+
 	h := HandlerFunc(func(context.Context, *Request) (any, error) {
-		time.Sleep(50 * time.Millisecond)
+		close(inHandler)
+		<-release
 		mu.Lock()
 		finished = true
 		mu.Unlock()
@@ -234,7 +248,19 @@ func TestRunWaitsForInFlightHandlersOnEOF(t *testing.T) {
 		Reader: strings.NewReader(frame(`{"jsonrpc":"2.0","id":1,"method":"slow"}`)),
 		Writer: &out,
 	}, h)
-	if err := conn.Run(context.Background()); err != nil {
+
+	runDone := make(chan error, 1)
+	go func() { runDone <- conn.Run(context.Background()) }()
+
+	<-inHandler
+	select {
+	case err := <-runDone:
+		t.Fatalf("Run returned before in-flight handler finished: %v", err)
+	default:
+	}
+	close(release)
+
+	if err := <-runDone; err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
