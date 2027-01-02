@@ -99,6 +99,69 @@ func TestDialectFileAllowsWhile(t *testing.T) {
 	}
 }
 
+// A dialect file can name the formatter of the host to match.
+func TestDialectFileFormatStyle(t *testing.T) {
+	const comma, tight = "f(\n    a,\n    **b,\n)\n", "f(\n    a,\n    **b\n)\n"
+	for _, tc := range []struct{ args, want string }{
+		{"a.cfg", tight},
+		{"-engine=cst a.cfg", tight},
+		{"-engine=buildtools a.cfg", tight},
+		{"--dialect=luci", tight}, // standard input
+		{"--dialect=./d.pyi a.star", tight},
+		{"--dialect=luci --type=default a.star", tight},
+		{"a.star", comma},
+		{"--dialect=starlark a.star", comma},
+		{"a.bzl", comma},
+	} {
+		enter(t, map[string]string{
+			"sky.toml": "[dialect]\ndefinitions = [\"d.pyi\"]\n",
+			"d.pyi":    "dialect(name = \"luci\", files = [\"*.cfg\"], format_style = \"lucicfg\")\n",
+			"a.cfg":    comma, "a.star": comma, "a.bzl": comma,
+		})
+		if code, stdout, stderr := skyfmt(comma, strings.Fields(tc.args)...); code != exitOK || stdout != tc.want {
+			t.Errorf("%q: code %d, stderr %q, got\n%s", tc.args, code, stderr, stdout)
+		}
+	}
+	// Both engines have the style, so they agree.
+	if code, _, stderr := skyfmt("", "-engine=compare", "a.cfg"); code != exitOK {
+		t.Errorf("compare: code %d, %s", code, stderr)
+	}
+	if code, _, stderr := skyfmt("", "-w", "a.cfg"); code != exitOK {
+		t.Errorf("-w: code %d, %s", code, stderr)
+	}
+	if code, _, stderr := skyfmt("", "-check", "a.cfg"); code != exitOK {
+		t.Errorf("-check after -w: code %d, %s", code, stderr)
+	}
+}
+
+// A mistake in the names of a dialect is only a note, so the style has to stay.
+func TestDialectFileFormatStyleWithMistake(t *testing.T) {
+	const tight = "f(\n    a,\n    **b\n)\n"
+	enter(t, map[string]string{
+		"sky.toml": "[dialect]\ndefinitions = [\"d.pyi\"]\n",
+		"d.pyi":    "dialect(name = \"luci\", files = [\"*.cfg\"], format_style = \"lucicfg\")\n\nx: Optional[str]\n",
+		"a.cfg":    tight,
+	})
+	if code, stdout, stderr := skyfmt("", "a.cfg"); code != exitOK || stdout != tight || !strings.Contains(stderr, "Optional") {
+		t.Errorf("code %d, stderr %q, got\n%s", code, stderr, stdout)
+	}
+}
+
+// Sky refuses a dialect file with the name of a built-in dialect, so it has no effect.
+func TestDialectFileFormatStyleOfBuiltIn(t *testing.T) {
+	const comma = "f(\n    a,\n    **b,\n)\n"
+	for name, file := range map[string]string{"bazel": "a.bzl", "buck2": "BUCK", "starlark": "a.star"} {
+		enter(t, map[string]string{
+			"sky.toml": "[dialect]\ndefinitions = [\"d.pyi\"]\n",
+			"d.pyi":    "dialect(name = \"" + name + "\", format_style = \"lucicfg\")\n",
+			file:       comma,
+		})
+		if code, stdout, stderr := skyfmt("", file); code != exitOK || stdout != comma || !strings.Contains(stderr, name) {
+			t.Errorf("%s: code %d, stderr %q, got\n%s", name, code, stderr, stdout)
+		}
+	}
+}
+
 // Writing a directory leaves the dialect file alone, although it looks like Starlark.
 func TestDialectFileIsNotFormatted(t *testing.T) {
 	const text = "dialect(name='deploy', files=['*.deploy'])\n"

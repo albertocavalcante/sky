@@ -160,7 +160,7 @@ func (p *parser) file(name string) (*File, error) {
 }
 
 // settings are the arguments of dialect(...).
-var settings = []string{"format", "name", "extends", "files", "implementation", "syntax", "load_suffix"}
+var settings = []string{"format", "name", "extends", "files", "implementation", "syntax", "load_suffix", "format_style"}
 
 // header reads dialect(...). It stops at a newer format before it looks at what
 // that format may have added.
@@ -238,6 +238,13 @@ func (p *parser) header(f *File) error {
 			if f.LoadSuffix, err = p.text(); err == nil {
 				if msg := checkLoadSuffix(f.LoadSuffix); msg != "" {
 					err = p.failAt(value, "load_suffix %q: %s", shorten(f.LoadSuffix), msg)
+				}
+			}
+		case "format_style":
+			value := p.tok
+			if f.FormatStyle, err = p.text(); err == nil {
+				if _, ok := styles[f.FormatStyle]; !ok {
+					err = p.failAt(value, "unknown format_style %q (known: %s%s)", shorten(f.FormatStyle), styleNames(), update)
 				}
 			}
 		}

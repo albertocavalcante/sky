@@ -19,6 +19,9 @@ Sky is a pre-release: commands, flags and output can still change.
   an installed plugin named `edit`.
 - **`skydap`** can debug tests with fixtures from the test file or
   `conftest.star`. Set `useTestFixtures` to `true` in a trusted test launch.
+- A [dialect file](https://albertocavalcante.github.io/sky/reference/dialect-files/#format-style)
+  can set `format_style = "lucicfg"`. **skyfmt** and the editor then match
+  the brackets of `lucicfg fmt`, so the two no longer undo each other.
 
 ### Fixed
 

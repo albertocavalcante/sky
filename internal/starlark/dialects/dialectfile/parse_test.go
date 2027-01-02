@@ -195,7 +195,7 @@ func TestParseErrors(t *testing.T) {
 		{"dialect(\n  name = 3)", `x:2:10: expected a string, found "3"`},
 		{"dialect(\n  name = \"A b\")", `x:2:3: the name "A b" must be lower case`},
 		{"dialect(name = \"a\",\n  name = \"b\")", `x:2:3: name is set twice`},
-		{"dialect(name = \"a\",\n  file = [])", `x:2:3: unknown setting "file" (known: format, name, extends, files, implementation, syntax, load_suffix; if it is new, update Sky)`},
+		{"dialect(name = \"a\",\n  file = [])", `x:2:3: unknown setting "file" (known: format, name, extends, files, implementation, syntax, load_suffix, format_style; if it is new, update Sky)`},
 		// The value of a later setting can have any form.
 		{"dialect(name = \"a\",\n  colour = $new)", `x:2:3: unknown setting "colour"`},
 		{"dialect(name = \"a\", files = [\"" + strings.Repeat("a", 256) + "\"])", `no file has such a long name`},
@@ -216,6 +216,9 @@ func TestParseErrors(t *testing.T) {
 		{"dialect(name = \"a\", load_suffix = \"a/.sky\")", `load_suffix "a/.sky": it must start with "."`},
 		{"dialect(name = \"a\", load_suffix = \".a/b\")", `load_suffix ".a/b": it is a file suffix`},
 		{"dialect(name = \"a\", load_suffix = [])", `expected a string`},
+		{"dialect(name = \"a\", format_style = \"gofmt\")", `x:1:36: unknown format_style "gofmt" (known: lucicfg; if it is new, update Sky)`},
+		{"dialect(name = \"a\", format_style = \"\")", `unknown format_style ""`},
+		{"dialect(name = \"a\", format_style = [])", `expected a string`},
 		{"dialect(name = \"a\", format = 1)", `x:1:21: format must be the first setting`},
 		{"dialect(format = \"1\")", `x:1:18: expected the number of the format`},
 		{"dialect(name = \"a\"", `x:1:19: missing ")" before the end of the file`},

@@ -264,6 +264,18 @@ func TestFormatWhile(t *testing.T) {
 	}
 }
 
+// The formatter matches the style that the dialect names.
+func TestFormatStyle(t *testing.T) {
+	const src, want = "f(\n    **a,\n)\n", "f(\n    **a\n)\n"
+	for style, want := range map[string]string{", format_style = \"lucicfg\"": want, "": src} {
+		s, _, base, uri := deployProject(t)
+		createTestFile(t, base, "deploy.pyi", "dialect(name = \"deploy\", files = [\"Deployfile\"]"+style+")\n")
+		if got := editorFormat(t, s, uri, src); got != want {
+			t.Errorf("%q: %q", style, got)
+		}
+	}
+}
+
 // The editor decides in the same order as the commands: a definition wins over project
 // files such as .buckconfig and is certain, and other files still go by those.
 func TestDefinedDialectAndMarkers(t *testing.T) {

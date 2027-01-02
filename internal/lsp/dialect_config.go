@@ -87,6 +87,9 @@ func (s *Server) formatRule(uri string) (formatter.Engine, filekind.Kind, error)
 		if names.AllowsWhile(class.Dialect) {
 			engine = formatter.AllowWhile(engine)
 		}
+		if names.TightClosing(class.Dialect) {
+			engine = formatter.TightClosing(engine)
+		}
 		return engine, choice.FormatKind(class), nil
 	}
 	if !strings.HasPrefix(uri, "file://") {

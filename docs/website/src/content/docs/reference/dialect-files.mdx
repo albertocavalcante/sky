@@ -73,7 +73,7 @@ repos:
 | ---- | --------------------------------- |
 | `skycheck` | Everything |
 | `skylint` | Which files a directory has, and that no rule for Bazel or Buck2 applies to them |
-| `skyfmt` | The same. The names do not matter for it, so a mistake in a file from `definitions` is only a note |
+| `skyfmt` | The same, and `format_style`. The names do not matter for it, so a mistake in a file from `definitions` is only a note |
 | The editor (`skyls`) | Everything. It also completes the names and members, and shows signatures and descriptions |
 
 The other tools do not use these files yet. The editor uses the `definitions` of
@@ -97,10 +97,11 @@ it, a version of Sky that is too old for your file can say so.
 | `format` | The version of the file format, now `1`. A file without it is read as format 1, also by later versions of Sky. It must be the first setting |
 | `name` | What `--dialect`, `default` and `use` call the dialect: lower case letters, digits, `-` and `_` |
 | `files` | Names of the files, with `*`, `?` and `[ab]`. They are compared with the name only, so they have no directory. If patterns of two dialects match a file, the dialect that comes first in `definitions` gets it |
-| `extends` | The dialect whose names, syntax and implementation this one also has: `starlark`, which is the default, or another dialect in `definitions`. A name that both describe comes from this file |
+| `extends` | The dialect whose names, syntax, implementation and `format_style` this one also has: `starlark`, which is the default, or another dialect in `definitions`. A name that both describe comes from this file |
 | `implementation` | The Starlark interpreter that the tool uses: `go` (the default), `java` or `rust` |
 | `load_suffix` | Optional file suffix (such as `.ext`) that the host appends to `load()` module paths when omitted |
 | `syntax` | What the tool switches on, see below |
+| `format_style` | The tool's own formatter, if `skyfmt` and the editor should match it. The only value now is `lucicfg`, see [below](#format-style) |
 
 ### Syntax
 
@@ -131,6 +132,27 @@ indented with tabs. skylint cannot parse `while` in any dialect. skyfmt reads it
 that lists it, and then [cleans the file lightly](/sky/tools/skyfmt/#syntax-errors-and-indentation).
 Type annotations in your Starlark files are an extension too, and there is no word for
 them yet.
+
+### Format style
+
+Without this setting, `skyfmt` formats a file of your dialect like any other Starlark
+file. `format_style = "lucicfg"` matches `lucicfg fmt`, which includes buildifier from
+October 2022, for LUCI configuration:
+
+```python
+dialect(format = 1, name = "lucicfg", files = ["*.star"], format_style = "lucicfg")
+```
+
+It changes two things:
+
+- In a call over several lines, there is no comma after a final `*args` or `**kwargs`.
+- In a `def` over several lines, `):` follows the last parameter, without a comma.
+
+If a comment stands between the last parameter of a `def` and the `)`, both stay on
+their lines. `lucicfg fmt` moves the comment. Sky does not read the formatting rules that a project
+can set with `pkg.options.fmt_rules` in `PACKAGE.star`.
+
+An older Sky does not know this setting, and reports it as a mistake in the file.
 
 ## The names
 

@@ -360,3 +360,42 @@ func BenchmarkRead500Names(b *testing.B) {
 		}
 	}
 }
+
+func TestFormatStyleInheritance(t *testing.T) {
+	files := []*File{
+		parse(t, "base.pyi", `dialect(name = "base", format_style = "lucicfg")`),
+		parse(t, "child.pyi", `dialect(name = "child", extends = "base")`),
+		parse(t, "plain.pyi", `dialect(name = "plain")`),
+	}
+	checked, err := NewSet(files, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop := Unchecked([]*File{
+		parse(t, "a.pyi", `dialect(name = "a", extends = "b")`),
+		parse(t, "b.pyi", `dialect(name = "b", extends = "a")`),
+	})
+	misnamed := Unchecked([]*File{
+		parse(t, "starlark.pyi", `dialect(name = "starlark", format_style = "lucicfg")`),
+		parse(t, "plain.pyi", `dialect(name = "plain")`),
+	})
+	for _, tc := range []struct {
+		set  *Set
+		name string
+		want bool
+	}{
+		{checked, "base", true},
+		{checked, "child", true},
+		{checked, "plain", false},
+		{checked, "other", false},
+		{Unchecked(files), "child", true},
+		{loop, "a", false},
+		{misnamed, "starlark", false},
+		{misnamed, "plain", false},
+		{nil, "base", false},
+	} {
+		if got := tc.set.Style(tc.name).TightClosing; got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
