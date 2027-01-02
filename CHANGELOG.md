@@ -37,6 +37,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - Starting a valid test from Sky’s palette or inline actions no longer
   requests a save of other editors. Find **Run Test** results in the
   **Sky - Test Results** output channel.
+- VS Code finds tests that use the `prefix` under `[test]` in `sky.toml`.
+  Previously, it showed only `test_*` functions.
 - VS Code refreshes language-server workspace roots when folders are added
   or removed, so definitions use the current workspace.
 - VS Code updates Bazel load errors in open files as soon as `.bazelignore`

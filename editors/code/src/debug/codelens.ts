@@ -3,9 +3,10 @@ import { basename, dirname } from "node:path";
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
 import { documentTests } from "./discovery";
-import { testLaunchConfiguration } from "./testDebug";
+import { canDebugTest, testLaunchConfiguration } from "./testDebug";
 import { isStarlarkTestFile } from "./logic";
 import { configuredTestPath, skytestArgs } from "./skytest";
+import { onTestPrefixChange } from "./testPrefix";
 
 /** Registers Run Test / Debug Test CodeLenses and commands for Starlark test files. */
 export function registerTestCodeLens(ctx: ExtensionContext): void {
@@ -22,6 +23,9 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
       }
     })
   );
+  onTestPrefixChange(ctx, () => {
+    changed.fire();
+  });
   const provider: vscode.CodeLensProvider = {
     onDidChangeCodeLenses: changed.event,
     provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
@@ -47,7 +51,7 @@ export function registerTestCodeLens(ctx: ExtensionContext): void {
             arguments: [document.uri, fn.name],
           })
         );
-        if (!fn.hasParams) {
+        if (!fn.hasParams && canDebugTest(document.uri, fn.name)) {
           lenses.push(
             new vscode.CodeLens(range, {
               title: "$(debug-alt) Debug Test",
@@ -160,7 +164,7 @@ function registerTestCommand(
       !(uri instanceof vscode.Uri) ||
       !isTestUri(uri) ||
       args.length > 2 ||
-      (name !== undefined && (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)))
+      (name !== undefined && (typeof name !== "string" || !/^[\p{L}_][\p{L}\p{Nd}_]*$/u.test(name)))
     ) {
       void vscode.window.showWarningMessage(
         "Open a saved *_test.star or test_*.star file to run tests."

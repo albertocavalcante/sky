@@ -256,10 +256,10 @@ export function isStarlarkTestFile(filePath: string): boolean {
 }
 
 /**
- * Finds top-level `def test_...(` declarations in a Starlark source file,
+ * Finds top-level functions whose name starts with prefix in a Starlark file,
  * ignoring comments, indented nested defs, and triple-quoted string literals.
  */
-export function findTestFunctions(text: string): TestFunctionSpan[] {
+export function findTestFunctions(text: string, prefix = "test_"): TestFunctionSpan[] {
   const results: TestFunctionSpan[] = [];
   const lines = text.split(/\r?\n/u);
   let tripleQuote: '"""' | "'''" | undefined;
@@ -267,8 +267,8 @@ export function findTestFunctions(text: string): TestFunctionSpan[] {
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const line = lines[lineIdx] ?? "";
     if (tripleQuote === undefined) {
-      const match = /^def\s+(test_[A-Za-z0-9_]*)\s*\(/u.exec(line);
-      if (match?.[1] !== undefined) {
+      const match = /^def\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*\(/u.exec(line);
+      if (match?.[1]?.startsWith(prefix) === true) {
         results.push({
           name: match[1],
           line: lineIdx,
@@ -282,7 +282,7 @@ export function findTestFunctions(text: string): TestFunctionSpan[] {
 }
 
 /**
- * Scans a `def test_...(` signature across one or more lines (skipping comments)
+ * Scans a function signature across one or more lines (skipping comments)
  * to determine whether any parameter tokens appear before the matching `)`.
  * Unclosed signatures conservatively return true so Debug Test is omitted.
  */

@@ -351,6 +351,7 @@
   },
   "dependencies": {
     "basevsc": "https://github.com/albertocavalcante/basevsc/releases/download/v0.1.0-alpha.3/basevsc-0.1.0-alpha.3.tgz",
+    "smol-toml": "1.9.1",
     "vscode-languageclient": "^12.0.0"
   },
   "packageManager": "pnpm@12.23.0"

@@ -38,6 +38,11 @@ const mocks = vi.hoisted(() => ({
     },
   },
   debug: vi.fn(),
+  canDebug: vi.fn(() => true),
+  prefix: vi.fn(() => "test_"),
+  onPrefix: vi.fn<(ctx: unknown, listener: () => void) => void>(),
+  recheck: vi.fn(),
+  watchPrefixes: vi.fn(),
   profile: vi.fn(),
   publish: vi.fn(),
   noteThresholdMiss: vi.fn(),
@@ -81,7 +86,13 @@ vi.mock("./coverage", () => ({
   },
   loadDetailedCoverage: vi.fn(),
 }));
-vi.mock("./testDebug", () => ({ debugTest: mocks.debug }));
+vi.mock("./testDebug", () => ({ debugTest: mocks.debug, canDebugTest: mocks.canDebug }));
+vi.mock("./testPrefix", () => ({
+  testPrefix: mocks.prefix,
+  onTestPrefixChange: mocks.onPrefix,
+  recheckTestPrefixes: mocks.recheck,
+  watchTestPrefixes: mocks.watchPrefixes,
+}));
 vi.mock("node:child_process", () => ({ execFile: mocks.execute }));
 vi.mock("vscode", () => ({
   ["Disposable"]: class {
@@ -321,6 +332,41 @@ describe("VS Code Testing", () => {
     resume([other]);
     await loading;
     expect(mocks.roots.size).toBe(1);
+  });
+
+  it("rechecks prefixes on refresh and reloads open and closed files when they change", async () => {
+    expect(mocks.watchPrefixes).toHaveBeenCalledOnce();
+    mocks.find.mockResolvedValue([other]);
+    await mocks.controller.refreshHandler?.(run.token);
+    expect(mocks.recheck).toHaveBeenCalledOnce();
+    const root = mocks.roots.get(other.toString());
+    mocks.read.mockResolvedValue(closed);
+    await mocks.controller.resolveHandler?.(root);
+    expect(root?.canResolveChildren).toBe(false);
+    const open = (): string[] =>
+      [...items.values()].filter((item) => item.uri === document.uri).map((item) => item.label);
+    expect(open()).toEqual(["test_tag", "test_tag_more"]);
+
+    mocks.prefix.mockReturnValue("test_tag_");
+    try {
+      mocks.onPrefix.mock.calls[0]?.[1]();
+      expect(open()).toEqual(["test_tag_more"]);
+      expect(root?.canResolveChildren).toBe(true);
+      expect(mocks.roots.has(other.toString())).toBe(true);
+    } finally {
+      mocks.prefix.mockReturnValue("test_");
+    }
+  });
+
+  it("offers no debugging where skydap would refuse the test name", () => {
+    mocks.canDebug.mockReturnValue(false);
+    try {
+      edit();
+      vi.runAllTimers();
+      expect([...items.values()].map((item) => item.tags)).toEqual([[], []]);
+    } finally {
+      mocks.canDebug.mockReturnValue(true);
+    }
   });
 
   it("does not put back a deleted file when an earlier read completes", async () => {

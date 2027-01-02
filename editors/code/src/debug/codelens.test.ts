@@ -1,6 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { ExtensionContext } from "../context";
 import { registerTestCodeLens } from "./codelens";
+import { recheckTestPrefixes } from "./testPrefix";
 
 const mocks = vi.hoisted(() => ({
   executeTask: vi.fn(),
@@ -131,6 +135,7 @@ describe("Run Test command", () => {
   it.each([
     ["test_value", ["/workspace with spaces/a_test.star::test_value"]],
     ["test_value_more", ["/workspace with spaces/a_test.star::test_value_more"]],
+    ["prüf_a", ["/workspace with spaces/a_test.star::prüf_a"]],
     [undefined, ["/workspace with spaces/a_test.star"]],
   ])("passes a single exact selector for %s", async (name, expected) => {
     await commandFor("sky-starlark.runTest")(
@@ -311,6 +316,42 @@ it("shows inline actions when Sky CodeLens is on", () => {
     ]);
   } finally {
     mocks.enabled = undefined;
+  }
+});
+
+it.each([
+  ["a local folder", undefined, ["runTest", "debugTest"]],
+  ["a remote host, where skydap does not read the config", "ssh-remote", ["runTest"]],
+])("follows a configured prefix in %s", (_name, remoteName, commands) => {
+  const root = mkdtempSync(join(tmpdir(), "sky-lens-"));
+  try {
+    mkdirSync(join(root, ".git"));
+    mocks.remoteName = remoteName;
+    mocks.getWorkspaceFolder.mockReturnValue({ uri: vscode.Uri.file(root) });
+    mocks.enabled = true;
+    registerTestCodeLens({
+      registerCommand: vi.fn(),
+      registerDisposable: vi.fn(),
+    } as unknown as ExtensionContext);
+    const provider = mocks.register.mock.calls.at(-1)?.[1] as vscode.CodeLensProvider;
+    const document = {
+      uri: vscode.Uri.file(join(root, "a_test.star")),
+      version: 1,
+      getText: () => "def check_a():\n    pass\n",
+    } as unknown as vscode.TextDocument;
+    const lenses = (): string[] =>
+      (
+        provider.provideCodeLenses(document, {} as vscode.CancellationToken) as vscode.CodeLens[]
+      ).map(({ command }) => command?.command.replace("sky-starlark.", "") ?? "");
+    expect(lenses()).toEqual([]);
+    writeFileSync(join(root, "sky.toml"), '[test]\nprefix = "check_"\n');
+    mocks.fire.mockClear();
+    recheckTestPrefixes();
+    expect(mocks.fire).toHaveBeenCalled();
+    expect(lenses()).toEqual(commands);
+  } finally {
+    mocks.enabled = undefined;
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

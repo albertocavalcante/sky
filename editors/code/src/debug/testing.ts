@@ -5,6 +5,7 @@ import type { ExtensionContext } from "../context";
 import { CoverageRun, loadDetailedCoverage } from "./coverage";
 import { debugTest } from "./testDebug";
 import { workspacePath } from "./workspaceTests";
+import { watchTestPrefixes } from "./testPrefix";
 import { createTestTree, type TestFile } from "./testTree";
 import { configuredTestPath, skytestArgs } from "./skytest";
 
@@ -13,6 +14,8 @@ export function registerTests(ctx: ExtensionContext): void {
   const controller = vscode.tests.createTestController("sky-starlark", "Sky - Starlark");
   const debuggable = new vscode.TestTag("sky-debuggable");
   const { files, resolve, flush } = createTestTree(ctx, controller, debuggable);
+  // After the tree, which drops the files of a removed folder first.
+  watchTestPrefixes(ctx);
   const active = new Set<AbortController>();
   ctx.registerDisposable(
     new vscode.Disposable(() => {

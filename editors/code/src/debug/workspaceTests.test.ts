@@ -103,6 +103,19 @@ describe("workspace test discovery", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
+  it("finds tests with the configured prefix in a closed file", async () => {
+    const root = await fs.mkdtemp(join(tmpdir(), "sky-closed-"));
+    try {
+      const file = join(root, "a_test.star");
+      await fs.writeFile(join(root, "sky.toml"), '[test]\nprefix = "check_"\n');
+      await fs.writeFile(file, "def check_a():\n    pass\ndef test_b():\n    pass\n");
+      mocks.getWorkspaceFolder.mockReturnValue({ uri: uri(root) });
+      const read = await readTestFile(uri(file), token);
+      expect(read?.spans.map(({ name }) => name)).toEqual(["check_a"]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
   it("rejects a test reached through an external parent symlink", async () => {
     const dir = await fs.mkdtemp(join(tmpdir(), "sky-path-"));
     try {
