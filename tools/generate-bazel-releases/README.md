@@ -40,7 +40,7 @@ Bazel always reports an error. Which error it reports is the result.
 | `outcome` | Meaning | `decision` |
 | --- | --- | --- |
 | `line2-invalid-module` | `flag` or `none` reached the second line | `accepted` |
-| `line2-invalid-module-with-type-control` | The same for `none`, and `repo_name = 123` failed on line one | `accepted` |
+| `line2-invalid-module-with-type-control` | The same for `none`, and an integer `repo_name` failed on line one | `accepted` |
 | `line2-sentinel` | `eval` reached the second line | `accepted` |
 | `line1-undefined-flag` | `flag_alias` is not defined | `rejected` |
 | `line1-none-type` | `repo_name` does not take `None` | `rejected` |
@@ -61,7 +61,7 @@ The other fields say where a result came from:
 | `log_sha256` | Digest of the captured log, if there is one. Some releases share one, so it does not identify a release |
 | `binary_sha256` | Digest of the macOS arm64 binary, if it was recorded |
 
-An empty digest means that it was not recorded. The original logs are not in this
+A missing digest means that it was not recorded. The original logs are not in this
 repository.
 
 ## Add a result
@@ -80,8 +80,24 @@ repository.
 3. Compare the error with the table above. Record `accepted` only for the deliberate
    failure, and `rejected` only for the matching first-line error. Anything else, such as
    a failed download, is inconclusive: keep `untested`.
-4. Publish the result in an issue or pull request, add its link and digests to
-   `observations.json`, and update the expected counts in `main_test.go`.
+4. Publish the result in an issue or pull request of this repository. Then edit
+   `observations.json`. A new release needs three rows, one for each probe, all with the
+   same `source_revision`. A row with a result has every field above. Leave out a digest
+   that you do not have. A row without a result looks like this:
+
+   ```json
+   {
+     "release": "8.0.0",
+     "preview": false,
+     "probe": "eval",
+     "profile": "default",
+     "decision": "untested",
+     "source_revision": "c8217fdd2f20e4a061122c0af0417380d09e9480",
+     "outcome": "untested"
+   }
+   ```
+
+   Update the expected counts in `main_test.go` too.
 5. Update the table as above, and review the observations and the table together.
 
 ## Boundaries
