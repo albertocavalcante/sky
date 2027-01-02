@@ -39,6 +39,19 @@ func TestRunCancelledContextDoesNotPublishResults(t *testing.T) {
 	}
 }
 
+// The code after a NUL byte was neither checked nor run.
+func TestNULByteIsASyntaxError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.star")
+	if err := os.WriteFile(path, []byte("x = 1\n\x00\ny = undefined_name\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := RunWithIO(t.Context(), []string{path}, nil, &out, &stderr)
+	if code == exitOK || !strings.Contains(out.String()+stderr.String(), "unexpected input character") {
+		t.Fatalf("exit %d stdout %q stderr %q", code, out.String(), stderr.String())
+	}
+}
+
 type cancelDuringWalk struct {
 	context.Context
 	checks int

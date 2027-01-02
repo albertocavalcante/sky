@@ -86,6 +86,9 @@ Sky is a pre-release: commands, flags and output can still change.
   It could take a wrong one from an example or a code block below it.
 - **`skytest --watch`** counts a test file that it cannot load or read as
   failed. It used to leave the file out and could report that all tests passed.
+- A NUL byte in a Starlark file is a syntax error. The tools took it for the end
+  of the file, so **skytest** did not run the tests after it, and **skycheck**,
+  **skyls** and **skydoc** ignored the rest without a message.
 - **`skytest -github`** names the right file when a test file has a syntax
   error or an undefined name, so GitHub can show the error on its line.
   `-json` now has the `line` for these errors too.

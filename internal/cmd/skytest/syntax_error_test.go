@@ -40,6 +40,11 @@ func TestBrokenFileKeepsOtherResults(t *testing.T) {
 			wantError: "got end of file",
 		},
 		{
+			name:      "nul_byte",
+			content:   "def test_first():\n    pass\n\x00\ndef test_rest():\n    fail(\"never ran\")\n",
+			wantError: "unexpected input character",
+		},
+		{
 			name:      "load_error",
 			content:   "load(\"nonexistent.star\", \"x\")\ndef test_ok():\n    pass\n",
 			wantError: "nonexistent.star",
