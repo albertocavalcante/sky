@@ -7,6 +7,7 @@ go_library(
         "check.go",
         "doc.go",
         "module.go",
+        "prelude.go",
         "rules.go",
         "workspace.go",
     ],

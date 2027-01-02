@@ -32,6 +32,7 @@ type visibilitySpec struct {
 type bzlFileInfo struct {
 	valid      bool
 	exports    map[string]bool
+	globals    map[string]bool // for a prelude only
 	sortedExps []string
 	signatures map[string]builtins.Signature
 	vis        visibilitySpec
@@ -114,9 +115,15 @@ func (c *check) inspectBzlFile(repo *repoState, absTarget string) *bzlFileInfo {
 	}
 	slices.Sort(edges)
 
+	var globals map[string]bool
+	if absTarget == filepath.Join(repo.root, filepath.FromSlash(preludeFile)) {
+		globals = globalNames(file)
+	}
+
 	return &bzlFileInfo{
 		valid:      true,
 		exports:    exports,
+		globals:    globals,
 		sortedExps: slices.Sorted(maps.Keys(exports)),
 		vis:        vis,
 		signatures: checker.FunctionSignatures(file),
@@ -145,29 +152,32 @@ func extractExports(file *syntax.File) map[string]bool {
 			}
 		case *syntax.AssignStmt:
 			if s.Op == syntax.EQ {
-				collectAssignedIdents(s.LHS, exports)
+				eachAssignedIdent(s.LHS, func(name string) {
+					if isPublicSymbol(name) {
+						exports[name] = true
+					}
+				})
 			}
 		}
 	}
 	return exports
 }
 
-func collectAssignedIdents(expr syntax.Expr, out map[string]bool) {
+// eachAssignedIdent calls visit for each name that an assignment to expr binds.
+func eachAssignedIdent(expr syntax.Expr, visit func(name string)) {
 	switch e := expr.(type) {
 	case *syntax.Ident:
-		if isPublicSymbol(e.Name) {
-			out[e.Name] = true
-		}
+		visit(e.Name)
 	case *syntax.TupleExpr:
 		for _, elem := range e.List {
-			collectAssignedIdents(elem, out)
+			eachAssignedIdent(elem, visit)
 		}
 	case *syntax.ListExpr:
 		for _, elem := range e.List {
-			collectAssignedIdents(elem, out)
+			eachAssignedIdent(elem, visit)
 		}
 	case *syntax.ParenExpr:
-		collectAssignedIdents(e.X, out)
+		eachAssignedIdent(e.X, visit)
 	}
 }
 

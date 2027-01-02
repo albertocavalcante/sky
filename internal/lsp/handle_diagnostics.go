@@ -275,6 +275,7 @@ func (s *Server) withWorkspaceDiagnostics(ctx context.Context, result *fileResul
 
 	// Run cross-file and Bzlmod workspace checks for Bazel files only.
 	if s.wsChecker != nil && strings.HasPrefix(uri, "file://") && s.isBazelDialect(path) {
+		checkerDiags = s.wsChecker.WithoutPreludeNames(path, checkerDiags)
 		if wsDiags := s.wsChecker.CheckFile(path, []byte(content)); len(wsDiags) > 0 {
 			checkerDiags = workspacecheck.Merge(checkerDiags, wsDiags)
 		}
@@ -370,6 +371,7 @@ func isBazelWorkspaceFile(path string) bool {
 		strings.HasSuffix(base, "MODULE.bazel") ||
 		base == "WORKSPACE" ||
 		base == "WORKSPACE.bazel" ||
+		base == "prelude_bazel" ||
 		base == ".bazelignore"
 }
 

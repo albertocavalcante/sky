@@ -45,6 +45,7 @@ go_test(
         "package_test.go",
         "parallel_test.go",
         "predeclared_test.go",
+        "prelude_test.go",
         "rich_test.go",
         "run_test.go",
         "sarif_test.go",

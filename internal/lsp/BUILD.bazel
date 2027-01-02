@@ -135,6 +135,7 @@ go_test(
         "nested_repository_test.go",
         "position_test.go",
         "prelude_definition_test.go",
+        "prelude_test.go",
         "provider_fields_test.go",
         "provider_test.go",
         "ranges_test.go",
