@@ -173,6 +173,9 @@ jobs:
       - name: Verify Bazel SCL globals
         run: bash tools/scl-probe.sh
 
+      - name: Verify which code Bazel rejects
+        run: bash tools/boundary-probe.sh
+
       - name: Probe consecutive Bazel scratch lifecycles
         run: bash .github/actions/ci-scratch/probe-lifecycle.sh
 
