@@ -91,7 +91,8 @@ func (provider) PackageFiles(dialect string) []string {
 
 // Each fact describes one call under default semantics. An untested call
 // retains the bundled signature. See the native probes in
-// https://github.com/albertocavalcante/sky/issues/772.
+// https://github.com/albertocavalcante/sky/issues/772. The facts for each
+// release are in bazelReleases, which tools/generate-bazel-releases generates.
 type availability uint8
 
 const (
@@ -103,8 +104,6 @@ const (
 type bazelRelease struct {
 	flagAlias, repoNameNone, labelListDict availability
 }
-
-//go:generate go run gen_bazel_releases.go
 
 type bazelPin struct {
 	version string
