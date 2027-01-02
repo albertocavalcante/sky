@@ -194,6 +194,20 @@ a link to another place.
 
 Without a repository root, relative loads are not restricted.
 
+## Tests in a Bazel project
+
+In Bazel, `"ab".elems()` is a list, so a file can write `s.elems()[:1]`. The
+Starlark spec and Buck2 give a value that can only be iterated. `skytest` gives the list
+if the test belongs to Bazel, and also in every file that the test loads.
+
+A test belongs to Bazel if the nearest directory above it with a marker file has
+`MODULE.bazel`, `REPO.bazel`, `WORKSPACE.bazel` or `WORKSPACE`, and no `.buckconfig`.
+The search ends at the root of the Git work tree. The
+[`[dialect]`](/sky/reference/configuration/#dialect-configuration) table does not change
+the answer.
+
+Other names and functions of Bazel come from [host stubs](#host-stubs).
+
 ## Host stubs
 
 A `.bzl` file calls functions of its host, such as `rule()` and `provider()`.

@@ -174,6 +174,7 @@ func (a *Adapter) runProgram() {
 		loadOptions, _ = testconfig.ResolveLoadOptions(nil, "", nil)
 	}
 	if launch.UseTestFixtures || launch.UseTestConfig {
+		thread.StringElemsAsList = testconfig.BazelHost(program)
 		thread.Load = tester.NewModuleLoader(loadOptions, program,
 			func(thread *starlark.Thread, path string, src []byte) (starlark.StringDict, error) {
 				globals, err := a.execInstrumentedSource(thread, path, src, launch.NoDebug, a.predeclared())
@@ -186,7 +187,7 @@ func (a *Adapter) runProgram() {
 
 	if len(launch.Stubs) > 0 {
 		pre := a.predeclared()
-		log, err := tester.LoadStubs(ctx, launch.Stubs, pre, a.recordStubScopes)
+		log, err := tester.LoadStubs(ctx, launch.Stubs, thread.StringElemsAsList, pre, a.recordStubScopes)
 		if err != nil || a.isTerminated() {
 			if err != nil && !a.isTerminated() {
 				_ = sess.SendOutput("stderr", err.Error()+"\n")
@@ -1152,9 +1153,10 @@ func (a *Adapter) evalInFrame(thread *starlark.Thread, frameIdx int, pos syntax.
 	}
 
 	scratch := &starlark.Thread{
-		Name:  thread.Name + "[debug-eval]",
-		Print: thread.Print,
-		Load:  thread.Load,
+		Name:              thread.Name + "[debug-eval]",
+		Print:             thread.Print,
+		Load:              thread.Load,
+		StringElemsAsList: thread.StringElemsAsList,
 	}
 	scratch.SetMaxExecutionSteps(defaultEvalMaxSteps)
 

@@ -68,6 +68,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
+- **skytest** and test debugging in **skydap** give a list for `"ab".elems()` in a
+  Bazel project, as Bazel does, so `s.elems()[:1]` works. Buck2 projects and plain
+  Starlark keep the value of the Starlark spec.
 - **skytest** loads a repository that is named like its file, such as
   `load("@toml.bzl", "toml")`. Bazel reads this as `@toml.bzl//:toml.bzl`.
   **skycheck** and **skyls** now check such a load as well, so they can report

@@ -428,6 +428,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts.Preludes = effectivePreludes
 	opts.Stubs = effectiveStubs
 	opts.Loads = loads
+	opts.StringElemsAsList = testconfig.BazelHost
 	opts.CoverageRepos = coverageRepos
 	opts.Timeout = effectiveTimeout
 	opts.FailFast = effectiveFailFast

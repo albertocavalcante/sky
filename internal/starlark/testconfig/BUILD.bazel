@@ -2,10 +2,14 @@ load("@rules_go//go:def.bzl", "go_library")
 
 go_library(
     name = "testconfig",
-    srcs = ["loads.go"],
+    srcs = [
+        "host.go",
+        "loads.go",
+    ],
     importpath = "github.com/albertocavalcante/sky/internal/starlark/testconfig",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/starlark/dialects/project",
         "//internal/starlark/dialects/repository",
         "//internal/starlark/tester",
     ],

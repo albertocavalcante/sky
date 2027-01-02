@@ -227,6 +227,11 @@ type Options struct {
 	// only relative paths and ":file" labels work.
 	Loads LoadOptions
 
+	// StringElemsAsList reports whether string.elems returns a list, as in Bazel,
+	// while a test file runs. That covers every file that it loads. Nil means no.
+	// Runners may call it at the same time.
+	StringElemsAsList func(testFile string) bool
+
 	// CoverageRepos names the mapped repositories whose files count in coverage.
 	// The others are dependencies. The repository of the test always counts.
 	CoverageRepos []string
@@ -281,6 +286,7 @@ type Runner struct {
 	stubNames []string                      // names of the stub files
 	onSource  func(name string, src []byte) // if set, gets each file before it runs
 	testFile  string                        // path of the current run
+	listElems bool                          // StringElemsAsList for the current run
 	importer  string                        // path of the file whose top level runs; only that can load
 	covered   map[string]string             // name in the coverage report by name in positions, of files that count
 	counts    map[string][]int              // runs of each line, by name in the coverage report
@@ -383,17 +389,30 @@ func (r *Runner) setStubNames() {
 // LoadStubs adds frozen host definitions to a caller-owned environment. Discard
 // the environment on error. Check the returned log after each module and test.
 // As with Runner, all access belongs to one execution goroutine. onSource gets the
-// source of each file and its name in positions, before the file runs.
-func LoadStubs(ctx context.Context, paths []string, predeclared starlark.StringDict, onSource func(name string, src []byte)) (*StubLog, error) {
+// source of each file and its name in positions, before the file runs. listElems is
+// what Options.StringElemsAsList says for the test file.
+func LoadStubs(ctx context.Context, paths []string, listElems bool, predeclared starlark.StringDict, onSource func(name string, src []byte)) (*StubLog, error) {
 	r := New(Options{Stubs: paths})
 	r.ctx = ctx
 	r.onSource = onSource
+	r.listElems = listElems
 	r.names = reportpath.New()
 	r.setStubNames()
 	if err := r.loadStubs(predeclared); err != nil {
 		return nil, err
 	}
 	return &r.stubs, nil
+}
+
+// newThread returns a thread for the current run. Loaded files run on the thread
+// that loads them.
+func (r *Runner) newThread(name string, output func(*starlark.Thread, string)) *starlark.Thread {
+	return &starlark.Thread{
+		Name:              name,
+		Print:             output,
+		Load:              r.load,
+		StringElemsAsList: r.listElems,
+	}
 }
 
 // RunFile runs all tests in a single file.
@@ -439,6 +458,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	basePredeclared := r.buildPredeclared()
 	r.paths = newLoadPaths(r.opts.Loads, filename)
 	r.testFile = filename
+	r.listElems = r.opts.StringElemsAsList != nil && r.opts.StringElemsAsList(filename)
 	r.load = newModuleLoader(r.paths, func(*starlark.Thread) string { return r.importer }, func(thread *starlark.Thread, path string, src []byte) (starlark.StringDict, error) {
 		globals, err := r.execModule(thread, path, src, basePredeclared)
 		return globals, r.stubs.Take(err)
@@ -460,11 +480,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	}
 
 	// Parse and execute the file
-	thread := &starlark.Thread{
-		Name:  filename,
-		Print: r.capturePrint,
-		Load:  r.load,
-	}
+	thread := r.newThread(filename, r.capturePrint)
 
 	r.setupCoverageHook(thread)
 
@@ -613,11 +629,7 @@ func (r *Runner) loadConftestFixtures(filename string, predeclared starlark.Stri
 			return nil, fmt.Errorf("reading conftest %s: %w", conftestPath, err)
 		}
 
-		thread := &starlark.Thread{
-			Name:  conftestPath,
-			Print: r.capturePrint,
-			Load:  r.load,
-		}
+		thread := r.newThread(conftestPath, r.capturePrint)
 		r.setupCoverageHook(thread)
 		globals, err := r.execFile(thread, conftestPath, src, predeclared)
 		if err != nil {
@@ -809,11 +821,7 @@ func (r *Runner) loadPreludes(basePredeclared starlark.StringDict) (starlark.Str
 			return nil, fmt.Errorf("reading prelude %s: %w", preludePath, err)
 		}
 
-		thread := &starlark.Thread{
-			Name:  preludePath,
-			Print: r.capturePrint,
-			Load:  r.load,
-		}
+		thread := r.newThread(preludePath, r.capturePrint)
 		r.setupCoverageHook(thread)
 		globals, err := r.execFile(thread, preludePath, src, combined)
 		if err != nil {
@@ -1026,11 +1034,7 @@ func (r *Runner) runTest(
 
 	// Create a fresh thread for this test
 	var output captureBuffer
-	testThread := &starlark.Thread{
-		Name:  name,
-		Print: output.print,
-		Load:  r.load,
-	}
+	testThread := r.newThread(name, output.print)
 	defer r.cancelThreadOnContext(testThread)()
 	defer func() { result.Output = output.String() }()
 
@@ -1125,11 +1129,7 @@ func (r *Runner) runTeardown(result *TestResult, fn *starlark.Function, filename
 	if fn == nil {
 		return
 	}
-	thread := &starlark.Thread{
-		Name:  name + " teardown",
-		Print: output.print,
-		Load:  r.load,
-	}
+	thread := r.newThread(name+" teardown", output.print)
 	r.setupCoverageHook(thread)
 	if r.snapshot != nil {
 		r.snapshot.SetContext(filename, name)
