@@ -209,6 +209,16 @@ functions, and assignments to a variable with a type annotation. The types come 
 the file itself, as in the [hover of `skyls`](/sky/lsp/#types-on-hover). There is no
 warning if Sky cannot tell a type, for example that of a parameter or a loaded name.
 
+In Bazel files, Sky knows the result of `depset()`. Bazel 7.7.3, 8.9.0 and 9.4.0 reject a
+loop over it and operators such as `+`, `|` and `in`. Call `to_list()` to loop, and use
+`depset(transitive = [a, b])` to join two:
+
+```starlark
+def names():
+    files = depset(["a.txt"])
+    return [f for f in files]  # type "depset" is not iterable
+```
+
 - **Conditions are not followed yet.** So Sky does not report operations on
   None, as in `x.name if x else ""`. A warning about code that a check of a constant turns off,
   such as `if len(VERSION) == 3:`, can be wrong.

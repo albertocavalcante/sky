@@ -17,7 +17,6 @@ go_test(
     srcs = ["dedupe_test.go"],
     embed = [":dedupe"],
     deps = [
-        "//internal/starlark/builtins",
         "//internal/starlark/checker",
         "//internal/starlark/dialects/predeclared",
         "//internal/starlark/filekind",

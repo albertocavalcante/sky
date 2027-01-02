@@ -29,6 +29,10 @@ Sky is a pre-release: commands, flags and output can still change.
 - A dialect file can name the files that mark a project root with `root_files`.
   **skyls** then finds `load("//...")` from the nearest one, also in nested projects.
 
+- **skycheck** and **skyls** warn about a loop over a Bazel `depset`, and about
+  operators such as `+`, `|` and `in` on one, with the code `type-error`.
+  Bazel rejects these. Hovering over a variable shows the type `depset`.
+
 ### Changed
 
 - The help and guides of **skycheck** and **skylint** say which one to use:

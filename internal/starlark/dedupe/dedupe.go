@@ -15,7 +15,7 @@ import (
 //
 // Skylint's finding stays for an unused name. Skycheck's error stays for a name
 // that is bound twice, because the host rejects the file. Skylint's advice stays for
-// a loop over a string and a sum of dictionaries.
+// a loop over a string or a depset, and a sum of dictionaries or depsets.
 func Merge(diagnostics []checker.Diagnostic, findings []linter.Finding) ([]checker.Diagnostic, []linter.Finding) {
 	// Both tools count columns in characters and point to the start of the name.
 	type position struct{ line, column int }
@@ -33,10 +33,15 @@ func Merge(diagnostics []checker.Diagnostic, findings []linter.Finding) ([]check
 	})
 
 	unused := make(map[position]bool)
-	advice := make(map[position]string) // the rule, for operations that also fail
+	type ruleAt struct {
+		position
+		rule string
+	}
+	advice := make(map[ruleAt]bool) // for operations that also fail
 	for _, f := range findings {
-		if f.Rule == "string-iteration" || f.Rule == "dict-concatenation" {
-			advice[position{f.Line, f.Column}] = f.Rule
+		switch f.Rule {
+		case "string-iteration", "dict-concatenation", "depset-iteration", "depset-union":
+			advice[ruleAt{position{f.Line, f.Column}, f.Rule}] = true
 		}
 		// Rule "load" also reports repeated loads, but at a later binding than
 		// the one the checker calls unused.
@@ -50,10 +55,13 @@ func Merge(diagnostics []checker.Diagnostic, findings []linter.Finding) ([]check
 		case d.Code == "unused":
 			return unused[at]
 		case d.Kind == checker.NotIterable:
-			return advice[at] == "string-iteration"
+			return advice[ruleAt{at, "string-iteration"}] || advice[ruleAt{at, "depset-iteration"}]
 		// The type checker does not give the operator and the types in another way.
 		case d.Code == typeinfo.CodeTypeError && strings.HasPrefix(d.Message, `operator "+" not supported for types "dict[`):
-			return advice[at] == "dict-concatenation"
+			return advice[ruleAt{at, "dict-concatenation"}]
+		case d.Code == typeinfo.CodeTypeError && strings.Contains(d.Message, `"depset"`) &&
+			(strings.HasPrefix(d.Message, `operator "+`) || strings.HasPrefix(d.Message, `operator "|`)):
+			return advice[ruleAt{at, "depset-union"}]
 		}
 		return false
 	})

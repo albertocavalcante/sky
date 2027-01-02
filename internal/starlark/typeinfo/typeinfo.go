@@ -35,14 +35,19 @@ func New(tree ast.File, names *hir.Model, env builtins.Environment) *File {
 // Names returns the model that New got.
 func (f *File) Names() *hir.Model { return f.names }
 
-// A host knows the functions of core Starlark that an environment has. The names
-// that the environment adds or replaces have no type yet.
+// A host knows the functions of core Starlark that an environment has, and the
+// opaque constructors. The other names that the environment adds or replaces have no
+// type yet.
 type host struct {
 	infer.Standard
 	env builtins.Environment
 }
 
 func (h host) Builtin(name string) (types.Type, bool) {
+	if slices.Contains(h.env.OpaqueConstructors, name) {
+		result := types.NewNamed(&types.Definition{ID: "opaque " + name, Name: name, Opaque: true})
+		return types.NewFunction(types.Signature{Name: name, Builtin: true, Result: result}), true
+	}
 	if slices.Contains(h.env.Names, name) || slices.Contains(h.env.MissingCore, name) {
 		return nil, false
 	}

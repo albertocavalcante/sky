@@ -286,7 +286,8 @@ Hover over `sizes` to see `dict[string, int]`, and over `size` to see `int`.
 - **Unknown** stands for a part that Sky cannot tell, as in the `list[Unknown]` of
   `cups = []`. If it can tell nothing, the hover has no type.
 - **Not followed yet**: loaded names, the results of your own functions without an
-  annotation, and the functions that Bazel or Buck2 add, such as `depset`.
+  annotation, and most functions that Bazel or Buck2 add. Sky knows the result of
+  Bazel's `depset`.
 - **Lists and dictionaries** include values added by index or with `append`,
   `extend`, `insert`, `update` and `setdefault`. If you start with `cups = [1]`
   and call `cups.append("tea")`, hovering over a use of `cups` shows

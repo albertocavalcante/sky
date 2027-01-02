@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/albertocavalcante/sky/internal/starlark/builtins"
 	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/predeclared"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
@@ -53,8 +52,15 @@ func TestMerge(t *testing.T) {
 		{"loop over a string", "a.bzl", "def f():\n    for _ in \"é\":\n        pass\n", "string-iteration", []string{"2:14 type-error"}, []string{"2:14 string-iteration"}, nil, []string{"2:14 string-iteration"}},
 		{"loop over a string, rule is off", "a.bzl", "def f():\n    for _ in \"a\":\n        pass\n", "load", []string{"2:14 type-error"}, nil, []string{"2:14 type-error"}, nil},
 		{"sum of dictionaries", "a.bzl", "A = {1: 2} + {}\n", "dict-concatenation", []string{"1:5 type-error"}, []string{"1:5 dict-concatenation"}, nil, []string{"1:5 dict-concatenation"}},
+		{"loop over a depset", "a.bzl", "def f():\n    for _ in depset([1]):\n        pass\n", "depset-iteration", []string{"2:14 type-error"}, []string{"2:14 depset-iteration"}, nil, []string{"2:14 depset-iteration"}},
+		{"member of a depset", "a.bzl", "A = 1 in depset([1])\n", "depset-iteration", []string{"1:5 type-error"}, []string{"1:10 depset-iteration"}, []string{"1:5 type-error"}, []string{"1:10 depset-iteration"}},
+		{"sum of depsets", "a.bzl", "A = depset([1]) + depset([2])\n", "depset-union", []string{"1:5 type-error"}, []string{"1:5 depset-union"}, nil, []string{"1:5 depset-union"}},
+		{"union of depsets", "a.bzl", "A = depset([1]) | depset([2])\n", "depset-union", []string{"1:5 type-error"}, []string{"1:5 depset-union"}, nil, []string{"1:5 depset-union"}},
+		{"sum of depsets in place", "a.bzl", "def f():\n    d = depset([1])\n    d += depset([2])\n", "depset-union", []string{"3:5 type-error"}, []string{"3:5 depset-union"}, nil, []string{"3:5 depset-union"}},
+		{"loop over a depset, rule is off", "a.bzl", "def f():\n    for _ in depset([1]):\n        pass\n", "load", []string{"2:14 type-error"}, nil, []string{"2:14 type-error"}, nil},
 
 		// Two problems at one place: both stay.
+		{"difference of depsets in a loop", "a.bzl", "def f():\n    for _ in depset([1]) - depset([2]):\n        pass\n", "depset-iteration", []string{"2:14 type-error"}, []string{"2:14 depset-iteration"}, []string{"2:14 type-error"}, []string{"2:14 depset-iteration"}},
 		{"sum of a string and a number in a loop", "a.bzl", "def f():\n    for _ in \"a\" + 1:\n        pass\n", "string-iteration", []string{"2:14 type-error"}, []string{"2:14 string-iteration"}, []string{"2:14 type-error"}, []string{"2:14 string-iteration"}},
 		{"other operator at a sum of dictionaries", "a.bzl", "A = {} - 1 + 2\n", "dict-concatenation", []string{"1:5 type-error"}, []string{"1:5 dict-concatenation"}, []string{"1:5 type-error"}, []string{"1:5 dict-concatenation"}},
 		{"sum of a number and a dictionary", "a.bzl", "A = 1 + {}\n", "dict-concatenation", []string{"1:5 type-error"}, []string{"1:5 dict-concatenation"}, []string{"1:5 type-error"}, []string{"1:5 dict-concatenation"}},
@@ -81,12 +87,13 @@ func TestMerge(t *testing.T) {
 			if tc.file == "BUILD" {
 				kind = filekind.KindBUILD
 			}
+			env, _ := predeclared.Provider{}.Environment("bazel", kind)
 			opts := checker.OptionsFor(predeclared.Provider{}, "bazel", kind)
 			diagnostics, err := checker.New(opts).CheckFile(tc.file, []byte(tc.src))
 			if err != nil {
 				t.Fatal(err)
 			}
-			diagnostics, err = typeinfo.Parse([]byte(tc.src), builtins.Environment{}).AddCheck(t.Context(), tc.file, []byte(tc.src), diagnostics)
+			diagnostics, err = typeinfo.Parse([]byte(tc.src), env).AddCheck(t.Context(), tc.file, []byte(tc.src), diagnostics)
 			if err != nil {
 				t.Fatal(err)
 			}

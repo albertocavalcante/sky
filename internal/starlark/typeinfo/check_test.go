@@ -105,3 +105,42 @@ func TestCheckCancelled(t *testing.T) {
 		t.Error("no error after the context ended")
 	}
 }
+
+func TestCheckOpaque(t *testing.T) {
+	bazel := builtins.Environment{Names: []string{"depset"}, OpaqueConstructors: []string{"depset"}}
+	for _, tt := range []struct {
+		src  string
+		env  builtins.Environment
+		want string
+	}{
+		{"def f():\n  files = depset(['a'])\n  for x in files:\n    pass", bazel, `type "depset" is not iterable`},
+		{"x = [f for f in depset(['a'])]", bazel, `type "depset" is not iterable`},
+		{"x = depset(['a']) + depset(['b'])", bazel, `operator "+" not supported for types "depset" and "depset"`},
+		{"x = depset(['a']) | depset(['b'])", bazel, `operator "|" not supported for types "depset" and "depset"`},
+		{"x = ['a'] + depset(['b'])", bazel, `operator "+" not supported for types "list[string]" and "depset"`},
+
+		{"x = [f for f in depset(['a']).to_list()]", bazel, ""},
+		{"x = depset(['a'], transitive = [depset(['b'])])\ny = 1 if x else 2", bazel, ""},
+		{"def f(files):\n  return files + depset()", bazel, ""},
+		{"def f(files):\n  if type(files) == 'list':\n    files = depset(files)\n  return [x for x in files]", bazel, ""},
+		{"def f(c):\n  files = depset()\n  if c:\n    files = files.to_list()\n  return [x for x in files]", bazel, ""},
+		{"def depset(x):\n  return x\ny = depset([1]) + depset([2])", bazel, ""},
+		{"load('a', 'depset')\ny = depset([1]) + depset([2])", bazel, ""},
+
+		// Another host can have a depset with other rules, or none.
+		{"x = depset(['a']) + depset(['b'])", builtins.Environment{Names: []string{"depset"}}, ""},
+		{"x = depset(['a']) + depset(['b'])", builtins.Environment{}, ""},
+	} {
+		got, err := open(t, tt.src, tt.env).Check(t.Context(), "a.bzl", []byte(tt.src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var text string
+		for _, d := range got {
+			text += d.Message
+		}
+		if text != tt.want {
+			t.Errorf("%s:\n  %q, want %q", tt.src, text, tt.want)
+		}
+	}
+}

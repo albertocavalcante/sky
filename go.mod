@@ -14,7 +14,7 @@ require (
 	github.com/albertocavalcante/sarif-go v0.1.1-0.20261222232224-d6f265ea827a
 	github.com/albertocavalcante/starlark-cst-go v0.0.0-20261226050948-94fae81e28c5
 	github.com/albertocavalcante/starlark-format-go v0.0.0-20261223022344-051534fb2d88
-	github.com/albertocavalcante/starlark-hir-go v0.0.0-20270102084340-d08257c29e20
+	github.com/albertocavalcante/starlark-hir-go v0.0.0-20270102132719-b29d305ec9d2
 	github.com/albertocavalcante/starlark-refactor-go v0.0.0-20270102074942-431fdbba783f
 	github.com/bazel-contrib/buildtools/v10 v10.3.0
 	github.com/chzyer/readline v1.5.1

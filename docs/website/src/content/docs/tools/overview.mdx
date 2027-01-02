@@ -67,10 +67,12 @@ Some findings do not follow this line yet:
 
 - skycheck also reports unused names and the deprecated `fail(msg = ...)`, which run.
 - Only skylint reports some code that Bazel 9.4.0 rejects. Examples are `cc_library`,
-  `sh_binary` or `py_library` without a `load()`, a loop over a `depset`, and
+  `sh_binary` or `py_library` without a `load()`, `len()` of a `depset`, and
   `cfg = "data"` in `attr.label`. With that version, do not ignore rules such as
   `native-cc-library`, `native-sh-binary`, `native-py`, `depset-iteration`, `depset-union`
   and `attr-cfg`. This list is not complete.
+- Both report a loop over a `depset` or a sum of two, which Bazel rejects. skylint can
+  also find these for a `depset` whose type skycheck cannot tell.
 
 ### skylint
 
