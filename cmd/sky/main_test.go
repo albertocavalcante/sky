@@ -662,3 +662,37 @@ func TestEditHelpRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestMarketplaceHelpWritesToStdout(t *testing.T) {
+	var out, stderr bytes.Buffer
+	code := run([]string{"plugin", "marketplace", "--help"}, &out, &stderr)
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0 (stderr=%q)", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want empty", stderr.String())
+	}
+	if !strings.Contains(out.String(), "usage: sky plugin marketplace") {
+		t.Errorf("stdout = %q, want marketplace usage", out.String())
+	}
+}
+
+func TestPluginInitPreservesExistingDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("existing", 0755); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join("existing", "keep.txt")
+	if err := os.WriteFile(sentinel, []byte("precious"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, stderr bytes.Buffer
+	if code := run([]string{"plugin", "init", "existing"}, &out, &stderr); code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	got, err := os.ReadFile(sentinel)
+	if err != nil || string(got) != "precious" {
+		t.Fatalf("existing file altered: data=%q err=%v", got, err)
+	}
+}
