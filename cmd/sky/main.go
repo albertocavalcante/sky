@@ -835,8 +835,8 @@ type commandSuggestion struct {
 // coreCommandDescriptions provides descriptions for suggestions.
 var coreCommandDescriptions = map[string]string{
 	"fmt":   "format Starlark files",
-	"lint":  "lint Starlark files",
-	"check": "static analysis",
+	"lint":  "find code that could be better",
+	"check": "find code that will fail",
 	"query": "query Starlark sources",
 	"test":  "run Starlark tests",
 	"doc":   "generate documentation",
@@ -947,8 +947,8 @@ func printUsage(w io.Writer) {
 	writeln(w, "  new          create a project with two tests")
 	writeln(w, "  edit         preview a BUILD dependency removal (full bundle)")
 	writeln(w, "  fmt          format Starlark files")
-	writeln(w, "  lint         lint Starlark files")
-	writeln(w, "  check        static analysis for Starlark files")
+	writeln(w, "  lint         find code that could be better, and fix some of it")
+	writeln(w, "  check        find code that will fail, without running it")
 	writeln(w, "  query        query Starlark sources")
 	writeln(w, "  test         run Starlark tests")
 	writeln(w, "  doc          generate documentation")

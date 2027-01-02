@@ -43,7 +43,7 @@ Flags:
 
 ```text
 Usage: skycheck [flags] <files...>
-Static analysis for Starlark files and directories.
+Finds Starlark code that will fail, without running it.
 
 Examples:
   skycheck file.star              # Check a file
@@ -55,6 +55,7 @@ Examples:
 
 Checks names, function arguments, unused locals, parse errors
 and syntax rejected by the file's Bazel or Buck2 dialect.
+For code that runs but could be better, use skylint.
 
 Flags:
   --color string
@@ -227,7 +228,8 @@ Engines:
 ```text
 Usage: skylint [flags] path ...
 
-Lints Starlark files.
+Finds Starlark code that could be better, and fixes some of it.
+For code that will fail, use skycheck.
 
 Flags:
   -baseline string

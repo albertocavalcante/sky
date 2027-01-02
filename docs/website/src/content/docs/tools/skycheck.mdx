@@ -1,12 +1,16 @@
 ---
 title: skycheck
-description: Static analysis for Starlark files
+description: Find Starlark code that will fail, without running it
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Find undefined names, invalid function calls, unused variables, parse errors and
-syntax that Bazel rejects in Starlark files, without running them.
+Find Starlark code that will fail, without running it: undefined names, invalid function
+calls, type errors, parse errors and syntax that Bazel rejects. skycheck also reports unused
+variables.
+
+For code that runs but could be better, use [skylint](/sky/tools/skylint/). See
+[which tool finds what](/sky/tools/overview/#skycheck-or-skylint).
 
 Run `sky help check` or `sky check --help` for the command guide. If you use
 the standalone binary, run `skycheck --help`.
@@ -136,7 +140,7 @@ target. Avoid `..` after a symlink in input paths.
 
 ## What skycheck Detects
 
-skycheck performs static analysis to detect:
+skycheck reports:
 
 ### Undefined Names
 
@@ -803,5 +807,5 @@ skycheck --json *.star | jq '.diagnostics[] | select(.severity == "error")'
 | Auto-fix | No | Yes |
 | Buildtools rules | No | Yes |
 
-Use skycheck to find undefined names, and skylint to find style problems and the
-buildtools warnings.
+Use skycheck to find code that will fail, and skylint to find code that could be better. See
+[examples and exceptions](/sky/tools/overview/#skycheck-or-skylint).

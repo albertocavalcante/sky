@@ -23,6 +23,12 @@ Sky is a pre-release: commands, flags and output can still change.
   can set `format_style = "lucicfg"`. **skyfmt** and the editor then match
   the brackets of `lucicfg fmt`, so the two no longer undo each other.
 
+### Changed
+
+- The help and guides of **skycheck** and **skylint** say which one to use:
+  skycheck finds code that will fail, skylint finds code that could be better.
+  What they report has not changed.
+
 ### Fixed
 
 - **skyls** finds references in the workspace files that load the symbol, also

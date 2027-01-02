@@ -103,7 +103,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 
 	usage := func(w io.Writer) {
 		cli.Writeln(w, "Usage: skycheck [flags] <files...>")
-		cli.Writeln(w, "Static analysis for Starlark files and directories.")
+		cli.Writeln(w, "Finds Starlark code that will fail, without running it.")
 		cli.Writeln(w)
 		cli.Writeln(w, "Examples:")
 		cli.Writeln(w, "  skycheck file.star              # Check a file")
@@ -115,6 +115,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		cli.Writeln(w)
 		cli.Writeln(w, "Checks names, function arguments, unused locals, parse errors")
 		cli.Writeln(w, "and syntax rejected by the file's Bazel or Buck2 dialect.")
+		cli.Writeln(w, "For code that runs but could be better, use skylint.")
 		cli.Writeln(w)
 		cli.Writeln(w, "Flags:")
 		fs.VisitAll(func(f *flag.Flag) {
