@@ -221,9 +221,14 @@ A class that nothing in the file uses is probably a namespace without its
 
 Parameters are as in Python: `*` and `/` stand alone to say that the ones after it are
 passed by name, or the ones before it by position. Defaults, types and descriptions are
-optional. Write `...` for a default that is hard to express. Sky does not check the
-arguments of a call. A method needs no `self`. If your file comes from a Python stub and
-has it, Sky leaves it out. Leave out imports and decorators such as `@overload`.
+optional. Write `...` for a default that is hard to express. A method needs no `self`.
+If your file comes from a Python stub and has it, Sky leaves it out. Leave out imports
+and decorators such as `@overload`.
+
+Sky checks the calls of a global function and of a member of a namespace, such as
+`env.get(...)`. It reports an unknown keyword argument, a missing one and too many by
+position, but not a value of the wrong type. If you do not know all parameters, write
+`def deploy(*args, **kwargs)`.
 
 ### Types
 

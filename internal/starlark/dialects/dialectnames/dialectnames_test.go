@@ -2,9 +2,11 @@ package dialectnames
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/albertocavalcante/sky/internal/starlark/builtins"
+	"github.com/albertocavalcante/sky/internal/starlark/checker"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectfile"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 )
@@ -65,6 +67,64 @@ class Part:
 	for _, p := range []Provider{p, {}} {
 		if env, ok := p.Environment("bazel", filekind.KindBUILD); !ok || !slices.Contains(env.Names, "cc_library") && !slices.Contains(env.Names, "glob") {
 			t.Errorf("bazel: %v %d names", ok, len(env.Names))
+		}
+	}
+}
+
+// The checker reports wrong arguments of the functions in a dialect file, and nothing
+// that it cannot know.
+func TestCallArguments(t *testing.T) {
+	f, err := dialectfile.Parse("x", []byte(`dialect(name = "a")
+os: Os
+def make(name, deps = None, *, mode): ...
+def first(a, /, b = None): ...
+def many(a, *rest, last = None): ...
+def any(*args, **kwargs): ...
+class Os:
+    path: Path
+    run: Callable
+    def exec(cmd, *, env = None): ...
+class Path:
+    os: Os
+    def join(a, *more): ...
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := dialectfile.NewSet([]*dialectfile.File{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := checker.New(checker.OptionsFor(Provider{Set: set}, "a", filekind.KindStarlark))
+	for src, want := range map[string]string{
+		`make("n", mode = 1)`:                     "",
+		`make("n", None, mode = 1)`:               "",
+		`make(name = "n", mod = 1, mode = 1)`:     `make: unexpected keyword argument "mod"`,
+		`make("n")`:                               `make: missing required argument "mode"`,
+		`make("n", None, 1, mode = 1)`:            "make: too many positional arguments",
+		`make(**{})`:                              "",
+		`first(1, b = 2)`:                         "",
+		`first()`:                                 `first: missing required argument "a"`,
+		`many(1, 2, 3, last = 4)`:                 "",
+		`many(1, 2, lst = 4)`:                     `many: unexpected keyword argument "lst"`,
+		`any(1, a = 2)`:                           "",
+		`os.exec("a", env = {})`:                  "",
+		`os.exec("a", envv = {})`:                 `os.exec: unexpected keyword argument "envv"`,
+		`os.path.os.exec()`:                       `os.path.os.exec: missing required argument "cmd"`,
+		`os.path.join("a", "b", "c")`:             "",
+		`os.run(1, a = 2)`:                        "",
+		"def f(os):\n    os.exec(envv = 1)\nf(1)": "",
+	} {
+		diags, err := c.CheckFile("x.star", []byte(src+"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range diags {
+			got = append(got, d.Message)
+		}
+		if strings.Join(got, "; ") != want {
+			t.Errorf("%s: %q, want %q", src, got, want)
 		}
 	}
 }
