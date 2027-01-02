@@ -3,8 +3,10 @@ package index
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -21,8 +23,10 @@ func TestAddPatternContextCancellation(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	idx := New(dir)
-	idx.classifier = classifier.ClassifierFunc(func(string) (classifier.Classification, error) {
-		cancel()
+	idx.classifier = classifier.ClassifierFunc(func(path string) (classifier.Classification, error) {
+		if path == "a.star" {
+			cancel()
+		}
 		return classifier.Classification{FileKind: filekind.KindStarlark}, nil
 	})
 	count, errs := idx.AddPatternContext(ctx, "//...")
@@ -504,4 +508,29 @@ func TestLoadGraphRebuildAfterProjectChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(idx.BuildLoadGraph(), "//lib/pkg:defs.bzl")
+}
+
+// Files are read concurrently, but what fails is reported in the order of the files.
+func TestAddPatternKeepsOrder(t *testing.T) {
+	root := t.TempDir()
+	var bad []string
+	for i := range 60 {
+		name, text := fmt.Sprintf("f%02d.bzl", i), "x = 1\n"
+		if i%3 == 0 {
+			bad, text = append(bad, name), "x = (\n"
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idx := New(root)
+	count, errs := idx.AddPattern("//...")
+	if count != 40 || idx.Count() != 40 || len(errs) != len(bad) {
+		t.Fatalf("added %d, indexed %d, %d errors, want 40, 40 and %d", count, idx.Count(), len(errs), len(bad))
+	}
+	for i, err := range errs {
+		if !strings.Contains(err.Error(), bad[i]) {
+			t.Errorf("error %d = %v, want it for %s", i, err, bad[i])
+		}
+	}
 }
