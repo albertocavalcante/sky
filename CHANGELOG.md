@@ -25,8 +25,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Fixed
 
-- **skyls** finds references in every workspace file that loads the symbol,
-  also under an alias. It used to list only those in the current file.
+- **skyls** finds references in the workspace files that load the symbol, also
+  under an alias. It used to list only those in the current file.
 - **`skytest -github`** names the right file when a test file has a syntax
   error or an undefined name, so GitHub can show the error on its line.
   `-json` now has the `line` for these errors too.

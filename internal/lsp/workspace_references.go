@@ -53,7 +53,8 @@ func (s *Server) sharedSymbolAt(names *fileNames, target symbolTarget, path stri
 }
 
 // defines reports whether the file of the symbol binds its name, other than by
-// loading it.
+// loading it. A file that does not parse may bind it, and the files that load
+// the symbol are still worth finding.
 func (s *Server) defines(symbol sharedSymbol, snap *definitionSnapshot) bool {
 	doc := s.referenceDocument(symbol.path, snap)
 	if doc == nil {
@@ -61,7 +62,7 @@ func (s *Server) defines(symbol sharedSymbol, snap *definitionSnapshot) bool {
 	}
 	names, err := doc.names(symbol.path, classify(s.classifier, symbol.path).FileKind)
 	if err != nil {
-		return false
+		return true
 	}
 	bound := names.all.binds[names.file][symbol.name]
 	_, loaded := bound.(*build.LoadStmt)
@@ -116,6 +117,8 @@ func (s *Server) workspaceReferences(ctx context.Context, symbol sharedSymbol, i
 	refs := make([][]protocol.Location, len(paths))
 	errs := make([]error, len(paths))
 	snap.workspace.eachTogether(ctx, paths, func(i int) {
+		// It stays if the visit panics.
+		errs[i] = &ResponseError{Code: CodeInternalError, Message: "cannot search " + paths[i]}
 		refs[i], errs[i] = s.referencesInFile(paths[i], symbol, includeDeclaration, snap)
 	})
 	if ctx.Err() != nil {

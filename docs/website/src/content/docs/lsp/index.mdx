@@ -824,7 +824,7 @@ r = f(a = x)
 
 For a function or variable that other files can `load()`, find-references
 searches the workspace. In the example above, ask for references to `helper`.
-The answer has its uses in `//lib:defs.bzl` and in every file that loads it
+The answer has its uses in `//lib:defs.bzl` and in the files that load it
 from there, whether you start at the definition or at a use.
 
 - The name inside `load()` is a reference, so a file that loads `helper` and
@@ -838,6 +838,10 @@ from there, whether you start at the definition or at a use.
 The search reads saved files and unsaved buffers, and skips:
 
 - files that do not parse. The server log names them.
+- files that are not open and are in a directory whose name starts with a dot,
+  have a name that skyls does not know as Starlark, or are links that lead out
+  of the workspace.
+- loads through a link to the defining file. Such a path counts as another file.
 - loads that skyls cannot resolve to a file, such as those of an external
   repository without a known mapping.
 - keyword labels in other files. References to a parameter cover its own file.

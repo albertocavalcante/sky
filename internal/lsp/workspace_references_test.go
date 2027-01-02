@@ -201,3 +201,49 @@ func TestWorkspaceReferencesSkipLinksOutside(t *testing.T) {
 	openReferenceFile(t, s, root, "pkg/defs.bzl")
 	wantReferences(t, referencesAt(t, s, root, "pkg/defs.bzl", 0, 5, false), imageRefUses)
 }
+
+// The files that load a symbol are found even if its own file does not parse.
+func TestWorkspaceReferencesBrokenDefinition(t *testing.T) {
+	s, root := referenceServer(t)
+	openReferenceFile(t, s, root, "pkg/BUILD")
+	openDoc(s, pathToURI(filepath.Join(root, "pkg/defs.bzl")), "def image_ref(repo):\n    return repo\n\ndef (\n")
+	want := slices.DeleteFunc(slices.Clone(imageRefUses), func(ref string) bool { return strings.HasPrefix(ref, "pkg/defs.bzl") })
+	wantReferences(t, referencesAt(t, s, root, "pkg/BUILD", 1, 28, false), want)
+}
+
+// Columns count UTF-16 units and no byte-order mark, in closed files too.
+func TestWorkspaceReferencesColumns(t *testing.T) {
+	s, root := referenceServer(t)
+	writeFiles(t, root, map[string]string{
+		"zz.bzl": "\ufeffload(\"//pkg:defs.bzl\", \"image_ref\")\r\nA = [\"😀\", image_ref(1)]\r\n",
+	})
+	openReferenceFile(t, s, root, "pkg/defs.bzl")
+	want := append(slices.Clone(imageRefUses), "zz.bzl:1:25", "zz.bzl:2:12")
+	wantReferences(t, referencesAt(t, s, root, "pkg/defs.bzl", 0, 5, false), want)
+}
+
+// A file in two open folders is searched once.
+func TestWorkspaceReferencesNestedFolders(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, referenceProject)
+	s := openFolders(t, pathToURI(filepath.Join(root, "app")), pathToURI(root))
+	openReferenceFile(t, s, root, "pkg/defs.bzl")
+	wantReferences(t, referencesAt(t, s, root, "pkg/defs.bzl", 0, 5, false), imageRefUses)
+}
+
+// One label can name different files, as the mapping belongs to the importer.
+func TestWorkspaceReferencesMappedLoads(t *testing.T) {
+	s, root := mappedProject(t)
+	for file, want := range map[string][]string{
+		"tools/sub/defs.bzl":  {"case/BUCK:1:37", "case/BUCK:2:1"},
+		"vendor/sub/defs.bzl": {"app/BUCK:1:37", "app/BUCK:2:1"},
+		"lib/sub/defs.bzl":    nil,
+	} {
+		openReferenceFile(t, s, root, file)
+		line := uint32(0)
+		if strings.HasPrefix(file, "vendor") {
+			line = 1
+		}
+		wantReferences(t, referencesAt(t, s, root, file, line, 5, false), want)
+	}
+}
