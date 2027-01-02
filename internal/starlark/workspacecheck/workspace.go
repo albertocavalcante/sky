@@ -13,6 +13,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/escape"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
 	"github.com/albertocavalcante/sky/internal/starlark/source"
+	"github.com/albertocavalcante/sky/internal/workdir"
 	"go.starlark.net/syntax"
 )
 
@@ -34,7 +35,7 @@ type Options struct {
 	FileExists func(path string) bool
 
 	// AssumeUnchanged keeps cached results without comparing them with the files on
-	// disk. It is for a single run over many files.
+	// disk, and assumes that the working directory stays the same. It is for a single run over many files.
 	AssumeUnchanged bool
 }
 
@@ -46,6 +47,7 @@ type Checker struct {
 	read            func(path string) ([]byte, error)
 	isOverlay       func(path string) bool
 	assumeUnchanged bool
+	dir             workdir.Dir // if assumeUnchanged
 
 	mu         sync.Mutex
 	generation uint64 // changes whenever an in-flight cache fill might be stale
@@ -115,6 +117,13 @@ func (c *Checker) Invalidate(paths ...string) {
 	}
 }
 
+func (c *Checker) abs(path string) (string, error) {
+	if c.assumeUnchanged {
+		return c.dir.Abs(path)
+	}
+	return filepath.Abs(path)
+}
+
 // CheckFile runs cross-file and Bzlmod static checks on a single Bazel file.
 //
 // filename is preserved in diagnostic positions (and may be relative); src is
@@ -134,7 +143,7 @@ func (c *Checker) CheckFile(filename string, src []byte) []checker.Diagnostic {
 		return nil
 	}
 
-	absPath, err := filepath.Abs(filename)
+	absPath, err := c.abs(filename)
 	if err != nil {
 		absPath = filepath.Clean(filename)
 	}

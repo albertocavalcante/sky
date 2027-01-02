@@ -137,15 +137,15 @@ func (c *Classifier) NameFiles(paths []string) (note string) {
 		}
 		for _, match := range matches {
 			if info, err := os.Stat(match); err == nil && !info.IsDir() {
-				c.named[absolute(match)] = true
+				c.named[c.absolute(match)] = true
 			}
 		}
 	}
 	return ""
 }
 
-func absolute(path string) string {
-	abs, err := filepath.Abs(path)
+func (c *Classifier) absolute(path string) string {
+	abs, err := c.dir.Abs(path)
 	if err != nil {
 		return filepath.Clean(path)
 	}
