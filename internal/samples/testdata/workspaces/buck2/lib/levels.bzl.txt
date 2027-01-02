@@ -1,0 +1,29 @@
+"""Tide levels, with types. `buck2 starlark typecheck` accepts this file."""
+
+Level = record(port = str, centimeters = int)
+
+def highest(levels: list[Level]) -> Level | None:
+    """Returns the highest level, if there is one."""
+    best = None
+    for level in levels:
+        if best == None or level.centimeters > best.centimeters:
+            best = level
+    return best
+
+def warning(port: str, centimeters: int, *, limit: int = 400) -> str | None:
+    """Returns a warning for a port with high water."""
+    if centimeters < limit:
+        return None
+    return "{}: {} cm".format(port, centimeters)
+
+def by_port(levels: list[Level]) -> dict[str, list[int]]:
+    """Groups the levels."""
+    ports: dict[str, list[int]] = {}
+    for level in levels:
+        ports.setdefault(level.port, []).append(level.centimeters)
+    return ports
+
+def each(ports: list[str], show: typing.Callable[[str], None]) -> None:
+    """Calls a function for each port."""
+    for port in ports:
+        show(port)

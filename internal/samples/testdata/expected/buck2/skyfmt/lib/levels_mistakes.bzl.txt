@@ -1,0 +1,16 @@
+# This file has wrong types on purpose, for skycheck.
+
+def meters(centimeters: int) -> int:
+    return centimeters // 100
+
+def text(centimeters: int) -> str:
+    if centimeters == 0:
+        return
+    return meters(centimeters)
+
+def show(centimeters: int, *, unit: str = "cm") -> None:
+    print(centimeters, unit)
+
+def evening() -> None:
+    limit: int = "high"
+    show(meters("4 m"), unit = limit)

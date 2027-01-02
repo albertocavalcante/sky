@@ -1,0 +1,49 @@
+$ skydoc lib/levels_mistakes.bzl
+# levels\_mistakes.bzl
+
+## Contents
+
+### Functions
+
+- [`evening`](#evening)
+- [`meters`](#meters)
+- [`show`](#show)
+- [`text`](#text)
+
+---
+
+## Functions
+
+### `evening`
+
+```starlark
+def evening() -> None
+```
+
+---
+
+### `meters`
+
+```starlark
+def meters(centimeters: int) -> int
+```
+
+---
+
+### `show`
+
+```starlark
+def show(centimeters: int, *, unit: str = "cm") -> None
+```
+
+---
+
+### `text`
+
+```starlark
+def text(centimeters: int) -> str
+```
+
+---
+
+[exit code 0]

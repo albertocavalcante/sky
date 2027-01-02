@@ -14,7 +14,13 @@ menu/menu.bzl:8:9: warning: local variable "weight" is assigned but never used [
 menu/menu.bzl:8:18: warning: undefined: to_gram (did you mean to_grams?) [unknown-name]
 menu/menu.bzl:17:5: warning: local variable "names" is assigned but never used [unused]
 rules/defs.bzl:3:6: error: cannot resolve load "//rules:recipe.bzl": package "//rules" has no BUILD or BUILD.bazel file [load-unresolved-target]
+rules/oven_mistakes.bzl:8:9: warning: expression of type "None" cannot be returned from a function with result type "string" [type-error]
+rules/oven_mistakes.bzl:9:12: warning: expression of type "int" cannot be returned from a function with result type "string" [type-error]
+rules/oven_mistakes.bzl:11:23: warning: default of type "Literal["500"]" cannot be assigned to parameter of type "int" [type-error]
+rules/oven_mistakes.bzl:15:18: warning: expression of type "Literal["two"]" cannot be assigned to variable of type "int" [type-error]
+rules/oven_mistakes.bzl:16:17: warning: argument of type "Literal["1 kg"]" cannot be assigned to parameter of type "int" [type-error]
+rules/oven_mistakes.bzl:16:32: warning: argument of type "int" cannot be assigned to parameter of type "bool" [type-error]
 rules/recipe.bzl:3:6: error: cannot resolve load ":units.bzl": file does not exist [load-unresolved-target]
 
-Found 10 error(s) and 6 warning(s) in 7 file(s)
+Found 10 error(s) and 12 warning(s) in 9 file(s)
 [exit code 1]
