@@ -166,6 +166,7 @@ Do not edit them by hand. Do not commit binaries or build output.
 | `internal/starlark/builtins/proto/builtins.proto` | `bash .github/scripts/builtins-proto.sh generate`, then `check`  |
 | Editor protocol types                             | `just generate-protocol` (needs the network)                     |
 | Command flags or help                             | `go run -tags=sky_no_lint_checks ./tools/generate-reference`, then the same with `-check` |
+| `tools/generate-bazel-releases/observations.json` | `go run ./tools/generate-bazel-releases`, then the same with `-check`. See its [README](tools/generate-bazel-releases/README.md) |
 | Output of `skyfmt`, `skycheck`, `skylint`, `skyquery`, `skydoc` or `skyls` | `just record-samples`, read the whole diff, and explain each kind of change in the PR |
 
 The protobuf script downloads pinned, checksum-verified tools. The protocol

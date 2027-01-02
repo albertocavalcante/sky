@@ -1,17 +1,24 @@
-//go:build ignore
-
 package main
 
 import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestGeneratedTable(t *testing.T) {
-	data, err := os.ReadFile("bazeldata/observations.json")
+func generate(data []byte) ([]byte, error) {
+	table, err := parse(data)
+	if err != nil {
+		return nil, err
+	}
+	return render(table)
+}
+
+func TestObservations(t *testing.T) {
+	data, err := os.ReadFile("observations.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,13 +29,6 @@ func TestGeneratedTable(t *testing.T) {
 	again, err := generate(data)
 	if err != nil || !bytes.Equal(got, again) {
 		t.Fatalf("generation is not deterministic: %v", err)
-	}
-	current, err := os.ReadFile("bazel_releases_generated.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, current) {
-		t.Fatal("generated release table is stale; run go generate")
 	}
 	var rows []observation
 	if err := json.Unmarshal(data, &rows); err != nil {
@@ -67,7 +67,7 @@ func TestGeneratedTable(t *testing.T) {
 }
 
 func TestRejectInvalidObservations(t *testing.T) {
-	data, err := os.ReadFile("bazeldata/observations.json")
+	data, err := os.ReadFile("observations.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +122,29 @@ func TestRejectInvalidObservations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = generate(input)
+			_, err = parse(input)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestCheckDetectsMissingAndStaleTable(t *testing.T) {
+	output := filepath.Join(t.TempDir(), "table.go")
+	if err := run("observations.json", output, true); err == nil {
+		t.Fatal("missing table passed")
+	}
+	if err := run("observations.json", output, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("observations.json", output, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(output, []byte("package dialects\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("observations.json", output, true); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("stale table: got %v", err)
 	}
 }

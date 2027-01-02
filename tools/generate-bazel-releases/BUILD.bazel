@@ -1,0 +1,21 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+
+go_library(
+    name = "generate-bazel-releases_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/albertocavalcante/sky/tools/generate-bazel-releases",
+    visibility = ["//visibility:private"],
+)
+
+go_binary(
+    name = "generate-bazel-releases",
+    embed = [":generate-bazel-releases_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "generate-bazel-releases_test",
+    srcs = ["main_test.go"],
+    data = ["observations.json"],
+    embed = [":generate-bazel-releases_lib"],
+)
