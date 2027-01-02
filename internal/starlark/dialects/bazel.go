@@ -104,27 +104,7 @@ type bazelRelease struct {
 	flagAlias, repoNameNone, labelListDict availability
 }
 
-// Use exact releases. Some 7.x releases received changes after 8.0 branched.
-var bazelReleases = map[string]bazelRelease{
-	"6.6.0":     {rejected, rejected, rejected},
-	"7.0.0":     {rejected, rejected, rejected},
-	"7.5.0":     {rejected, rejected, untested},
-	"7.6.0":     {rejected, accepted, untested},
-	"7.7.0":     {accepted, accepted, untested},
-	"7.7.3":     {untested, untested, rejected},
-	"8.0.0":     {rejected, rejected, untested},
-	"8.1.1":     {rejected, rejected, untested},
-	"8.2.0":     {rejected, accepted, untested},
-	"8.4.2":     {rejected, accepted, untested},
-	"8.5.0":     {accepted, accepted, untested},
-	"8.6.0":     {accepted, accepted, rejected},
-	"8.9.0":     {accepted, accepted, rejected},
-	"9.0.0":     {accepted, accepted, accepted},
-	"9.0.1":     {accepted, accepted, accepted},
-	"9.3.3":     {accepted, accepted, accepted},
-	"9.4.0":     {accepted, accepted, accepted},
-	"10.0.0rc5": {accepted, accepted, accepted},
-}
+//go:generate go run gen_bazel_releases.go
 
 type bazelPin struct {
 	version string

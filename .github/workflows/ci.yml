@@ -280,6 +280,10 @@ jobs:
             exit 1
           fi
           echo "All Go files are properly formatted"
+      - name: Check generated Bazel release data
+        working-directory: internal/starlark/dialects
+        run: go test -p=1 gen_bazel_releases.go gen_bazel_releases_test.go
+
       - name: Test protocol union generator
         working-directory: internal/protocol
         run: go test -p=1 gen_unions.go gen_unions_check_test.go
