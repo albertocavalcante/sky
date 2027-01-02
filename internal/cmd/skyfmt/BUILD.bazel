@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "compare.go",
         "run.go",
+        "style.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/cmd/skyfmt",
     visibility = ["//:__subpackages__"],
@@ -37,6 +38,7 @@ go_test(
         "output_error_test.go",
         "parallel_test.go",
         "run_test.go",
+        "style_test.go",
         "symlink_test.go",
         "unreadable_unix_test.go",
     ],

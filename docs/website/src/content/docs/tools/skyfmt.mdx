@@ -48,6 +48,8 @@ cat BUILD.bazel | skyfmt
 | `-type` | Explicit file type: `build`, `bzl`, `workspace`, `module`, `default` |
 | `--dialect` | Whose files these are when the name does not say it: `bazel`, `buck2`, `starlark`, or a dialect that [a file describes](/sky/reference/dialect-files/). See [Choosing the dialect](#choosing-the-dialect) |
 | `-engine` | Format engine: `buildtools` (default, the upstream bazel-contrib/buildtools library), `cst` (the native engine, opt-in while it is migrated) or `compare` (run both, report divergence, write nothing; cannot be combined with `-w`) |
+| `--style` | Write the style of another formatter: `buildifier@10.2` or `lucicfg`. `default` is the style without this flag. See [Choosing and comparing styles](#choosing-and-comparing-styles) |
+| `--compare` | Show how two styles differ, as in `--compare=default,lucicfg`, and write no file. The exit code is 1 if they differ |
 | `--exclude` | Directory names to skip during recursive discovery, comma-separated |
 | `-version` | Print version and exit |
 
@@ -121,6 +123,47 @@ nothing. With `-w` it does the same if it cannot read or parse a dialect file of
 It reads no configuration with `--dialect`, with `-type` or for standard input, unless
 `--dialect` names a dialect that `sky.toml` can define. So with `--dialect=buck2`, a
 `BUCK` file is Buck2's even if a definition lists it.
+
+## Choosing and comparing styles
+
+`--style` writes the style of another formatter as a whole:
+
+```bash
+skyfmt --style=buildifier@10.2 -d pkg/BUILD.bazel
+```
+
+| Style | What it matches |
+|-------|-----------------|
+| `default` | What skyfmt writes without the flag: the style that your [dialect file](/sky/reference/dialect-files/#format-style) names for the file, or else the style of Sky |
+| `buildifier@10.2` | buildifier 10.1 and 10.2, and 8.5 unless a comment stands before the `)` of a `def` |
+| `lucicfg` | `lucicfg fmt` |
+
+To see what a change of style would do to your files, compare two styles. The
+differences are between the two results, not between a result and your file:
+
+```bash
+skyfmt --compare=default,buildifier@10.2 .
+```
+
+```diff
+--- pkg/defs.bzl [default]
++++ pkg/defs.bzl [buildifier@10.2]
+@@ -1,8 +1,7 @@
+ def g(
+         a,
+-        **b,
+-):
++        **b):
+     f(
+         a,
+-        **b,
++        **b
+     )
+```
+
+Lines with `-` are in the first style and lines with `+` in the second. Nothing is
+written. The exit code is 0 if all files are the same in both styles, 1 if a file differs
+and 2 if a file cannot be formatted.
 
 ## Supported File Extensions
 
@@ -215,7 +258,7 @@ format-check:
 | Code | Meaning |
 |------|---------|
 | 0 | Success (no issues or all files already formatted) |
-| 1 | Files need formatting (with `--check` flag) |
+| 1 | Files need formatting (with `--check`), or the results differ (with `--compare` or `-engine=compare`) |
 | 2 | Error occurred (parse error, file not found, output not written, etc.) |
 
 ## Examples
@@ -298,7 +341,7 @@ skyfmt keeps comments that `buildifier` deletes. When it drops a repeated list e
 
 skyfmt never loses a comment or joins two. If the result would do that, skyfmt refuses the file and leaves it unchanged. A comment at the end of a `def`, `if` or `for` header stays there, also after a line with only `):`. If a comment inside brackets has no place in the result, for example the second of two at the end of a joined line, it goes above the list element, argument or statement that it is in. One run gives the final result, so `skyfmt -check` passes after `skyfmt -w`.
 
-skyfmt has no style options, like `gofmt`. A [dialect file](/sky/reference/dialect-files/#format-style) can name the formatter of your tool to match as a whole. The Bazel corpus is compared with a pinned `buildifier`. A separate `BUCK` corpus is compared with Buck2's pinned `starlark_fmt` and configuration. Each oracle checks both engines and tracks any approved differences separately.
+Like `gofmt`, skyfmt has no options for the details of its style. You can only [choose the style of another formatter](#choosing-and-comparing-styles) as a whole, with `--style` or in a [dialect file](/sky/reference/dialect-files/#format-style). The Bazel corpus is compared with a pinned `buildifier`. A separate `BUCK` corpus is compared with Buck2's pinned `starlark_fmt` and configuration. Each oracle checks both engines and tracks any approved differences separately.
 
 The Buck2 oracle currently covers `BUCK` files. Buck2 `.bzl` files are not covered. Plain `.star` and `.sky` files have parse and idempotence checks, but no host-specific oracle.
 

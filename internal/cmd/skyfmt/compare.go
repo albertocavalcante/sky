@@ -13,12 +13,46 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/formatter"
 )
 
-// compareStdin runs both engines against stdin and writes a divergence
-// report to stdout. Returns exitOK when the engines agree (including when
+// comparison is the two ways to format that compare mode runs.
+type comparison struct {
+	a, b side
+	// strict reports a file that both sides refuse as an error. Two engines that
+	// refuse the same file agree, but someone who compares styles wants to know.
+	strict bool
+}
+
+// side is one way to format.
+type side struct {
+	name   string
+	format func(src []byte, path string, r rule) ([]byte, error)
+}
+
+// compareEngines returns the comparison of the two engines.
+func compareEngines() comparison {
+	sideOf := func(e formatter.Engine) side {
+		return side{e.Name(), func(src []byte, path string, r rule) ([]byte, error) {
+			return r.engine(e).Format(src, path, r.kind)
+		}}
+	}
+	return comparison{a: sideOf(formatter.Buildtools), b: sideOf(formatter.CST)}
+}
+
+// compareStyles returns the comparison of two styles that an engine writes.
+func compareStyles(engine formatter.Engine, a, b styleChoice) comparison {
+	sideOf := func(c styleChoice) side {
+		return side{c.name, func(src []byte, path string, r rule) ([]byte, error) {
+			return c.apply(r).engine(engine).Format(src, path, r.kind)
+		}}
+	}
+	return comparison{a: sideOf(a), b: sideOf(b), strict: true}
+}
+
+// compareStdin formats stdin in both ways and writes a divergence
+// report to stdout. Returns exitOK when the results agree (including when
 // one returns ErrEngineDoesNotSupport, which is treated as a known
 // abstention rather than disagreement). Returns exitNeedsFormat on any
 // real divergence.
-func compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, r rule) int {
+func (c comparison) compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, r rule) int {
 	src, err := io.ReadAll(stdin)
 	if err != nil {
 		cli.Writef(stderr, "skyfmt: reading stdin: %v\n", err)
@@ -27,22 +61,22 @@ func compareStdin(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer
 	if canceled(ctx, stderr) {
 		return exitError
 	}
-	status := reportCompare(ctx, stdout, stderr, stdinName, src, r)
+	status := c.report(ctx, stdout, stderr, stdinName, src, r)
 	if status == statusUnsupported {
 		return exitOK
 	}
 	return status
 }
 
-// comparePaths walks each path (file or directory) and runs both engines
-// on every Starlark file, accumulating a divergence summary.
+// comparePaths walks each path (file or directory) and formats in both ways
+// every Starlark file, accumulating a divergence summary.
 //
 // Exit code:
 //
 //	exitOK           — every file agreed
 //	exitNeedsFormat  — at least one file diverged
 //	exitError        — IO or unexpected error
-func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer, ruleOf func(string) rule, isSource func(string) bool, excludes ...string) int {
+func (c comparison) comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer, ruleOf func(string) rule, isSource func(string) bool, excludes ...string) int {
 	var files []string
 	discoveryErrors := 0
 	for _, path := range paths {
@@ -88,7 +122,7 @@ func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer,
 		if canceled(ctx, stderr) {
 			return exitError
 		}
-		status := reportCompare(ctx, stdout, stderr, path, src, ruleOf(path))
+		status := c.report(ctx, stdout, stderr, path, src, ruleOf(path))
 		switch status {
 		case exitOK:
 			agreed++
@@ -123,49 +157,42 @@ func comparePaths(ctx context.Context, paths []string, stdout, stderr io.Writer,
 // exitOK at the process level.
 const statusUnsupported = 99
 
-// reportCompare runs both engines on src and writes a unified diff to
-// stdout when they disagree.
-func reportCompare(ctx context.Context, stdout, stderr io.Writer, path string, src []byte, r rule) int {
-	btOut, btErr := r.engine(formatter.Buildtools).Format(src, path, r.kind)
-	cstOut, cstErr := r.engine(formatter.CST).Format(src, path, r.kind)
+// report formats src in both ways and writes a unified diff to stdout when
+// the results differ.
+func (c comparison) report(ctx context.Context, stdout, stderr io.Writer, path string, src []byte, r rule) int {
+	aOut, aErr := c.a.format(src, path, r)
+	bOut, bErr := c.b.format(src, path, r)
 	if canceled(ctx, stderr) {
 		return exitError
 	}
 
 	switch {
-	case btErr != nil && cstErr != nil:
+	case aErr != nil && bErr != nil && !c.strict:
 		// Both engines refused the input. Symmetric refusal == agreement.
 		// Most commonly this is malformed source both engines hate. We
 		// don't escalate as divergent.
 		return exitOK
-	case errors.Is(cstErr, formatter.ErrEngineDoesNotSupport):
+	case errors.Is(bErr, formatter.ErrEngineDoesNotSupport):
 		// CST hasn't implemented this file kind yet. Not a divergence;
 		// the migration tracker bucket.
 		return statusUnsupported
-	case btErr != nil:
-		cli.Writef(stderr, "skyfmt: %s: buildtools failed: %v\n", path, btErr)
+	case aErr != nil:
+		cli.Writef(stderr, "skyfmt: %s: %s failed: %v\n", path, c.a.name, aErr)
 		return exitError
-	case cstErr != nil:
-		cli.Writef(stderr, "skyfmt: %s: cst failed: %v\n", path, cstErr)
+	case bErr != nil:
+		cli.Writef(stderr, "skyfmt: %s: %s failed: %v\n", path, c.b.name, bErr)
 		return exitError
 	}
 
-	if bytes.Equal(btOut, cstOut) {
+	if bytes.Equal(aOut, bOut) {
 		return exitOK
 	}
 
-	if err := writeUnifiedDiff(stdout, path, string(btOut), string(cstOut)); err != nil {
+	// The header names the two sides, so that a reader of many diffs knows which is which.
+	diff := diffutil.Unified(path+" ["+c.a.name+"]", path+" ["+c.b.name+"]", aOut, bOut)
+	if _, err := io.WriteString(stdout, diff); err != nil {
 		cli.Writef(stderr, "skyfmt: %s: diff render failed: %v\n", path, err)
 		return exitError
 	}
 	return exitNeedsFormat
-}
-
-// writeUnifiedDiff emits a unified diff with 3 lines of context (see
-// diffutil.Unified). Header lines name the two
-// engines so a reader scanning a batch of diffs can immediately tell
-// which side is which.
-func writeUnifiedDiff(w io.Writer, path, a, b string) error {
-	_, err := io.WriteString(w, diffutil.Unified(path+" [buildtools]", path+" [cst]", []byte(a), []byte(b)))
-	return err
 }

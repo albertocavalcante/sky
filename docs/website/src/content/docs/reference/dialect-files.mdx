@@ -159,8 +159,8 @@ dialect(format = 1, name = "lucicfg", files = ["*.star"], format_style = "lucicf
 
 `format_style = "buildifier@10.2"` is for a tool whose files you format with buildifier
 8.5 to 10.2. Version 10.3.0 changed the brackets, and Sky follows it without a setting.
-A dialect file cannot describe Bazel, so there is no setting yet for your `BUILD` and
-`.bzl` files.
+A dialect file cannot describe Bazel. For your `BUILD` and `.bzl` files, use
+[`skyfmt --style`](/sky/tools/skyfmt/#choosing-and-comparing-styles).
 
 Both change two things:
 
