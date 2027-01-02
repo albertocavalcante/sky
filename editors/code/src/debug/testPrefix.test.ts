@@ -1,14 +1,22 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
 import { documentTests } from "./discovery";
-import { forgetTestPrefixes, onTestPrefixChange, testPrefix } from "./testPrefix";
+import {
+  onTestPrefixChange,
+  recheckTestPrefixes,
+  testPrefix,
+  watchTestPrefixes,
+} from "./testPrefix";
 
 const mocks = vi.hoisted(() => ({ folders: [] as string[], folderChange: vi.fn() }));
 vi.mock("vscode", () => ({
+  ["Disposable"]: class {
+    constructor(public dispose: () => void) {}
+  },
   workspace: {
     getWorkspaceFolder: (uri: { fsPath: string }): object | undefined => {
       const path = mocks.folders.find((folder) => uri.fsPath.startsWith(folder + sep));
@@ -36,7 +44,8 @@ describe("testPrefix", () => {
     // Keeps the search away from config files above the temporary directory.
     mkdirSync(join(root, ".git"));
     mocks.folders = [join(root, "a"), join(root, "b")];
-    forgetTestPrefixes();
+    mkdirSync(join(root, "a"));
+    mkdirSync(join(root, "b"));
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -54,8 +63,9 @@ describe("testPrefix", () => {
     write("sky.toml", '[test]\nprefix = "root_"\n');
     write("a/deep/sky.toml", '[test]\nprefix = "deep_"\n');
     expect(prefixFor("a/deep/x_test.star")).toBe("root_");
+    mkdirSync(join(root, "outside"));
     expect(prefixFor("outside/x_test.star")).toBe("root_");
-    mkdirSync(join(root, "b/.git"), { recursive: true });
+    mkdirSync(join(root, "b/.git"));
     expect(prefixFor("b/x_test.star")).toBe("test_");
   });
 
@@ -74,7 +84,7 @@ describe("testPrefix", () => {
     write("a/config.sky", 'def configure():\n    return {"test": {"prefix": "check_"}}\n');
     expect(prefixFor("a/x_test.star")).toBe("test_");
     write("a/sky.toml", '[test]\nprefix = "check_"\n');
-    forgetTestPrefixes();
+    recheckTestPrefixes();
     expect(prefixFor("a/x_test.star")).toBe("test_");
   });
 
@@ -85,37 +95,52 @@ describe("testPrefix", () => {
     expect(prefixFor("a/x_test.star")).toBe("other_");
   });
 
-  it("rescans an unchanged document after a config edit and ignores other files", () => {
+  it.skipIf(process.platform === "win32")("searches from the real path, as skytest does", () => {
+    write("real/sky.toml", '[test]\nprefix = "real_"\n');
+    mkdirSync(join(root, "real/project"));
+    symlinkSync(join(root, "real/project"), join(root, "link"));
+    mocks.folders = [join(root, "link")];
+    expect(prefixFor("link/x_test.star")).toBe("real_");
+  });
+
+  it("rescans an unchanged document only when an edit changes the prefix", () => {
     const file = uri(join(root, "a/x_test.star"));
     const document = {
       uri: file,
       version: 1,
-      getText: () =>
-        "def helper():\n    pass\ndef test_old():\n    pass\ndef check_new(x):\n    pass",
+      getText: () => "def helper():\n    pass\ndef test_old():\n    pass\ndef prüf_a(x):\n    pass",
     } as unknown as vscode.TextDocument;
     const names = (): string[] => documentTests(document).map(({ name }) => name);
     const watch = vi.fn<(listener: (changed: vscode.Uri) => void) => void>();
     const listener = vi.fn();
-    onTestPrefixChange(
-      {
-        registerDisposable: vi.fn(),
-        fileWatcher: { onDidChange: watch, onDidCreate: watch },
-        directoryDeleteWatcher: { onDidDelete: watch },
-      } as unknown as ExtensionContext,
-      listener
-    );
-    expect(watch).toHaveBeenCalledTimes(3);
+    const disposables: vscode.Disposable[] = [];
+    const ctx = {
+      registerDisposable: (item: vscode.Disposable) => disposables.push(item),
+      fileWatcher: { onDidChange: watch, onDidCreate: watch },
+      directoryDeleteWatcher: { onDidDelete: watch },
+    } as unknown as ExtensionContext;
+    onTestPrefixChange(ctx, listener);
+    watchTestPrefixes(ctx);
+    const [changed, created, deleted] = watch.mock.calls.map(([call]) => call);
     expect(names()).toEqual(["test_old"]);
 
-    const config = write("a/sky.toml", '[test]\nprefix = "check_"\n');
-    watch.mock.calls[0]?.[0](file);
+    const config = write("a/sky.toml", '[test]\nprefix = "prüf_"\n');
+    changed?.(file);
     expect(listener).not.toHaveBeenCalled();
-    expect(names()).toEqual(["test_old"]);
-    watch.mock.calls[1]?.[0](uri(config));
+    created?.(uri(config));
     expect(listener).toHaveBeenCalledOnce();
-    expect(names()).toEqual(["check_new"]);
+    expect(names()).toEqual(["prüf_a"]);
+    write("a/sky.toml", '[lint]\n[test]\nprefix = "prüf_"\n');
+    changed?.(uri(config));
+    expect(listener).toHaveBeenCalledOnce();
     rmSync(config);
-    watch.mock.calls[2]?.[0](uri(config));
+    deleted?.(uri(config));
     expect(names()).toEqual(["test_old"]);
+
+    mocks.folderChange.mock.calls.at(-1)?.[0]();
+    expect(listener).toHaveBeenCalledTimes(3);
+    disposables[0]?.dispose();
+    mocks.folderChange.mock.calls.at(-1)?.[0]();
+    expect(listener).toHaveBeenCalledTimes(3);
   });
 });

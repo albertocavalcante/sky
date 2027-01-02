@@ -50,7 +50,7 @@ vi.mock("vscode", () => {
     },
   };
 });
-import { checkFixtureTrust, debugTest, isExpiredTestLaunch } from "./testDebug";
+import { canDebugTest, checkFixtureTrust, debugTest, isExpiredTestLaunch } from "./testDebug";
 const uri = { fsPath: "/workspace/test.star" } as unknown as vscode.Uri;
 const run = {} as vscode.TestRun;
 function session(config: vscode.DebugConfiguration): vscode.DebugSession {
@@ -93,6 +93,13 @@ describe("debugTest", () => {
     expect(() => {
       checkFixtureTrust(true);
     }).not.toThrow();
+  });
+
+  it("allows a custom prefix only where skydap reads the project config", () => {
+    expect(canDebugTest(uri, "check_a")).toBe(true);
+    mock.remoteName = "ssh-remote";
+    expect(canDebugTest(uri, "check_a")).toBe(false);
+    expect(canDebugTest(uri, "test_a")).toBe(true);
   });
 
   it.each([0, 1])("returns DAP exit code %i and ignores other sessions", async (code) => {

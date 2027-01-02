@@ -267,7 +267,7 @@ export function findTestFunctions(text: string, prefix = "test_"): TestFunctionS
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const line = lines[lineIdx] ?? "";
     if (tripleQuote === undefined) {
-      const match = /^def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/u.exec(line);
+      const match = /^def\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*\(/u.exec(line);
       if (match?.[1]?.startsWith(prefix) === true) {
         results.push({
           name: match[1],

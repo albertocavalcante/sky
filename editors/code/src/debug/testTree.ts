@@ -2,7 +2,8 @@ import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
 import { documentTests } from "./discovery";
 import { isStarlarkTestFile, type TestFunctionSpan } from "./logic";
-import { forgetTestPrefixes, onTestPrefixChange } from "./testPrefix";
+import { canDebugTest } from "./testDebug";
+import { onTestPrefixChange, recheckTestPrefixes } from "./testPrefix";
 import { findTestFiles, readTestFile } from "./workspaceTests";
 
 export interface TestFile {
@@ -81,11 +82,12 @@ export function createTestTree(
     const previous = file.tests;
     const tests = new Map<string, vscode.TestItem>();
     for (const { name, line, hasParams } of spans) {
+      const canDebug = !hasParams && canDebugTest(file.uri, name);
       const id = file.node.id + "::" + name;
       const item = previous.get(id) ?? controller.createTestItem(id, name, file.uri);
-      if (hasParams && item.tags.length !== 0) {
+      if (!canDebug && item.tags.length !== 0) {
         item.tags = [];
-      } else if (!hasParams && item.tags.length === 0) {
+      } else if (canDebug && item.tags.length === 0) {
         item.tags = [debuggable];
       }
       const end = length(line);
@@ -164,7 +166,7 @@ export function createTestTree(
     }
   }
   async function refresh(token: vscode.CancellationToken): Promise<void> {
-    forgetTestPrefixes();
+    recheckTestPrefixes(); // Also finds edits outside the workspace.
     const deleted = new Set<string>();
     scanning = deleted;
     let found: vscode.Uri[];
@@ -200,9 +202,7 @@ export function createTestTree(
     const keys = new Set(found.map((uri) => uri.toString()));
     files.forEach((file) => {
       file.indexed = keys.has(file.node.id);
-      if (file.document) {
-        update(file.document);
-      } else {
+      if (!file.document) {
         clear(file);
       }
     });

@@ -19,6 +19,15 @@ export function isExpiredTestLaunch(config: vscode.DebugConfiguration): boolean 
   return typeof token === "string" && !activeLaunches.has(token);
 }
 
+function usesTestConfig(folder: vscode.WorkspaceFolder | undefined): boolean {
+  return folder?.uri.scheme === "file" && vscode.env.remoteName === undefined;
+}
+
+/** Without the project config, skydap accepts only names with the default prefix. */
+export function canDebugTest(uri: vscode.Uri, name: string): boolean {
+  return name.startsWith("test_") || usesTestConfig(vscode.workspace.getWorkspaceFolder(uri));
+}
+
 /** Use the same test helpers from the gutter and CodeLens. */
 export function testLaunchConfiguration(
   folder: vscode.WorkspaceFolder | undefined,
@@ -36,9 +45,7 @@ export function testLaunchConfiguration(
     program: targetUri.fsPath,
     testName,
     cwd: folder?.uri.fsPath,
-    ...(folder?.uri.scheme === "file" && vscode.env.remoteName === undefined
-      ? { useTestConfig: true }
-      : {}),
+    ...(usesTestConfig(folder) ? { useTestConfig: true } : {}),
   };
 }
 

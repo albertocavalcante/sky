@@ -141,7 +141,10 @@ open it in the editor. Sky reads closed files only when you expand or run them.
 
 If `sky.toml` sets another `prefix` under `[test]`, Sky looks for functions
 with that prefix, as `skytest` does. It does not read the prefix from
-`config.sky` or `sky.star`, because that would run project code.
+`config.sky` or `sky.star`, because that would run project code. After you
+change a config outside the workspace or one named by `SKY_CONFIG`, choose
+**Test: Refresh Tests**. In remote sessions and for files outside the workspace,
+use **Run Test** for a custom prefix. **Debug Test** needs `test_` there.
 
 ### Choose how to run tests
 

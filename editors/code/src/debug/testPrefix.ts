@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parse } from "smol-toml";
 import * as vscode from "vscode";
@@ -10,6 +10,7 @@ const MAX_CONFIG_BYTES = 1024 * 1024;
 
 /** One entry per directory that skytest starts in. */
 const prefixes = new Map<string, string>();
+const listeners = new Set<() => void>();
 
 /**
  * The function prefix skytest uses for this file. Runs start in the workspace
@@ -26,26 +27,49 @@ export function testPrefix(uri: vscode.Uri): string {
   return prefix;
 }
 
-/** Forgets the prefixes when a config file or the workspace changes, then calls listener. */
+/** Calls listener when a test file may have got another prefix. */
 export function onTestPrefixChange(ctx: ExtensionContext, listener: () => void): void {
+  listeners.add(listener);
+  ctx.registerDisposable(
+    new vscode.Disposable(() => {
+      listeners.delete(listener);
+    })
+  );
+}
+
+/** Keeps the prefixes current. Only files inside the workspace are watched. */
+export function watchTestPrefixes(ctx: ExtensionContext): void {
   const changed = (uri: vscode.Uri): void => {
     if (CONFIG_NAMES.includes(basename(uri.fsPath))) {
-      reset();
+      recheckTestPrefixes();
     }
-  };
-  const reset = (): void => {
-    prefixes.clear();
-    listener();
   };
   ctx.registerDisposable(ctx.fileWatcher.onDidChange(changed));
   ctx.registerDisposable(ctx.fileWatcher.onDidCreate(changed));
   ctx.registerDisposable(ctx.directoryDeleteWatcher.onDidDelete(changed));
-  ctx.registerDisposable(vscode.workspace.onDidChangeWorkspaceFolders(reset));
+  // A file can now belong to another folder, and so to another config.
+  ctx.registerDisposable(vscode.workspace.onDidChangeWorkspaceFolders(notify));
 }
 
-/** Call before an explicit refresh: a config above the workspace folder is not watched. */
-export function forgetTestPrefixes(): void {
-  prefixes.clear();
+/** Reads the configs again. Most edits leave the prefix alone, and then the tests stay. */
+export function recheckTestPrefixes(): void {
+  let changed = false;
+  for (const [cwd, previous] of prefixes) {
+    const current = readPrefix(cwd);
+    if (current !== previous) {
+      prefixes.set(cwd, current);
+      changed = true;
+    }
+  }
+  if (changed) {
+    notify();
+  }
+}
+
+function notify(): void {
+  listeners.forEach((listener) => {
+    listener();
+  });
 }
 
 /**
@@ -54,7 +78,8 @@ export function forgetTestPrefixes(): void {
  */
 function readPrefix(cwd: string): string {
   try {
-    const path = findConfig(cwd);
+    // skytest sees the real path of its working directory.
+    const path = findConfig(realpathSync(cwd));
     if (path?.endsWith(".toml") !== true) {
       return DEFAULT_PREFIX;
     }

@@ -1,6 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { ExtensionContext } from "../context";
 import { registerTestCodeLens } from "./codelens";
+import { recheckTestPrefixes } from "./testPrefix";
 
 const mocks = vi.hoisted(() => ({
   executeTask: vi.fn(),
@@ -61,7 +65,6 @@ vi.mock("vscode", () => ({
     },
     getWorkspaceFolder: mocks.getWorkspaceFolder,
     onDidChangeConfiguration: mocks.configure,
-    onDidChangeWorkspaceFolders: vi.fn(),
     getConfiguration: (): object => ({
       get: (key: string, fallback?: boolean): string | boolean | undefined =>
         key === "test.codeLens" ? (mocks.enabled ?? fallback) : "",
@@ -97,11 +100,6 @@ vi.mock("vscode", () => ({
 
 import * as vscode from "vscode";
 
-const watchers = {
-  fileWatcher: { onDidChange: vi.fn(), onDidCreate: vi.fn() },
-  directoryDeleteWatcher: { onDidDelete: vi.fn() },
-};
-
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.documents.length = 0;
@@ -120,7 +118,6 @@ beforeEach(() => {
 function commandFor(name: string): (...args: unknown[]) => Promise<void> {
   const commands = new Map<string, (...args: unknown[]) => Promise<void>>();
   const ctx = {
-    ...watchers,
     registerDisposable: vi.fn(),
     registerCommand: (key: string, command: (...args: unknown[]) => Promise<void>): void => {
       commands.set(key, command);
@@ -267,7 +264,6 @@ describe("Debug Test command", () => {
 
 it.each([undefined, false])("skips reading test files when Sky CodeLens is %s", (enabled) => {
   registerTestCodeLens({
-    ...watchers,
     registerCommand: vi.fn(),
     registerDisposable: vi.fn(),
   } as unknown as ExtensionContext);
@@ -297,7 +293,6 @@ it.each([undefined, false])("skips reading test files when Sky CodeLens is %s", 
 
 it("shows inline actions when Sky CodeLens is on", () => {
   registerTestCodeLens({
-    ...watchers,
     registerCommand: vi.fn(),
     registerDisposable: vi.fn(),
   } as unknown as ExtensionContext);
@@ -320,6 +315,42 @@ it("shows inline actions when Sky CodeLens is on", () => {
     ]);
   } finally {
     mocks.enabled = undefined;
+  }
+});
+
+it.each([
+  ["a local folder", undefined, ["runTest", "debugTest"]],
+  ["a remote host, where skydap does not read the config", "ssh-remote", ["runTest"]],
+])("follows a configured prefix in %s", (_name, remoteName, commands) => {
+  const root = mkdtempSync(join(tmpdir(), "sky-lens-"));
+  try {
+    mkdirSync(join(root, ".git"));
+    mocks.remoteName = remoteName;
+    mocks.getWorkspaceFolder.mockReturnValue({ uri: vscode.Uri.file(root) });
+    mocks.enabled = true;
+    registerTestCodeLens({
+      registerCommand: vi.fn(),
+      registerDisposable: vi.fn(),
+    } as unknown as ExtensionContext);
+    const provider = mocks.register.mock.calls.at(-1)?.[1] as vscode.CodeLensProvider;
+    const document = {
+      uri: vscode.Uri.file(join(root, "a_test.star")),
+      version: 1,
+      getText: () => "def check_a():\n    pass\n",
+    } as unknown as vscode.TextDocument;
+    const lenses = (): string[] =>
+      (
+        provider.provideCodeLenses(document, {} as vscode.CancellationToken) as vscode.CodeLens[]
+      ).map(({ command }) => command?.command.replace("sky-starlark.", "") ?? "");
+    expect(lenses()).toEqual([]);
+    writeFileSync(join(root, "sky.toml"), '[test]\nprefix = "check_"\n');
+    mocks.fire.mockClear();
+    recheckTestPrefixes();
+    expect(mocks.fire).toHaveBeenCalled();
+    expect(lenses()).toEqual(commands);
+  } finally {
+    mocks.enabled = undefined;
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
