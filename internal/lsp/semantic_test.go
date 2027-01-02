@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"log"
 	"reflect"
-	"strings"
 	"testing"
 
 	hir "github.com/albertocavalcante/starlark-hir-go"
@@ -762,15 +761,35 @@ func TestSemanticFallbackUsesUTF16AndSkipsStringContents(t *testing.T) {
 	}
 }
 
-func TestSemanticFallbackDoesNotTokenizeNumericSuffixes(t *testing.T) {
-	content := "x = 1.5; y = 1e+5; z = .5; hex = 0x25; okay = 42\nbroken = (\n"
-	numbers := filterByType(tokenizeContent(content), TokenNumber)
-	if len(numbers) != 1 || numbers[0].Length != 2 {
-		t.Fatalf("expected only the complete integer 42, got %+v", numbers)
+func TestSemanticFallbackTokenizesWholeNumbers(t *testing.T) {
+	content := "x = 1.5; y = 1e+5; z = .5; hex = 0x25; okay = 42; a1 = b.c2\nbroken = (\n"
+	var got []string
+	for _, number := range filterByType(tokenizeContent(content), TokenNumber) {
+		got = append(got, content[number.StartChar:number.StartChar+number.Length])
 	}
-	line := strings.Split(content, "\n")[0]
-	if numbers[0].StartChar != uint32(strings.Index(line, "42")) {
-		t.Fatalf("number starts at %d", numbers[0].StartChar)
+	if want := []string{"1.5", "1e+5", ".5", "0x25", "42"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("numbers = %q, want %q", got, want)
+	}
+}
+
+func TestSemanticFallbackTokenizesWholeStrings(t *testing.T) {
+	for line, want := range map[string]string{
+		`x = r"a"`:    `r"a"`,
+		`x = b"a"`:    `b"a"`,
+		`x = rb"a"`:   `rb"a"`,
+		`x = f"{a}"`:  `f"{a}"`,
+		`x = f"{a`:    `f"{a`,
+		`x = "a`:      `"a`,
+		`x = "a" # b`: `"a"`,
+	} {
+		tokens := tokenizeContent(line + "\ny = 1\nbroken = (\n")
+		got := filterByType(tokens, TokenString)
+		if len(got) != 1 || line[got[0].StartChar:got[0].StartChar+got[0].Length] != want {
+			t.Errorf("%s: strings = %+v, want %s", line, got, want)
+		}
+		if numbers := filterByType(tokens, TokenNumber); len(numbers) != 1 || numbers[0].Line != 1 {
+			t.Errorf("%s: numbers = %+v, want the one on the next line", line, numbers)
+		}
 	}
 }
 
