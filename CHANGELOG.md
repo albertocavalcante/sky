@@ -27,6 +27,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - `sky test . hello_test.star::test_greet` runs every test found by `.` once.
   Adding a named test can no longer hide failures in the same file.
+- When a custom prefix matches no tests, `sky test` shows where the prefix
+  came from and how to try the default.
 
 - **`sky check` and editor hovers** account for values added to lists and
   dictionaries. After `cups = [1]` and `cups.append("tea")`, Sky shows

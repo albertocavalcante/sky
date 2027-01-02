@@ -47,14 +47,16 @@ type testNames map[string][]string
 
 // selectionInput is what checkSelection needs to judge a run.
 type selectionInput struct {
-	Paths      []string // discovery roots for the watcher
-	Selectors  []selector
-	Matches    map[string][]string // files discovered by each argument's path
-	Names      testNames
-	Filter     string // -k
-	Marker     string // -m
-	Recursive  bool   // -r
-	AllowEmpty bool   // -allow-empty: a -k/-m filter matching nothing is fine
+	Paths        []string // discovery roots for the watcher
+	Selectors    []selector
+	Matches      map[string][]string // files discovered by each argument's path
+	Names        testNames
+	Filter       string // -k
+	Marker       string // -m
+	Recursive    bool   // -r
+	AllowEmpty   bool   // -allow-empty: a -k/-m filter matching nothing is fine
+	Prefix       string
+	PrefixConfig string // config supplying Prefix, empty for a CLI override
 }
 
 // discover expands each distinct path once. Use the actual matches for both
@@ -126,6 +128,14 @@ func checkSelection(result *tester.RunResult, in selectionInput) (problems, note
 		} else {
 			problems = append(problems, "no tests matched the -k/-m filter (use -allow-empty if an empty selection is expected, for example in a CI shard)")
 		}
+	}
+	if in.Prefix != "" && in.Prefix != "test_" && !hasNamed && in.Filter == "" && in.Marker == "" &&
+		len(result.Files) > 0 && countTests(result) == 0 {
+		source := "-prefix"
+		if in.PrefixConfig != "" {
+			source = fmt.Sprintf("%q", in.PrefixConfig)
+		}
+		notes = append(notes, fmt.Sprintf("no tests found with prefix %q from %s. To run test_ functions, retry with -prefix test_", in.Prefix, source))
 	}
 	return problems, notes
 }
