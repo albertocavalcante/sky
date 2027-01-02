@@ -211,7 +211,7 @@ Sky runs scripts and tests in its own interpreter. To debug a live Buck2
 build, use the **Attach to Buck2 Starlark** configuration. Start with a
 line breakpoint. Buck2 controls the available features. On some versions
 a logpoint can pause the build. See the
-[debugger guide](https://albertocavalcante.github.io/sky/tools/skydap/#why-did-the-build-produce-this-value)
+[debugging guides](https://albertocavalcante.github.io/sky/debugging/)
 for a helper test, a configured Bazel action and a Buck2 attach exercise,
 as well as standalone features and Buck2 limits.
 

@@ -26,10 +26,10 @@ If the logic is a plain function, start with a test. It needs no build, and the 
 | Hit counts, logpoints, function breakpoints | Yes | No | No |
 | See local variables | Yes | Yes | Yes |
 | Evaluate an expression that uses a local | Yes | Yes, in the top frame | No |
-| Stops again when you repeat the same command | Yes | Only if an input changed | Only if analysis is reset, which the Bazel extension does |
+| Stops again when you repeat the same command | Yes | Only if an input changed | Yes with **Build Target with Starlark Debugger**. From `launch.json`, only with the [reset flag](/sky/debugging/bazel/#make-a-warm-build-stop) |
 | Who starts the work | `skydap` | You, or [`--buck2-trigger`](/sky/tools/skydap/#run-a-command-once-the-debugger-is-ready) | The Bazel extension |
 
-The Sky and Buck2 columns follow what each adapter [advertises at the start of a session](/sky/debugging/protocol/#1-agree-on-features). Checked with Buck2 2027-01-01 and Bazel 9.4.0.
+The breakpoint rows for Sky and Buck2 follow what each adapter [advertises at the start of a session](/sky/debugging/protocol/#1-agree-on-features). Checked with Buck2 2027-01-01 and Bazel 9.4.0.
 
 ## When a breakpoint does not stop
 
@@ -37,7 +37,7 @@ Work through these in order. The first two explain most cases.
 
 1. **The result was cached.** Bazel and Buck2 keep results in a server process and skip code whose inputs did not change. For Bazel, [reset the analysis](/sky/debugging/bazel/#make-a-warm-build-stop). For Buck2, change an input that the file reads, then run the command again.
 2. **That code belongs to another phase.** A `.bzl` file holds code that runs at different times. Top-level statements and macros run when a package loads, and a rule implementation runs later, during analysis. See [which code runs when](/sky/debugging/bazel/#which-code-runs-when).
-3. **The target does not use the file.** Build the target that calls the macro or rule. Building another target in the package does not run the rule implementation.
+3. **The target does not use the file.** Build the target that calls the macro or rule. A target that does not use the rule, directly or through a dependency, never runs its implementation.
 4. **The paths differ.** The debugger compares the path from your editor with the path the runtime uses. Symbolic links break this. On macOS, `/tmp` is a link to `/private/tmp`. Open the folder that `pwd -P` prints.
 5. **The line has no statement.** Put the breakpoint on the first line of a statement, not on a comment, a blank line or a closing bracket.
 6. **The debugger attached too late.** Wait until the editor shows the session as running before you start a Buck2 command.

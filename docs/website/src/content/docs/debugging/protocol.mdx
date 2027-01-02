@@ -92,7 +92,7 @@ Buck2 has a debug adapter in its daemon. [`buck2 starlark debug-attach`](https:/
 
 ## How Bazel connects
 
-Bazel does not speak DAP. With `--experimental_skylark_debug`, a build opens a TCP port, prints `Waiting for debugger...` and blocks until one client connects. The client sends [protobuf messages that only Bazel uses](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/starlarkdebug/proto/starlark_debugging.proto), so an adapter has to translate. The [Bazel extension for VS Code](https://github.com/bazel-contrib/vscode-bazel) includes one.
+Bazel does not speak DAP. With `--experimental_skylark_debug`, a build opens a TCP port and blocks until one client connects. The client sends [protobuf messages that only Bazel uses](https://github.com/bazelbuild/bazel/blob/9.4.0/src/main/java/com/google/devtools/build/lib/starlarkdebug/proto/starlark_debugging.proto), so an adapter has to translate. The [Bazel extension for VS Code](https://github.com/bazel-contrib/vscode-bazel) includes one.
 
 | Step | DAP | Bazel's protocol |
 | --- | --- | --- |
@@ -108,9 +108,9 @@ Some differences reach you as a user. `SetBreakpointsResponse` is empty, so Baze
 
 ## Watch the messages yourself
 
-In VS Code, run **Developer: Set Log Level...** from the Command Palette and set **Sky - Starlark** to **Trace**. Start a debug session and open **Output**, then **Sky - Starlark**. Lines that start with `dap ->` go to the adapter and lines with `dap <-` come back.
+This works for `skydap` sessions. In VS Code, run **Developer: Set Log Level...** from the Command Palette and set **Sky - Starlark** to **Trace**. Start a debug session and open **Output**, then **Sky - Starlark**. Lines that start with `dap ->` go to the adapter and lines with `dap <-` come back.
 
-Look for the `setBreakpoints` response first. If `verified` is `false`, the problem is the path or the line. If it is `true` and no `stopped` event follows, the code did not run.
+Look for the `setBreakpoints` response first. If `verified` is `false`, the problem is the path or the line. If it is `true` and no `stopped` event follows, either the code did not run while the debugger was attached or a condition was false.
 
 The log contains paths and variable values. Remove private data before you share it, and lower the log level when you finish.
 

@@ -5,7 +5,7 @@ description: Step through a Bazel macro or rule, make a warm build stop at a bre
 
 Pause inside a rule and read the values that Bazel passed to it. If you only need the final values, [two queries](#inspect-without-a-debugger) are faster.
 
-Sky does not attach to Bazel. Bazel has its own debug server, and the [Bazel extension for VS Code](https://github.com/bazel-contrib/vscode-bazel) connects to it. Use `skydap` for the functions you can [call from a test](/sky/tools/skydap/#a-passing-helper-test-and-a-different-bazel-result).
+Sky does not attach to Bazel. Bazel has its own debug server, and the [Bazel extension for VS Code](https://github.com/bazel-contrib/vscode-bazel) connects to it. Use `skydap` for the functions you can [call from a test](/sky/tools/skydap/#debug-a-helper-without-a-build).
 
 :::caution[Use a network you trust]
 While it waits, the debug server accepts connections on every network interface, without a password. Whoever connects first can read values and evaluate Starlark in your build. Block the port (7300 by default) in your firewall, or work offline. Checked with Bazel 9.4.0.
@@ -13,7 +13,7 @@ While it waits, the debug server accepts connections on every network interface,
 
 ## Set up the example
 
-Make an empty folder. Save [`greeting.bzl`](https://github.com/albertocavalcante/sky/blob/ecace0129d988cfb1fc12d63c8b32a435fd431f9/examples/skytest-bazel/greeting.bzl) in it, then these two files.
+You need [Bazel](https://bazel.build/install) and [VS Code](https://code.visualstudio.com/). The results on this page are from Bazel 9.4.0. Make an empty folder. Save [`greeting.bzl`](https://github.com/albertocavalcante/sky/blob/ecace0129d988cfb1fc12d63c8b32a435fd431f9/examples/skytest-bazel/greeting.bzl) in it, then these two files.
 
 ```starlark title="MODULE.bazel"
 module(name = "greetings")
@@ -90,7 +90,7 @@ A fetched external repository has its own cache, and its repository rule can be 
 
 ## Watches and conditions cannot see locals
 
-The Variables view shows locals. Expressions do not see them. Bazel evaluates a watch, a Debug Console entry or a breakpoint condition in the module, where only globals of that `.bzl` file exist.
+The Variables view shows locals. Expressions do not see them. Bazel evaluates a watch, a Debug Console entry or a breakpoint condition in the module, where only the globals of that `.bzl` file and Bazel's built-in names exist.
 
 Bazel 9.4.0 gave these results at a stop inside a macro with a local `n` and a global `LIMIT = 1`.
 
@@ -98,9 +98,11 @@ Bazel 9.4.0 gave these results at a stop inside a macro with a local `n` and a g
 | --- | --- |
 | `LIMIT == 1` | Stops |
 | `LIMIT == 2` | Does not stop |
-| `n == "zz"` | Stops every time, with the error `name 'n' is not defined` |
+| `n == "zz"` | Stops every time, like a breakpoint without a condition |
 
-To stop only for one value of a local, add a temporary branch and put a normal breakpoint inside it. Remove it when you finish.
+The last row is easy to misread. Bazel reports `name 'n' is not defined`, but the extension for VS Code does not show that error. A watch or a Debug Console entry that uses a local gives no value either.
+
+To stop only for one value of a local, add a temporary branch at the top of the function and put a normal breakpoint inside it. Keep the rest of the function, and remove the branch when you finish.
 
 ```starlark
 def _greeting_impl(ctx):
@@ -119,9 +121,17 @@ These flags are experimental and Bazel does not document them, so they can chang
 | `--experimental_skylark_debug_reset_analysis` | Off | Evaluates files that contain breakpoints again |
 | `--experimental_skylark_debug_verbose_logging` | Off | Prints every protocol message |
 
-`build`, `test`, `run`, `coverage` and `cquery` accept them. `query` does not. With `test`, you debug the analysis of the test target and not the test program.
+`build`, `test`, `run`, `coverage`, `cquery` and `aquery` accept them. `query` does not. With `test`, you debug the analysis of the test target and not the test program.
 
-If a build prints `Waiting for debugger...` and does nothing, no debugger has connected. Press Ctrl+C, then look for the flag in your `.bazelrc`.
+### A build hangs and prints nothing
+
+A build with `--experimental_skylark_debug` waits until a debugger connects, and it can wait without a message. Look for the flag in your `.bazelrc`. To release the waiting build, connect once and disconnect.
+
+```sh
+nc -z 127.0.0.1 7300
+```
+
+The build then continues without a debugger. Ctrl+C works only on the third press, and it kills the Bazel server, so the next build starts cold.
 
 ## Inspect without a debugger
 
