@@ -204,7 +204,7 @@ func preview(o options, stdin io.Reader) (result, []byte, []byte) {
 		case name != "":
 			r = r.outcome("error", "io", "Cannot read BUILD input within 4 MiB.", 1)
 		default:
-			r = r.outcome("error", "workspace", "Check the workspace marker, exclusion files and package path. Symlinks are unsupported.", 1)
+			r = r.outcome("error", "workspace", "Check the workspace marker, exclusion files and package path. Symlinks inside the workspace are unsupported.", 1)
 		}
 		return r, nil, nil
 	}

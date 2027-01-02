@@ -79,6 +79,7 @@ go_library(
 go_binary(
     name = "sky_full",
     embed = [":sky_full_lib"],
+    gotags = ["sky_full"],
     visibility = ["//visibility:public"],
 )
 
@@ -86,6 +87,8 @@ go_test(
     name = "sky_full_test",
     srcs = ["main_test.go"],
     embed = [":sky_full_lib"],
+    env = {"SKY_TEST_FULL": "1"},
+    gotags = ["sky_full"],
     deps = [
         "//internal/atomicdir",
         "//internal/cmd/skylint",

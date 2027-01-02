@@ -653,6 +653,9 @@ func TestNewProjectDestinationAppears(t *testing.T) {
 func TestEditHelpRoutes(t *testing.T) {
 	want := "sky edit remove deps"
 	if getEmbeddedTool("edit") == nil {
+		if os.Getenv("SKY_TEST_FULL") == "1" {
+			t.Fatal("the full bundle must register sky edit")
+		}
 		want = "Install sky_full"
 		var out, diag bytes.Buffer
 		if code := run([]string{"edit", "remove", "deps", "--stdin"}, &out, &diag); code != 1 || out.Len() != 0 || !strings.Contains(diag.String(), want) {
