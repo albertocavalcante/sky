@@ -34,6 +34,11 @@ func Run(args []string) int {
 // RunWithIO allows custom IO for embedding/testing. A non-terminal reader must
 // return from Read for cancellation to take effect; RunWithIO never closes it.
 func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	report := cli.NewReport(stdout)
+	return report.Exit("skyrepl", run(ctx, args, stdin, report, stderr), cli.ExitError, stderr)
+}
+
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var (
 		execExpr    string
 		preloadFlag string

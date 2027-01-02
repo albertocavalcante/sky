@@ -32,6 +32,7 @@ go_test(
         "coverage_parallel_test.go",
         "coverage_write_test.go",
         "loads_test.go",
+        "output_error_test.go",
         "parallel_test.go",
         "report_paths_test.go",
         "run_share_test.go",

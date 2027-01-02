@@ -789,7 +789,7 @@ skycov coverage.json
 |------|---------|
 | 0 | All tests passed |
 | 1 | One or more tests failed |
-| 2 | Error occurred (file not found, parse error, no test files found, etc.) |
+| 2 | Error occurred (file not found, parse error, no test files found, output not written, etc.) |
 
 A selection that matches nothing is an error (exit 2), not a pass. That applies to
 a [`::name` selector](#usage) naming a test that does not exist, and to `-k` or

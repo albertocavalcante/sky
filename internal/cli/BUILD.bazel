@@ -6,6 +6,7 @@ go_library(
         "exitcodes.go",
         "gc.go",
         "output.go",
+        "report.go",
     ],
     importpath = "github.com/albertocavalcante/sky/internal/cli",
     visibility = ["//:__subpackages__"],
@@ -16,6 +17,7 @@ go_test(
     srcs = [
         "cli_test.go",
         "gc_test.go",
+        "report_test.go",
     ],
     embed = [":cli"],
 )
