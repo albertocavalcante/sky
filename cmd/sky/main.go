@@ -647,7 +647,7 @@ func terminalCell(value string) string {
 
 func runMarketplace(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || isHelp(args[0]) {
-		printMarketplaceUsage(stderr)
+		printMarketplaceUsage(stdout)
 		return 0
 	}
 
@@ -1033,28 +1033,11 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func writeProject(name string) (err error) {
-	dir, err := os.OpenRoot(name)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		err = errors.Join(err, dir.Close())
-	}()
-	// Pin both writes to the same directory and refuse a substituted symlink.
-	info, err := dir.Stat(".")
-	if err != nil {
-		return err
-	}
-	entry, err := os.Lstat(name)
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(info, entry) {
-		return errors.New("project directory changed")
-	}
-	for _, file := range []struct{ name, content string }{
-		{"hello.star", `"""Greeting helpers."""
+func writeProject(name string) error {
+	return writeFilesInRoot(name, []scaffoldFile{
+		{
+			name: "hello.star",
+			content: `"""Greeting helpers."""
 
 def greet(name):
     """Greet someone by name."""
@@ -1063,8 +1046,11 @@ def greet(name):
     return "Hello, " + name + "!"
 
 print(greet("Sky"))
-`},
-		{"hello_test.star", `"""Tests for greet."""
+`,
+		},
+		{
+			name: "hello_test.star",
+			content: `"""Tests for greet."""
 
 load("hello.star", "greet")
 
@@ -1073,8 +1059,39 @@ def test_greet():
 
 def test_greet_empty():
     assert.eq(greet(""), "Hello, World!")
-`},
-	} {
+`,
+		},
+	})
+}
+
+type scaffoldFile struct {
+	name    string
+	content string
+}
+
+func writeFilesInRoot(dirPath string, files []scaffoldFile) (err error) {
+	dir, err := os.OpenRoot(dirPath)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, dir.Close())
+	}()
+
+	// Pin all writes to the same directory and refuse a substituted symlink.
+	info, err := dir.Stat(".")
+	if err != nil {
+		return err
+	}
+	entry, err := os.Lstat(dirPath)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, entry) {
+		return errors.New("project directory changed")
+	}
+
+	for _, file := range files {
 		f, err := dir.OpenFile(file.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 		if err != nil {
 			return err
@@ -1110,23 +1127,28 @@ func runPluginInit(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	// Check if directory already exists
-	if _, err := os.Stat(name); err == nil {
+	// Refuse common conflicts before staging. Only the final exclusive rename
+	// can decide whether the name is still available.
+	if _, err := os.Lstat(name); err == nil {
 		writef(stderr, "sky: directory %q already exists\n", name)
+		return 1
+	} else if !errors.Is(err, os.ErrNotExist) {
+		writef(stderr, "sky: %v\n", err)
 		return 1
 	}
 
-	// Create directory
-	if err := os.MkdirAll(name, 0755); err != nil {
+	stage, err := os.MkdirTemp(".", ".sky-plugin-init-*")
+	if err != nil {
 		writef(stderr, "sky: failed to create directory: %v\n", err)
 		return 1
 	}
-
-	// Write files
-	if err := writePluginTemplate(name, *wasm); err != nil {
+	if err = writePluginTemplate(stage, name, *wasm); err == nil {
+		err = atomicdir.Publish(stage, name)
+	}
+	if err != nil {
+		// Never remove a directory tree after losing the race to publish it.
 		writef(stderr, "sky: failed to create plugin files: %v\n", err)
-		// Clean up on failure
-		_ = os.RemoveAll(name)
+		writef(stderr, "Check %s for staged files before retrying.\n", stage)
 		return 1
 	}
 
@@ -1145,7 +1167,7 @@ func runPluginInit(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func writePluginTemplate(name string, wasm bool) error {
+func writePluginTemplate(dirPath, name string, wasm bool) error {
 	var mainGo string
 
 	if wasm {
@@ -1319,19 +1341,11 @@ func run(args []string) int {
 `, name)
 	}
 
-	if err := os.WriteFile(filepath.Join(name, "main.go"), []byte(mainGo), 0644); err != nil {
-		return err
-	}
-
 	// Write go.mod
 	goMod := fmt.Sprintf(`module %s
 
 go 1.21
 `, name)
-
-	if err := os.WriteFile(filepath.Join(name, "go.mod"), []byte(goMod), 0644); err != nil {
-		return err
-	}
 
 	// Write README.md
 	var readme string
@@ -1413,11 +1427,11 @@ These are set by Sky when running your plugin:
 `, name, name, name)
 	}
 
-	if err := os.WriteFile(filepath.Join(name, "README.md"), []byte(readme), 0644); err != nil {
-		return err
-	}
-
-	return nil
+	return writeFilesInRoot(dirPath, []scaffoldFile{
+		{name: "main.go", content: mainGo},
+		{name: "go.mod", content: goMod},
+		{name: "README.md", content: readme},
+	})
 }
 
 func printPluginUsage(w io.Writer) {
