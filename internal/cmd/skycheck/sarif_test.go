@@ -425,7 +425,7 @@ def _impl(ctx):
 r_bad = rule(implementation = _bad_sig)
 r = rule(
     implementation = _impl,
-    attrs = {"tool": attr.label(executable = True)},
+    attrs = {"tool": attr.label(executable = True), "src": attr.label(cfg = "data")},
 )
 `,
 	})
@@ -436,6 +436,7 @@ r = rule(
 	}
 	wantRuleIDs := []string{
 		"attr-executable-missing-cfg",
+		"attr-invalid-cfg",
 		"duplicate-label-in-list",
 		"rule-attr-accessor-mismatch",
 		"rule-unknown-attr",

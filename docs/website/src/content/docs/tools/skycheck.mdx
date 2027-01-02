@@ -194,6 +194,20 @@ when it can tell which names the declaration allows. For example, a loop over
 `enumerate([attrs])` can add entries to `attrs`. Sky leaves that set of
 names unchecked because the original dictionary may be incomplete.
 
+### Attribute configuration
+
+In Bazel `.bzl` files, skycheck reports a `cfg` string that Bazel rejects in
+`attr.label`, `attr.label_list`, `attr.label_list_dict`,
+`attr.label_keyed_string_dict` and `attr.string_keyed_label_dict`:
+
+```starlark
+SRC = attr.label(cfg = "data")
+# error: attr.label: cfg must be "target", "exec" or a transition, not "data" [attr-invalid-cfg]
+```
+
+It accepts the old `cfg = "host"`, because Bazel still does. skylint's `attr-cfg` rule
+advises against it.
+
 ### Type errors
 
 `skycheck` reports a `type-error` warning for an operation that fails for the types
@@ -640,6 +654,7 @@ If there is no file to check, the report has 0 files and empty lists.
 | `load-not-bzl` | Error | In a Bazel file, `load()` of a file whose name does not end in `.bzl` or `.scl` |
 | `call-arguments` | Error | Arguments that do not match a known signature. See [Function arguments](#function-arguments) |
 | `deprecated-argument` | Warning | A deprecated argument, such as `fail(msg = "x")` in a Bazel file |
+| `attr-invalid-cfg` | Error | In a Bazel `.bzl` file, a `cfg` string that Bazel rejects. See [Attribute configuration](#attribute-configuration) |
 | `type-error` | Warning | An operation that fails for the types of its values, such as `"a" + 1`. See [Type errors](#type-errors) |
 | `rejected-syntax` | Error | Syntax that Bazel or Buck2 rejects in this kind of file. See [Syntax Bazel rejects](#syntax-bazel-rejects) |
 

@@ -31,6 +31,7 @@ func (c *Checker) checkBazelContracts(f *syntax.File) []Diagnostic {
 	case BazelContractsBzl:
 		var diagnostics []Diagnostic
 		diagnostics = append(diagnostics, checkAttrExecutableMissingCfg(f)...)
+		diagnostics = append(diagnostics, checkAttrInvalidCfg(f)...)
 		diagnostics = append(diagnostics, checkRuleAttrContracts(f)...)
 		diagnostics = append(diagnostics, checkProviderUnknownFields(f)...)
 		diagnostics = append(diagnostics, checkCallbackSignatures(f)...)
@@ -505,6 +506,48 @@ func checkAttrExecutableMissingCfg(f *syntax.File) []Diagnostic {
 			Severity: SeverityError,
 			Code:     "attr-executable-missing-cfg",
 			Message:  `attr.label(executable = True) requires an explicit cfg parameter (e.g. cfg = "exec" or cfg = "target")`,
+		})
+		return true
+	})
+	return diagnostics
+}
+
+// --- attr-invalid-cfg ---
+
+// checkAttrInvalidCfg flags a string that the attribute functions with labels reject
+// as cfg. Bazel 7 to 9 still accept the old "host": tools/boundary-probe.sh checks this.
+func checkAttrInvalidCfg(f *syntax.File) []Diagnostic {
+	var diagnostics []Diagnostic
+	syntax.Walk(f, func(n syntax.Node) bool {
+		call, ok := n.(*syntax.CallExpr)
+		if !ok {
+			return true
+		}
+		dot, ok := unparen(call.Fn).(*syntax.DotExpr)
+		if !ok || !isPredeclaredIdent(dot.X, "attr") {
+			return true
+		}
+		switch dot.Name.Name {
+		case "label", "label_list", "label_keyed_string_dict", "string_keyed_label_dict",
+			"label_list_dict": // since Bazel 9
+		default:
+			return true
+		}
+		cfg, ok := parseCallArgs(call).kw["cfg"]
+		if !ok {
+			return true
+		}
+		value, ok := stringLiteralValue(cfg.val)
+		if !ok || value == "target" || value == "exec" || value == "host" {
+			return true
+		}
+		start, end := cfg.val.Span()
+		diagnostics = append(diagnostics, Diagnostic{
+			Pos:      start,
+			End:      end,
+			Severity: SeverityError,
+			Code:     "attr-invalid-cfg",
+			Message:  fmt.Sprintf(`attr.%s: cfg must be "target", "exec" or a transition, not %q`, dot.Name.Name, value),
 		})
 		return true
 	})
