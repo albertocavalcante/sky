@@ -1,8 +1,14 @@
 package tester
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
+
+	"go.starlark.net/resolve"
+	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
 )
 
 func TestRunnerBasic(t *testing.T) {
@@ -460,7 +466,7 @@ func TestGitHubReporter(t *testing.T) {
 				Tests: []TestResult{
 					{Name: "test_addition", Passed: true},
 					{Name: "test_subtraction", Passed: true},
-					{Name: "test_divide", Passed: false, Error: &testError{msg: "math_test.star:15:5: assertion failed: eq(None, 5)"}},
+					{Name: "test_divide", Passed: false, Error: syntax.Error{Pos: syntax.MakePosition(new("math_test.star"), 15, 5), Msg: "assertion failed: eq(None, 5)"}},
 					{Name: "test_skipped", Passed: true, Skipped: true, SkipReason: "Not implemented yet"},
 				},
 			},
@@ -577,52 +583,44 @@ func TestGitHubReporterXPass(t *testing.T) {
 	}
 }
 
-func TestParseErrorLocation(t *testing.T) {
-	tests := []struct {
-		name         string
-		defaultFile  string
-		errMsg       string
-		expectedFile string
-		expectedLine int
-	}{
-		{
-			name:         "starlark format with col",
-			defaultFile:  "test.star",
-			errMsg:       "test.star:15:5: assertion failed",
-			expectedFile: "test.star",
-			expectedLine: 15,
-		},
-		{
-			name:         "starlark format without col",
-			defaultFile:  "test.star",
-			errMsg:       "test.star:42: in test_foo",
-			expectedFile: "test.star",
-			expectedLine: 42,
-		},
-		{
-			name:         "at suffix format",
-			defaultFile:  "default.star",
-			errMsg:       "assertion failed: eq(1, 2)\n  at other.star:10",
-			expectedFile: "other.star",
-			expectedLine: 10,
-		},
-		{
-			name:         "no location info",
-			defaultFile:  "test.star",
-			errMsg:       "some error without location",
-			expectedFile: "test.star",
-			expectedLine: 0,
-		},
+func TestErrorLocation(t *testing.T) {
+	run := func(name, src string) error {
+		_, err := starlark.ExecFileOptions(&syntax.FileOptions{}, &starlark.Thread{}, name, src, nil)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+		return err
 	}
+	pos := syntax.MakePosition(new("BUCK"), 7, 2)
 
+	tests := []struct {
+		name string
+		err  error
+		file string
+		line int
+	}{
+		{"failed call", run("a_test.star", "\nfail('no')\n"), "a_test.star", 2},
+		{"syntax error", run("a_test.star", "x = 1\ny = )\n"), "a_test.star", 2},
+		{"undefined name", run("a_test.star", "x = 1\ny = zz\n"), "a_test.star", 2},
+		{"single resolver error", resolve.Error{Pos: pos, Msg: "undefined: x"}, "BUCK", 7},
+		{"any file name", run(`C:\repo\copy.bara.sky`, "\n\n)\n"), `C:\repo\copy.bara.sky`, 3},
+		{"another file", run("conftest.star", "x = 1\n\ny = zz\n"), "conftest.star", 3},
+		{"no position", errors.New("no location"), "default.star", 0},
+		{"no error", nil, "default.star", 0},
+		// Only the position counts. A message can name any file.
+		{"location at the start of a message", errors.New("other.star:15:5: no"), "default.star", 0},
+		{"location at the end of a message", errors.New("stopped at other.star:99"), "default.star", 0},
+	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			file, line := parseErrorLocation(tc.defaultFile, &testError{msg: tc.errMsg})
-			if file != tc.expectedFile {
-				t.Errorf("expected file %q, got %q", tc.expectedFile, file)
+			errs := []error{tc.err}
+			if tc.err != nil {
+				errs = append(errs, fmt.Errorf("a_test.star: executing a_test.star: %w", tc.err))
 			}
-			if line != tc.expectedLine {
-				t.Errorf("expected line %d, got %d", tc.expectedLine, line)
+			for _, err := range errs {
+				if file, line := errorLocation("default.star", err); file != tc.file || line != tc.line {
+					t.Errorf("%v: got %s:%d, want %s:%d", err, file, line, tc.file, tc.line)
+				}
 			}
 		})
 	}

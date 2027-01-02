@@ -92,6 +92,28 @@ func TestBrokenFileKeepsOtherResults(t *testing.T) {
 	}
 }
 
+// The reports say where the error is, so that GitHub can show it on the line.
+func TestBrokenFileLocation(t *testing.T) {
+	for name, content := range map[string]string{
+		"syntax error":   "x = 1\ny = )\n",
+		"undefined name": "x = 1\ny = zz\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, _ := brokenFileProject(t, content)
+			t.Chdir(root)
+			t.Setenv("GITHUB_WORKSPACE", "")
+
+			_, stdout, _ := runSkytest(t, "-github", ".")
+			if want := "::error file=m_test.star,line=2,title=Test Failed::"; !strings.Contains(stdout, want) {
+				t.Errorf("no %q in:\n%s", want, stdout)
+			}
+			if _, stdout, _ = runSkytest(t, "-json", "."); !strings.Contains(stdout, `"line": 2`) {
+				t.Errorf("no line in:\n%s", stdout)
+			}
+		})
+	}
+}
+
 func TestBrokenFileExitCodeAndBail(t *testing.T) {
 	root, broken := brokenFileProject(t, "def test_broken(\n")
 

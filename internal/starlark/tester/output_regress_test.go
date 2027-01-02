@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
-
-	"go.starlark.net/starlark"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -137,21 +135,6 @@ func TestExpandPathsGlobDirectoriesAndDuplicatePaths(t *testing.T) {
 	}
 	if len(got) != 1 || got[0] != file {
 		t.Fatalf("got %v, want [%s]", got, file)
-	}
-}
-
-func TestErrorLocationWrappedAndWindows(t *testing.T) {
-	_, err := starlark.ExecFile(&starlark.Thread{Name: "test"}, "actual.star", "\nfail(\"broken\")\n", nil)
-	if err == nil {
-		t.Fatal("expected failure")
-	}
-	file, line := parseErrorLocation("default.star", fmt.Errorf("wrapped: %w", err))
-	if file != "actual.star" || line != 2 {
-		t.Errorf("wrapped: %s:%d", file, line)
-	}
-	file, line = parseErrorLocation("fallback.star", fmt.Errorf(`C:\repo\test.star:42:1: failure`))
-	if file != `C:\repo\test.star` || line != 42 {
-		t.Errorf("windows: %s:%d", file, line)
 	}
 }
 
