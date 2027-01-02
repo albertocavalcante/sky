@@ -383,11 +383,14 @@ func onlyExistenceMatters(path string) bool {
 	return false
 }
 
-func (s *Server) invalidateWorkspaceCheck(uri string) {
-	if s.wsChecker == nil || !strings.HasPrefix(uri, "file://") {
-		return
+func (s *Server) invalidateWorkspaceLocked(uri string) {
+	path := filepath.Clean(uriToPath(uri))
+	if affectsRewrite(path) {
+		s.rewriteRevision++
 	}
-	s.wsChecker.Invalidate(filepath.Clean(uriToPath(uri)))
+	if s.wsChecker != nil && strings.HasPrefix(uri, "file://") {
+		s.wsChecker.Invalidate(path)
+	}
 }
 
 func (s *Server) invalidateWatchedWorkspaceCheck(params json.RawMessage) bool {

@@ -20,14 +20,6 @@ import (
 	"github.com/bazel-contrib/buildtools/v10/build"
 )
 
-// An outline depends on the open buffer and host selection, but never
-// needs a copy of the entire workspace index.
-type outlineSnapshot struct {
-	uri    string
-	doc    *Document
-	config uint64
-}
-
 func (s *Server) handleDocumentSymbol(ctx context.Context, params json.RawMessage) (any, error) {
 	var p protocol.DocumentSymbolParams
 	if err := unmarshalParams(params, &p); err != nil {

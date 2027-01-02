@@ -515,6 +515,16 @@ func (s *Server) handleWatchedFiles(params json.RawMessage) (any, error) {
 	if err := unmarshalParams(params, &p); err != nil {
 		return nil, err
 	}
+	// A deleted directory may have contained rewrite inputs without
+	// separate notifications for the files inside it.
+	for _, change := range p.Changes {
+		if change.Type == deleted || affectsRewrite(uriToPath(change.URI)) {
+			s.mu.Lock()
+			s.rewriteRevision++
+			s.mu.Unlock()
+			break
+		}
+	}
 	s.invalidateWatchedWorkspaceCheck(params)
 	w := s.ensureWorkspace()
 	if w == nil {

@@ -44,6 +44,7 @@ type Server struct {
 	// textDocument.semanticTokens.overlappingTokenSupport.
 	overlappingTokens bool
 	snippetSupport    bool
+	versionedRewrites bool
 	nativeDocuments   map[string]string // immutable after initialize
 	// noActiveParameterSupport is true when the client accepts a null
 	// signatureHelp.activeParameter (LSP 3.18).
@@ -69,11 +70,12 @@ type Server struct {
 	dialects   *projectDialects // the classifier if it follows the project, or nil
 
 	// Workspace index for cross-file features
-	workspace      *WorkspaceIndex
-	configRevision uint64
-	scanCancel     context.CancelFunc
-	scanStopped    bool
-	scanWG         sync.WaitGroup
+	workspace       *WorkspaceIndex
+	configRevision  uint64
+	rewriteRevision uint64 // changes to workspace files or overlays that can affect edits
+	scanCancel      context.CancelFunc
+	scanStopped     bool
+	scanWG          sync.WaitGroup
 
 	// Callbacks
 	onExit func()
@@ -141,6 +143,15 @@ type definitionSnapshot struct {
 	lookup func(string) string
 }
 
+// Outlines and code actions depend on both the open buffer and its host
+// configuration. Capture even a missing buffer in case it opens later.
+type documentSnapshot struct {
+	uri             string
+	doc             *Document
+	config          uint64
+	rewriteRevision uint64
+}
+
 // PrepareRequest implements requestPreparer. Requests are dispatched to
 // goroutines, so a didChange that follows a request on the wire can replace
 // the document before the handler reads it. Capturing the document here, on
@@ -159,9 +170,12 @@ func (s *Server) PrepareRequest(req *Request) {
 		return
 	}
 	switch req.Method {
-	case "textDocument/documentSymbol":
+	case "textDocument/documentSymbol", "textDocument/codeAction":
 		s.mu.RLock()
-		req.snapshot = outlineSnapshot{uri: p.TextDocument.URI, doc: s.documents[p.TextDocument.URI], config: s.configRevision}
+		req.snapshot = documentSnapshot{
+			uri: p.TextDocument.URI, doc: s.documents[p.TextDocument.URI],
+			config: s.configRevision, rewriteRevision: s.rewriteRevision,
+		}
 		s.mu.RUnlock()
 		return
 	case "textDocument/hover", "textDocument/definition", "textDocument/documentLink", "textDocument/signatureHelp", "textDocument/completion":
@@ -193,12 +207,15 @@ func (s *Server) captureDefinition(uri string) *definitionSnapshot {
 // describe a stale or mixed state, so ContentModified is returned instead.
 func (s *Server) Handle(ctx context.Context, req *Request) (any, error) {
 	res, err := s.route(ctx, req)
-	if outline, ok := req.snapshot.(outlineSnapshot); ok {
+	if snapshot, ok := req.snapshot.(documentSnapshot); ok {
 		s.mu.RLock()
-		changed := outline.doc != s.documents[outline.uri] || outline.config != s.configRevision
+		changed := snapshot.doc != s.documents[snapshot.uri] || snapshot.config != s.configRevision
+		if req.Method == "textDocument/codeAction" && s.versionedRewrites && snapshot.rewriteRevision != s.rewriteRevision {
+			changed = true
+		}
 		s.mu.RUnlock()
 		if changed {
-			return nil, &ResponseError{Code: CodeContentModified, Message: "document or configuration changed during outline request"}
+			return nil, &ResponseError{Code: CodeContentModified, Message: "document or workspace changed during request"}
 		}
 	}
 	snap, ok := req.snapshot.(*Document)
@@ -378,6 +395,12 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 	}
 	s.overlappingTokens = p.Capabilities.TextDocument.SemanticTokens.OverlappingTokenSupport
 	s.snippetSupport = p.Capabilities.TextDocument.Completion.CompletionItem.SnippetSupport
+	actionKinds := []protocol.CodeActionKind{protocol.CodeActionKindQuickFix}
+	s.versionedRewrites = p.Capabilities.Workspace.WorkspaceEdit.DocumentChanges &&
+		includesRewrite(p.Capabilities.TextDocument.CodeAction.CodeActionLiteralSupport.CodeActionKind.ValueSet)
+	if s.versionedRewrites {
+		actionKinds = append(actionKinds, protocol.CodeActionKindRefactorRewrite)
+	}
 	s.noActiveParameterSupport = p.Capabilities.TextDocument.SignatureHelp.SignatureInformation.NoActiveParameterSupport
 	if p.WorkspaceFolders != nil && len(*p.WorkspaceFolders) > 0 {
 		s.rootURI = string((*p.WorkspaceFolders)[0].Uri)
@@ -419,7 +442,7 @@ func (s *Server) handleInitialize(ctx context.Context, params json.RawMessage) (
 		},
 		"documentLinkProvider": &protocol.DocumentLinkOptions{},
 		"codeActionProvider": &protocol.CodeActionOptions{
-			CodeActionKinds: []protocol.CodeActionKind{protocol.CodeActionKindQuickFix},
+			CodeActionKinds: actionKinds,
 		},
 		"renameProvider": &protocol.RenameOptions{
 			PrepareProvider: true,

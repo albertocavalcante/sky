@@ -28,6 +28,9 @@ type Document struct {
 	URI     string
 	Version int32
 	Content string
+	// A missing or reused version cannot guard a workspace edit. Keep
+	// serving diagnostics for such clients, but withhold versioned edits.
+	unreliableVersion bool
 
 	parsed memo[documentParseKey, *parsedFile]
 	docs   memo[documentDocsKey, documentDocs]

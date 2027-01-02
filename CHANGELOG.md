@@ -11,6 +11,9 @@ Sky is a pre-release: commands, flags and output can still change.
 
 ### Added
 
+- **skyls** offers to remove the dependency under the cursor in a Bazel
+  `java_library` in editors that support versioned edits. In a `select()`,
+  it edits only the selected branch.
 - **`sky edit remove deps`** in the full bundle previews removal of one
   local dependency from a Java library. Use `sky plugin run edit` to run
   an installed plugin named `edit`.
