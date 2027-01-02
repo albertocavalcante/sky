@@ -21,6 +21,7 @@ go_library(
         "//internal/starlark/filekind",
         "//internal/starlark/resolver",
         "//internal/starlark/source",
+        "//internal/workdir",
         "@net_starlark_go//syntax",
     ],
 )

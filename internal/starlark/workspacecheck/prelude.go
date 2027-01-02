@@ -28,7 +28,7 @@ func (c *Checker) WithoutPreludeNames(filename string, diags []checker.Diagnosti
 	if !slices.ContainsFunc(diags, func(d checker.Diagnostic) bool { return d.Unbound != "" }) {
 		return diags // do not look for a prelude
 	}
-	abs, err := filepath.Abs(filename)
+	abs, err := c.abs(filename)
 	if err != nil {
 		return diags
 	}

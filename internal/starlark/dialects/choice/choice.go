@@ -19,6 +19,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/dialectfile"
 	"github.com/albertocavalcante/sky/internal/starlark/dialects/project"
 	"github.com/albertocavalcante/sky/internal/starlark/filekind"
+	"github.com/albertocavalcante/sky/internal/workdir"
 )
 
 const (
@@ -56,8 +57,9 @@ type Classifier struct {
 	config   string // the config file, or ""
 	root     string // the directory that rules are relative to
 	markers  *Markers
-	unread   bool // a dialect file of the project could not be read
-	unsure   bool // a table exists that could not be used
+	dir      *workdir.Dir // what relative paths are relative to
+	unread   bool         // a dialect file of the project could not be read
+	unsure   bool         // a table exists that could not be used
 }
 
 var _ classifier.Classifier = (*Classifier)(nil)
@@ -85,7 +87,7 @@ func NewForKinds(flag string, table skyconfig.DialectConfig, configPath string, 
 }
 
 func newClassifier(flag string, table skyconfig.DialectConfig, configPath string, markers *Markers, namesOnly bool) (*Classifier, string, error) {
-	c := &Classifier{names: classifier.NewDefaultClassifier(), flagText: flag, fallback: table.Default, config: configPath, markers: markers}
+	c := &Classifier{names: classifier.NewDefaultClassifier(), flagText: flag, fallback: table.Default, config: configPath, markers: markers, dir: new(workdir.Dir)}
 	note, err := c.readDefined(flag, table, namesOnly)
 	if err != nil {
 		return nil, "", err
@@ -217,7 +219,7 @@ func (c *Classifier) classify(path string) (classifier.Classification, error) {
 	class.Reason.By = "name"
 	base := filepath.Base(path)
 	flagFile := c.defined.File(c.flag)
-	if flagFile != nil && (len(c.named) > 0 && c.named[absolute(path)] || !owned(base, class) && flagFile.Matches(base)) {
+	if flagFile != nil && (len(c.named) > 0 && c.named[c.absolute(path)] || !owned(base, class) && flagFile.Matches(base)) {
 		class = c.definedClass(c.flag)
 		class.Reason = classifier.Reason{By: "flag"}
 		return class, nil
@@ -286,7 +288,7 @@ func (c *Classifier) byMarker(class classifier.Classification, path string) clas
 	if c.markers == nil {
 		return class
 	}
-	abs, err := filepath.Abs(path)
+	abs, err := c.dir.Abs(path)
 	if err != nil {
 		return class
 	}

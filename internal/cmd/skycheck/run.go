@@ -30,6 +30,7 @@ import (
 	"github.com/albertocavalcante/sky/internal/starlark/typeinfo"
 	"github.com/albertocavalcante/sky/internal/starlark/workspacecheck"
 	"github.com/albertocavalcante/sky/internal/version"
+	"github.com/albertocavalcante/sky/internal/workdir"
 )
 
 // Exit codes
@@ -237,6 +238,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return exitError
 	}
 	seen := make(map[string]bool)
+	var dir workdir.Dir
 	for _, pattern := range paths {
 		if err := ctx.Err(); err != nil {
 			return failed(err)
@@ -272,7 +274,7 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 				}
 			}
 			for _, file := range expanded {
-				key, err := filepath.Abs(file)
+				key, err := dir.Abs(file)
 				if err != nil {
 					key = filepath.Clean(file)
 				}
