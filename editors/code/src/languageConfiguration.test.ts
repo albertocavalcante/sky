@@ -20,6 +20,9 @@ describe("indentation after Enter", () => {
     "if name == 'it\\'s':  # escaped quote",
     "):  # end of a long signature",
     '    "key":',
+    "    The caller's options:",
+    '    """Supported keys:',
+    '    """:',
   ])("indents after %s", (line) => {
     expect(increase.test(line)).toBe(true);
   });
