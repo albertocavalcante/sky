@@ -357,8 +357,12 @@ func TestLabelLoadsInCoverageAndReports(t *testing.T) {
 	}
 	run := &RunResult{Files: []FileResult{*res}}
 	var js, junit bytes.Buffer
-	(&JSONReporter{}).ReportSummary(&js, run)
-	(&JUnitReporter{}).ReportSummary(&junit, run)
+	if err := (&JSONReporter{}).ReportSummary(&js, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&JUnitReporter{}).ReportSummary(&junit, run); err != nil {
+		t.Fatal(err)
+	}
 	if err := xml.Unmarshal(junit.Bytes(), new(struct{})); err != nil {
 		t.Error(err)
 	}

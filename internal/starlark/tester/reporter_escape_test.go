@@ -23,7 +23,9 @@ func TestJSONReporterControlCharactersAreValidJSON(t *testing.T) {
 	}}}
 
 	var buf strings.Builder
-	(&JSONReporter{}).ReportSummary(&buf, result)
+	if err := (&JSONReporter{}).ReportSummary(&buf, result); err != nil {
+		t.Fatal(err)
+	}
 
 	var got struct {
 		Passed  int `json:"passed"`
@@ -56,7 +58,9 @@ func TestJSONReporterControlCharactersAreValidJSON(t *testing.T) {
 
 func TestJSONReporterEmptyResultsAreValidJSON(t *testing.T) {
 	var buf strings.Builder
-	(&JSONReporter{}).ReportSummary(&buf, &RunResult{Files: []FileResult{{File: "a\a.star"}}})
+	if err := (&JSONReporter{}).ReportSummary(&buf, &RunResult{Files: []FileResult{{File: "a\a.star"}}}); err != nil {
+		t.Fatal(err)
+	}
 	var v map[string]any
 	if err := json.Unmarshal([]byte(buf.String()), &v); err != nil {
 		t.Fatalf("invalid JSON: %v\n%s", err, buf.String())
@@ -105,7 +109,9 @@ func TestReportersIncludeWrappedStarlarkBacktrace(t *testing.T) {
 		if err := reporter.Report(&out, &file); err != nil {
 			t.Fatal(err)
 		}
-		reporter.ReportSummary(&out, &RunResult{Files: []FileResult{file}})
+		if err := reporter.ReportSummary(&out, &RunResult{Files: []FileResult{file}}); err != nil {
+			t.Fatal(err)
+		}
 		text := out.String()
 		if !strings.Contains(text, "Traceback") || !strings.Contains(text, "trace.star") || !strings.Contains(text, "teardown failed") {
 			t.Errorf("%s missing trace or joined error: %s", name, text)
@@ -131,7 +137,9 @@ func TestSelectionErrorReportEscaping(t *testing.T) {
 	problem := "no match in dir%20/<a>&`b`\nnext line"
 	result := &RunResult{SelectionErrors: []string{problem}}
 	var out strings.Builder
-	(&JUnitReporter{}).ReportSummary(&out, result)
+	if err := (&JUnitReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 	var suites junitTestSuites
 	if err := xml.Unmarshal([]byte(out.String()), &suites); err != nil {
 		t.Fatal(err)
@@ -144,12 +152,16 @@ func TestSelectionErrorReportEscaping(t *testing.T) {
 		t.Fatalf("selection error = %+v", detail)
 	}
 	out.Reset()
-	(&GitHubReporter{}).ReportSummary(&out, result)
+	if err := (&GitHubReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(out.String(), "dir%2520/<a>&`b`%0Anext line") || strings.Contains(out.String(), "✓") {
 		t.Errorf("GitHub summary: %s", out.String())
 	}
 	out.Reset()
-	(&MarkdownReporter{}).ReportSummary(&out, result)
+	if err := (&MarkdownReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(out.String(), "- ``no match in dir%20/<a>&`b` next line``") {
 		t.Errorf("Markdown summary: %s", out.String())
 	}

@@ -379,7 +379,9 @@ func TestMarkdownReporter(t *testing.T) {
 	}
 
 	// ReportSummary generates the markdown
-	reporter.ReportSummary(&buf, result)
+	if err := reporter.ReportSummary(&buf, result); err != nil {
+		t.Fatalf("ReportSummary() error = %v", err)
+	}
 	output := buf.String()
 
 	// Check header
@@ -436,7 +438,9 @@ func TestMarkdownReporterNoFailures(t *testing.T) {
 	if err := reporter.Report(&buf, &result.Files[0]); err != nil {
 		t.Fatalf("Report() error = %v", err)
 	}
-	reporter.ReportSummary(&buf, result)
+	if err := reporter.ReportSummary(&buf, result); err != nil {
+		t.Fatalf("ReportSummary() error = %v", err)
+	}
 	output := buf.String()
 
 	// Should not have failed tests section
@@ -514,7 +518,9 @@ func TestGitHubReporter(t *testing.T) {
 
 	// Test summary
 	buf.Reset()
-	reporter.ReportSummary(&buf, result)
+	if err := reporter.ReportSummary(&buf, result); err != nil {
+		t.Fatalf("ReportSummary() error = %v", err)
+	}
 	summary := buf.String()
 
 	if !strings.Contains(summary, "✗") {
@@ -541,7 +547,9 @@ func TestGitHubReporterAllPassed(t *testing.T) {
 	reporter := &GitHubReporter{}
 	var buf strings.Builder
 
-	reporter.ReportSummary(&buf, result)
+	if err := reporter.ReportSummary(&buf, result); err != nil {
+		t.Fatalf("ReportSummary() error = %v", err)
+	}
 	summary := buf.String()
 
 	if !strings.Contains(summary, "✓") {

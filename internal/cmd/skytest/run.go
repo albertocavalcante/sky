@@ -548,7 +548,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	// Report summary
-	reporter.ReportSummary(stdout, result)
+	if err := reporter.ReportSummary(stdout, result); err != nil {
+		writeRunError(stderr, fmt.Errorf("reporting summary: %w", err))
+		return exitError
+	}
 
 	fileErrors := reportFileErrors(result, stderr)
 
@@ -807,7 +810,9 @@ func runTests(
 	// sel.Matches keeps the full discovery results: with --affected-only, files is
 	// only a subset and a selector covering none of it is not an error.
 	reportSelection(result, sel, stderr)
-	reporter.ReportSummary(stdout, result)
+	if err := reporter.ReportSummary(stdout, result); err != nil {
+		writeRunError(stderr, fmt.Errorf("reporting summary: %w", err))
+	}
 	reportFileErrors(result, stderr)
 }
 
@@ -1085,7 +1090,9 @@ func runParallel(
 			// Output buffered content for text and GitHub reporters
 			switch reporter.(type) {
 			case *tester.TextReporter, *tester.GitHubReporter:
-				_, _ = stdout.Write(r.output)
+				if _, err := stdout.Write(r.output); err != nil {
+					return nil, fmt.Errorf("reporting %s: %w", file, err)
+				}
 			}
 		}
 

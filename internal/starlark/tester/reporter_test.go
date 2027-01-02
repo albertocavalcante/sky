@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,7 +56,9 @@ func TestJUnitXPassAndSkipped(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	(&JUnitReporter{}).ReportSummary(&buf, rr)
+	if err := (&JUnitReporter{}).ReportSummary(&buf, rr); err != nil {
+		t.Fatal(err)
+	}
 	out := buf.String()
 
 	if n := strings.Count(out, "<failure"); n != 2 {
@@ -89,7 +92,9 @@ func TestJUnitDurationsUseDecimal(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	(&JUnitReporter{}).ReportSummary(&out, result)
+	if err := (&JUnitReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 	if strings.Count(out.String(), `time="0.00002075"`) != 3 {
 		t.Fatalf("output=%s", out.String())
 	}
@@ -112,7 +117,9 @@ func TestMarkdownReporterFenceSurvivesBackticks(t *testing.T) {
 
 	var buf strings.Builder
 	reporter := &MarkdownReporter{}
-	reporter.ReportSummary(&buf, result)
+	if err := reporter.ReportSummary(&buf, result); err != nil {
+		t.Fatal(err)
+	}
 
 	out := buf.String()
 	if strings.Count(out, "\n````\n") != 2 {
@@ -159,7 +166,9 @@ func TestMarkdownReporterEscapesNamesAndReasons(t *testing.T) {
 	}
 
 	var buf strings.Builder
-	(&MarkdownReporter{}).ReportSummary(&buf, result)
+	if err := (&MarkdownReporter{}).ReportSummary(&buf, result); err != nil {
+		t.Fatal(err)
+	}
 	out := buf.String()
 
 	if strings.Contains(out, "<script>") {
@@ -225,7 +234,9 @@ func TestReportersIncludeOutcomeCounts(t *testing.T) {
 	}
 
 	var out strings.Builder
-	(&JSONReporter{}).ReportSummary(&out, result)
+	if err := (&JSONReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 
 	type jsonTest struct {
 		Skipped bool
@@ -260,7 +271,9 @@ func TestReportersIncludeOutcomeCounts(t *testing.T) {
 	}
 
 	out.Reset()
-	(&JUnitReporter{}).ReportSummary(&out, result)
+	if err := (&JUnitReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 
 	type xmlSuite struct {
 		Tests   int `xml:"tests,attr"`
@@ -306,7 +319,9 @@ func TestReportersPreserveCapturedOutput(t *testing.T) {
 	}
 
 	var out strings.Builder
-	(&JSONReporter{}).ReportSummary(&out, result)
+	if err := (&JSONReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 
 	type jsonTest struct {
 		Output string
@@ -332,7 +347,9 @@ func TestReportersPreserveCapturedOutput(t *testing.T) {
 	}
 
 	out.Reset()
-	(&JUnitReporter{}).ReportSummary(&out, result)
+	if err := (&JUnitReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 
 	type xmlCase struct {
 		Output string `xml:"system-out"`
@@ -409,7 +426,9 @@ func TestJUnitCountsSetupAndTeardown(t *testing.T) {
 	}
 
 	var out strings.Builder
-	(&JUnitReporter{}).ReportSummary(&out, result)
+	if err := (&JUnitReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 
 	var suites struct {
 		Tests    int `xml:"tests,attr"`
@@ -533,7 +552,9 @@ func TestMachineReadableOutputPreservesWorkflowText(t *testing.T) {
 	}
 
 	var out strings.Builder
-	(&JSONReporter{}).ReportSummary(&out, result)
+	if err := (&JSONReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 	var jsonResult struct {
 		Results []struct {
 			Output string
@@ -548,7 +569,9 @@ func TestMachineReadableOutputPreservesWorkflowText(t *testing.T) {
 	}
 
 	out.Reset()
-	(&JUnitReporter{}).ReportSummary(&out, result)
+	if err := (&JUnitReporter{}).ReportSummary(&out, result); err != nil {
+		t.Fatal(err)
+	}
 	var xmlResult struct {
 		Suite struct {
 			Output string `xml:"system-out"`
@@ -631,7 +654,9 @@ def test_private():
 	}
 
 	var buf strings.Builder
-	(&JSONReporter{}).ReportSummary(&buf, &RunResult{Files: []FileResult{*result}})
+	if err := (&JSONReporter{}).ReportSummary(&buf, &RunResult{Files: []FileResult{*result}}); err != nil {
+		t.Fatal(err)
+	}
 
 	var report struct {
 		Results []struct {
@@ -673,5 +698,115 @@ def test_private():
 		default:
 			t.Fatalf("unexpected test: %s", test.Name)
 		}
+	}
+}
+
+type failingWriter struct{ err error }
+
+func (f failingWriter) Write([]byte) (int, error) { return 0, f.err }
+
+// shortWriter accepts one byte fewer than offered and reports no error.
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	return len(p) - 1, nil
+}
+
+// failAfter succeeds for the first n bytes and then reports an error.
+type failAfter struct {
+	n   int
+	err error
+}
+
+func (f *failAfter) Write(p []byte) (int, error) {
+	if f.n <= 0 {
+		return 0, f.err
+	}
+	if len(p) > f.n {
+		n := f.n
+		f.n = 0
+		return n, f.err
+	}
+	f.n -= len(p)
+	return len(p), nil
+}
+
+// failOnceWriter fails only on the first Write call.
+type failOnceWriter struct {
+	failed bool
+	err    error
+}
+
+func (f *failOnceWriter) Write(p []byte) (int, error) {
+	if !f.failed {
+		f.failed = true
+		return 0, f.err
+	}
+	return len(p), nil
+}
+
+func TestReportSummaryReturnsWriteErrors(t *testing.T) {
+	result := &RunResult{
+		Duration:        25 * time.Millisecond,
+		SelectionErrors: []string{"unmatched selector"},
+		Files: []FileResult{
+			{
+				File:     "math_test.star",
+				Duration: 25 * time.Millisecond,
+				Tests: []TestResult{
+					{
+						Name:     "test_pass",
+						Passed:   true,
+						Duration: 10 * time.Millisecond,
+					},
+					{
+						Name:     "test_fail",
+						Passed:   false,
+						Duration: 15 * time.Millisecond,
+						Error:    errors.New("assertion failed"),
+					},
+					{
+						Name:       "test_skip",
+						Passed:     true,
+						Skipped:    true,
+						SkipReason: "pending",
+					},
+				},
+			},
+		},
+	}
+
+	reporters := map[string]Reporter{
+		"text":     &TextReporter{ShowDuration: true},
+		"junit":    &JUnitReporter{},
+		"markdown": &MarkdownReporter{},
+		"json":     &JSONReporter{},
+		"github":   &GitHubReporter{},
+	}
+
+	diskFull := errors.New("disk full")
+	for name, r := range reporters {
+		t.Run(name, func(t *testing.T) {
+			if err := r.ReportSummary(failingWriter{err: diskFull}, result); !errors.Is(err, diskFull) {
+				t.Errorf("failing writer: error = %v, want %v", err, diskFull)
+			}
+			if err := r.ReportSummary(shortWriter{}, result); !errors.Is(err, io.ErrShortWrite) {
+				t.Errorf("short writer: error = %v, want io.ErrShortWrite", err)
+			}
+			if err := r.ReportSummary(&failAfter{n: 20, err: diskFull}, result); !errors.Is(err, diskFull) {
+				t.Errorf("late failure: error = %v, want %v", err, diskFull)
+			}
+			if err := r.ReportSummary(&failOnceWriter{err: diskFull}, result); !errors.Is(err, diskFull) {
+				t.Errorf("first-write failure: error = %v, want %v", err, diskFull)
+			}
+
+			var sb strings.Builder
+			if err := r.ReportSummary(&sb, result); err != nil {
+				t.Errorf("healthy writer: %v", err)
+			}
+		})
 	}
 }
