@@ -441,3 +441,108 @@ func TestPositionalOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_BareCRInStringExpressionCollapsed(t *testing.T) {
+	src := "dialect(name = \"a\")\ndef f(x: \"T\rU\" = \"a\rb\") -> \"R\rS\": ...\n"
+	f, err := Parse("x.pyi", []byte(src))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	d := f.Decls[0]
+	if strings.ContainsAny(d.Type, "\n\r") {
+		t.Errorf("return type contains line break: %q", d.Type)
+	}
+	p := d.Params[0]
+	if strings.ContainsAny(p.Type, "\n\r") {
+		t.Errorf("param type contains line break: %q", p.Type)
+	}
+	if strings.ContainsAny(p.Default, "\n\r") {
+		t.Errorf("param default contains line break: %q", p.Default)
+	}
+}
+
+func TestValidationAndLexerBoundaries(t *testing.T) {
+	// validName boundaries: 64 valid, 65 invalid, leading 'a'/'z' valid, leading '_'/'0'/'A' invalid.
+	if !validName("a") || !validName("z") || !validName(strings.Repeat("a", 64)) {
+		t.Error("validName rejected valid names at boundaries")
+	}
+	for _, bad := range []string{"", strings.Repeat("a", 65), "0abc", "_abc", "Abc", "-abc"} {
+		if validName(bad) {
+			t.Errorf("validName(%q) = true, want false", bad)
+		}
+	}
+
+	// checkLoadSuffix, checkRootFile, checkFilePattern at maxPattern and control-char boundaries.
+	exactSuffix := "." + strings.Repeat("a", maxPattern-1)
+	if msg := checkLoadSuffix(exactSuffix); msg != "" {
+		t.Errorf("checkLoadSuffix(exact %d) = %q, want valid", len(exactSuffix), msg)
+	}
+	if msg := checkLoadSuffix("." + strings.Repeat("a", maxPattern)); msg == "" {
+		t.Error("checkLoadSuffix(maxPattern+1) accepted")
+	}
+	if msg := checkLoadSuffix(".\x1fext"); msg == "" {
+		t.Error("checkLoadSuffix(control char) accepted")
+	}
+	if msg := checkLoadSuffix(".a b"); msg != "" {
+		t.Errorf("checkLoadSuffix(space) = %q, want valid", msg)
+	}
+
+	exactName := strings.Repeat("a", maxPattern)
+	if msg := checkRootFile(exactName); msg != "" {
+		t.Errorf("checkRootFile(exact) = %q, want valid", msg)
+	}
+	if msg := checkRootFile("a\x1fb"); msg == "" {
+		t.Error("checkRootFile(control char) accepted")
+	}
+	if msg := checkRootFile("a b"); msg != "" {
+		t.Errorf("checkRootFile(space) = %q, want valid", msg)
+	}
+	if msg := checkFilePattern(exactName); msg != "" {
+		t.Errorf("checkFilePattern(exact) = %q, want valid", msg)
+	}
+	if msg := checkFilePattern("a\x1fb"); msg == "" {
+		t.Error("checkFilePattern(control char) accepted")
+	}
+	if msg := checkFilePattern("a b"); msg != "" {
+		t.Errorf("checkFilePattern(space) = %q, want valid", msg)
+	}
+
+	// isIdentifier digit boundary ('0' and '9').
+	if isIdentifier("0a") || isIdentifier("9a") || !isIdentifier("a09") || !isIdentifier("_0") {
+		t.Error("isIdentifier boundary failed")
+	}
+
+	// Reversed syntax conflict ("no_set" before "set").
+	if _, err := Parse("x.pyi", []byte(`dialect(name = "a", syntax = ["no_set", "set"])`)); err == nil || !strings.Contains(err.Error(), `syntax has both "set" and "no_set"`) {
+		t.Errorf("reversed set/no_set = %v", err)
+	}
+
+	// Exact maxSize file is accepted.
+	prefix := "dialect(name = \"a\")\n#"
+	exactSrc := prefix + strings.Repeat("x", maxSize-len(prefix))
+	if _, err := Parse("x.pyi", []byte(exactSrc)); err != nil {
+		t.Errorf("Parse(exact maxSize) = %v, want nil", err)
+	}
+
+	// String escapes, line continuations, raw strings, and non-ASCII after backslash.
+	docSrc := "dialect(name = \"a\")\ndef f():\n    \"a\\nb\\tc\\\\d\\q\\é\\\n    e\"\ndef g():\n    r\"a\\nb\\\nc\"\n# trailing comment\r\n"
+	f, err := Parse("x.pyi", []byte(docSrc))
+	if err != nil {
+		t.Fatalf("Parse escapes failed: %v", err)
+	}
+	if want := "a\nb\tc\\d\\q\\é    e"; f.Decls[0].Doc != want {
+		t.Errorf("normal string doc = %q, want %q", f.Decls[0].Doc, want)
+	}
+	if want := "a\\nb\\\nc"; f.Decls[1].Doc != want {
+		t.Errorf("raw string doc = %q, want %q", f.Decls[1].Doc, want)
+	}
+
+	// shorten boundary at 100 vs 101 bytes.
+	s100 := strings.Repeat("a", 100)
+	if got := shorten(s100); got != s100 {
+		t.Errorf("shorten(100) = %q, want unchanged", got)
+	}
+	if got := shorten(s100 + "b"); got != s100+"..." {
+		t.Errorf("shorten(101) = %q, want truncated", got)
+	}
+}

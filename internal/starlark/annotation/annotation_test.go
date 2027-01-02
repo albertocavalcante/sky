@@ -326,3 +326,115 @@ func TestPositionAtPastEndDoesNotHang(t *testing.T) {
 		t.Fatalf("PositionAt past EOF = %v, want a.bzl:2:1", pos)
 	}
 }
+
+func TestRefuse_AnnotationErrors(t *testing.T) {
+	plainOpts := &syntax.FileOptions{}
+
+	// Plain parser stops at or right after the annotation colon/arrow.
+	for _, tc := range []struct {
+		name  string
+		src   string
+		files string
+		want  string
+	}{
+		{"variable", "x: int = 1\n", "BUILD files", annotation.NotAllowed + " in BUILD files"},
+		{"param", "def f(x: int): pass\n", "", annotation.NotAllowed + " in this file"},
+		{"return", "def f() -> int: pass\n", ".star files", annotation.NotAllowed + " in .star files"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := plainOpts.Parse("a.bzl", tc.src, 0)
+			if err == nil {
+				t.Fatalf("expected parse error for %q", tc.src)
+			}
+			got := annotation.Refuse("a.bzl", []byte(tc.src), err, tc.files)
+			serr, ok := got.(syntax.Error)
+			if !ok || serr.Msg != tc.want {
+				t.Fatalf("Refuse() = %v, want syntax.Error with %q", got, tc.want)
+			}
+		})
+	}
+
+	// Non-annotation syntax errors and non-syntax errors must be returned unchanged.
+	_, synErr := plainOpts.Parse("a.bzl", "x = = 1\ny: int = 2\n", 0)
+	if got := annotation.Refuse("a.bzl", []byte("x = = 1\ny: int = 2\n"), synErr, "BUILD files"); got != synErr {
+		t.Errorf("Refuse changed unrelated syntax error: got %v, want %v", got, synErr)
+	}
+	otherErr := fmt.Errorf("custom error")
+	if got := annotation.Refuse("a.bzl", []byte("x: int = 1\n"), otherErr, "BUILD files"); got != otherErr {
+		t.Errorf("Refuse changed non-syntax error: got %v, want %v", got, otherErr)
+	}
+}
+
+func TestWritten_ReadAndTextFormatting(t *testing.T) {
+	src := `def f[T](
+    a: list[ str | None ],
+    b: ( int , str ),
+    c: { str : int } = {},
+) -> dict[ str , list[ T ] ]:
+    pass
+
+x: int
+y: str | int = "hi"
+`
+	f, err := annotation.Parse(opts, "t.bzl", []byte(src), 0, annotation.Bazel)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	w := annotation.Read("t.bzl", []byte(src), annotation.Bazel)
+
+	def := f.Stmts[0].(*syntax.DefStmt)
+	if got := w.TypeParameters(def.Def); got != "[T]" {
+		t.Errorf("TypeParameters = %q, want %q", got, "[T]")
+	}
+	if got := w.Result(def.Def); got != "dict[str, list[T]]" {
+		t.Errorf("Result = %q, want %q", got, "dict[str, list[T]]")
+	}
+
+	wantParams := []struct {
+		name string
+		typ  string
+	}{
+		{"a", "list[str | None]"},
+		{"b", "(int, str)"},
+		{"c", "{str : int}"},
+	}
+	for i, wp := range wantParams {
+		var id *syntax.Ident
+		switch p := def.Params[i].(type) {
+		case *syntax.Ident:
+			id = p
+		case *syntax.BinaryExpr:
+			id = p.X.(*syntax.Ident)
+		}
+		if got := w.Parameter(id.NamePos); got != wp.typ {
+			t.Errorf("Parameter(%s) = %q, want %q", wp.name, got, wp.typ)
+		}
+	}
+
+	// Bare declaration vs assigned variable.
+	var declPos, assignPos syntax.Position
+	for _, stmt := range f.Stmts[1:] {
+		if a, ok := stmt.(*syntax.AssignStmt); ok {
+			if id, ok := a.LHS.(*syntax.Ident); ok {
+				start, _ := a.Span()
+				if id.Name == "x" {
+					declPos = start
+				} else if id.Name == "y" {
+					assignPos = start
+				}
+			}
+		}
+	}
+	if got := w.Variable(declPos); got != "int" {
+		t.Errorf("Variable(x) = %q, want %q", got, "int")
+	}
+	if !w.Declaration(declPos) {
+		t.Error("Declaration(x) = false, want true")
+	}
+	if got := w.Variable(assignPos); got != "str | int" {
+		t.Errorf("Variable(y) = %q, want %q", got, "str | int")
+	}
+	if w.Declaration(assignPos) {
+		t.Error("Declaration(y) = true, want false")
+	}
+}

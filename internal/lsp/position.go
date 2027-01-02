@@ -156,7 +156,7 @@ func uriToPath(uri string) string {
 	p := u.Path
 	if len(p) >= 3 && p[0] == '/' && p[2] == ':' && isASCIILetter(p[1]) {
 		p = p[1:]
-	} else if u.Host != "" && u.Host != "localhost" {
+	} else if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
 		p = "//" + u.Host + p // UNC path
 	}
 	return filepath.FromSlash(p)
