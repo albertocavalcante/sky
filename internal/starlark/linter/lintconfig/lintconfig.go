@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/albertocavalcante/sky/internal/skyconfig"
@@ -170,9 +169,94 @@ func Shadowed(dir string) string {
 	return path
 }
 
-// policyWords finds a ban, requirement or check in a file that is not Starlark,
-// such as TOML with a syntax error. A list tells checks from the [check] table of skycheck.
-var policyWords = regexp.MustCompile(`lint\s*\.\s*(ban|require|check)\b|["'](ban|require)["']|(?m:^\s*(ban|require)\s*=)|["']check["']\s*[:=]\s*\[|(?m:^\s*check\s*=\s*\[)`)
+func isASCIISpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f'
+}
+
+func isWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func skipASCIISpace(s string, i int) int {
+	for i < len(s) && isASCIISpace(s[i]) {
+		i++
+	}
+	return i
+}
+
+// mentionsPolicyText finds a ban, requirement or check in a file that is not
+// Starlark, such as TOML with a syntax error. A list tells checks from the
+// [check] table of skycheck.
+func mentionsPolicyText(data []byte) bool {
+	s := string(data)
+
+	// 1. Dotted lint section/key: lint . (ban|require|check)\b
+	for pos := 0; pos < len(s); {
+		idx := strings.Index(s[pos:], "lint")
+		if idx < 0 {
+			break
+		}
+		i := skipASCIISpace(s, pos+idx+len("lint"))
+		if i < len(s) && s[i] == '.' {
+			j := skipASCIISpace(s, i+1)
+			for _, kw := range []string{"ban", "require", "check"} {
+				if strings.HasPrefix(s[j:], kw) {
+					end := j + len(kw)
+					if end == len(s) || !isWordByte(s[end]) {
+						return true
+					}
+				}
+			}
+		}
+		pos += idx + len("lint")
+	}
+
+	// 2. Quoted keys: ["'](ban|require)["'] or ["']check["'] \s* [:=] \s* \[
+	for i := 0; i < len(s); i++ {
+		if s[i] != '"' && s[i] != '\'' {
+			continue
+		}
+		rest := s[i+1:]
+		for _, kw := range []string{"ban", "require"} {
+			if strings.HasPrefix(rest, kw) && len(rest) > len(kw) && (rest[len(kw)] == '"' || rest[len(kw)] == '\'') {
+				return true
+			}
+		}
+		if strings.HasPrefix(rest, "check") && len(rest) > len("check") && (rest[len("check")] == '"' || rest[len("check")] == '\'') {
+			j := skipASCIISpace(s, i+1+len("check")+1)
+			if j < len(s) && (s[j] == ':' || s[j] == '=') {
+				j = skipASCIISpace(s, j+1)
+				if j < len(s) && s[j] == '[' {
+					return true
+				}
+			}
+		}
+	}
+
+	// 3. Unquoted line-leading keys: ^\s*(ban|require)\s*= or ^\s*check\s*=\s*\[
+	for line := range strings.SplitSeq(s, "\n") {
+		i := skipASCIISpace(line, 0)
+		for _, kw := range []string{"ban", "require"} {
+			if strings.HasPrefix(line[i:], kw) {
+				j := skipASCIISpace(line, i+len(kw))
+				if j < len(line) && line[j] == '=' {
+					return true
+				}
+			}
+		}
+		if strings.HasPrefix(line[i:], "check") {
+			j := skipASCIISpace(line, i+len("check"))
+			if j < len(line) && line[j] == '=' {
+				j = skipASCIISpace(line, j+1)
+				if j < len(line) && line[j] == '[' {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
+}
 
 // MentionsPolicies reports whether a configuration seems to have bans,
 // requirements or checks, for a file that cannot be read without running it or at
@@ -183,7 +267,7 @@ func MentionsPolicies(path string) bool {
 		return false
 	}
 	if ext := filepath.Ext(path); ext != ".sky" && ext != ".star" {
-		return policyWords.Match(data)
+		return mentionsPolicyText(data)
 	}
 	file, err := syntax.LegacyFileOptions().Parse(path, source.WithoutBOM(data), 0)
 	if err != nil {

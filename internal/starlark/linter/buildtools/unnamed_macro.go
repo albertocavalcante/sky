@@ -3,7 +3,6 @@ package buildtools
 import (
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -13,7 +12,42 @@ import (
 
 type unnamedMacroCheck func(*build.File, *warn.FileReader) []*warn.LinterFinding
 
-var macroReason = regexp.MustCompile(`another macro "[^"]*" on line \d+\.`)
+// replaceMacroReason replaces occurrences of `another macro "<name>" on line <digits>.`
+// with reason.
+func replaceMacroReason(msg, reason string) string {
+	const prefix = `another macro "`
+	const mid = `" on line `
+
+	var out strings.Builder
+	rest := msg
+	for {
+		start := strings.Index(rest, prefix)
+		if start < 0 {
+			out.WriteString(rest)
+			return out.String()
+		}
+		afterPrefix := rest[start+len(prefix):]
+		quote := strings.IndexByte(afterPrefix, '"')
+		if quote < 0 || !strings.HasPrefix(afterPrefix[quote:], mid) {
+			out.WriteString(rest[:start+len(prefix)])
+			rest = afterPrefix
+			continue
+		}
+		digits := afterPrefix[quote+len(mid):]
+		n := 0
+		for n < len(digits) && digits[n] >= '0' && digits[n] <= '9' {
+			n++
+		}
+		if n == 0 || n >= len(digits) || digits[n] != '.' {
+			out.WriteString(rest[:start+len(prefix)])
+			rest = afterPrefix
+			continue
+		}
+		out.WriteString(rest[:start])
+		out.WriteString(reason)
+		rest = digits[n+1:]
+	}
+}
 
 // unnamedMacroFindings runs the unnamed-macro check and makes its result
 // stable. Upstream walks the calls of a function in map order. That decides
@@ -60,8 +94,11 @@ func unnamedMacroFindings(f *build.File, reader *warn.FileReader, check unnamedM
 
 	found := check(&simple, reader)
 	for _, finding := range found {
-		name := strings.SplitN(finding.Message, `"`, 3)[1]
-		finding.Message = macroReason.ReplaceAllLiteralString(finding.Message, reasons[name])
+		if _, afterFirst, ok := strings.Cut(finding.Message, `"`); ok {
+			if name, _, ok := strings.Cut(afterFirst, `"`); ok {
+				finding.Message = replaceMacroReason(finding.Message, reasons[name])
+			}
+		}
 	}
 	return found
 }
