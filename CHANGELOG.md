@@ -61,6 +61,8 @@ Sky is a pre-release: commands, flags and output can still change.
 
 - **skytest** loads a repository that is named like its file, such as
   `load("@toml.bzl", "toml")`. Bazel reads this as `@toml.bzl//:toml.bzl`.
+  **skycheck** and **skyls** now check such a load as well, so they can report
+  `bzlmod-reponame-mismatch`, which is an error, and `bzlmod-dev-dep-leak`.
 - **`skyfmt --engine=cst`** reports type parameters that are not valid, such as
   `def f[T, T](x)` and `def f[](x)`. It used to format them.
 - **skyfmt**, **skytest**, **skyrepl** and **sky-ci** fail if they cannot

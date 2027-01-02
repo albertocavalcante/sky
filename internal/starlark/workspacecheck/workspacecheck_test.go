@@ -391,6 +391,30 @@ load("@rules_inc//:defs.bzl", "e")
 	}
 }
 
+// "@name.bzl" is short for "@name.bzl//:name.bzl", so C1 and C3 apply to it.
+func TestBzlmodRulesRepositoryShorthand(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"MODULE.bazel": `module(name = "demo")
+
+bazel_dep(name = "toml.bzl", version = "1.0.0", dev_dependency = True)
+bazel_dep(name = "r.bzl", version = "1.0.0", repo_name = "renamed")
+bazel_dep(name = "ok.bzl", version = "1.0.0")
+`,
+		"BUILD.bazel": "",
+		"a.bzl": `load("@toml.bzl", "a")
+load("@r.bzl", "b")
+load("@ok.bzl", "c")
+`,
+	})
+
+	diags := checkOne(t, New(Options{}), root, "a.bzl")
+	want := []string{CodeBzlmodDevDepLeak, CodeBzlmodRepoNameMismatch}
+	if got := codesOf(diags); !slices.Equal(got, want) {
+		t.Fatalf("codes = %v, want %v (diags: %+v)", got, want, diags)
+	}
+}
+
 func TestC1_BzlmodDevDepLeak(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
