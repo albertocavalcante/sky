@@ -1,13 +1,16 @@
 ---
 title: skylint
-description: Starlark linter with auto-fix support
+description: Find Starlark code that could be better, and fix some of it
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Find likely bugs and style problems in Starlark files, and fix many of them
-automatically. skylint runs the
+Find Starlark code that could be better, such as unused names, missing docstrings and old
+Bazel APIs, and fix some of it automatically. skylint runs the
 [buildtools](https://github.com/bazel-contrib/buildtools) warnings.
+
+For code that will fail, use [skycheck](/sky/tools/skycheck/). See
+[which tool finds what](/sky/tools/overview/#skycheck-or-skylint).
 
 ## Installation
 

@@ -401,7 +401,9 @@ registers, run it in Bazel. [Sky’s interpreter can behave differently](https:/
   [formatting differences](https://albertocavalcante.github.io/sky/tools/skyfmt/#compatibility-with-buildifier).
 
 Both `sky check` and `sky lint` support JSON and SARIF reports for automation.
-They overlap on unused names. Only the linter offers automatic fixes.
+`sky check` finds code that will fail. `sky lint` finds code that could be better,
+and can fix some of it. They
+[overlap on unused names](https://albertocavalcante.github.io/sky/tools/overview/#skycheck-or-skylint).
 
 ## Document a library
 

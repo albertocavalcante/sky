@@ -17,9 +17,9 @@ Download release binaries or build from a clone. See
 
 <CardGrid>
   <Card title="Analysis" icon="magnifier">
-    **skylint** - Fast linting with configurable rules
+    **skycheck** - Find code that will fail
 
-    **skycheck** - Semantic diagnostics
+    **skylint** - Find code that could be better
   </Card>
   <Card title="Formatting" icon="document">
     **skyfmt** - Consistent code formatting
@@ -42,9 +42,33 @@ Download release binaries or build from a clone. See
 
 ## Analysis Tools
 
+### skycheck or skylint?
+
+**skycheck finds code that will fail. skylint finds code that could be better.**
+
+Ask whether Bazel, Buck2 or another host can stop with an error because of the code:
+
+| Code | In Bazel 9.4.0 | Tool |
+|------|----------------|------|
+| `"cups: " + ["tea"]` | Fails when the line runs | skycheck |
+| A name that is not defined, even in a function that nobody calls | Bazel rejects the file | skycheck |
+| A variable that is never used | Runs | skylint |
+| A function without a docstring | Runs | skylint |
+
+If you know Python tools, skycheck is closer to ty or mypy, and skylint to Ruff. Run both:
+each finds problems that the other does not.
+
+Some findings do not follow this line yet:
+
+- skycheck also reports unused names and the deprecated `fail(msg = ...)`, which run.
+- skylint calls some code deprecated that Bazel 9.4.0 rejects, such as a loop over a
+  `depset` or `cfg = "data"` in `attr.label`. Do not ignore `depset-iteration`,
+  `depset-union` and `attr-cfg` if you use that version.
+
 ### skylint
 
-Fast static linter with configurable rules for code quality, style, and correctness.
+Find code that runs but could be better, and fix some of it automatically. You choose the
+rules.
 
 ```bash
 skylint src/
@@ -57,7 +81,8 @@ skylint --list-rules                # List available rules
 
 ### skycheck
 
-Static analysis for syntax, undefined names, and other semantic diagnostics.
+Find code that will fail, such as syntax errors, undefined names and wrong arguments,
+without running it.
 
 ```bash
 skycheck src/

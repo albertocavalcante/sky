@@ -108,7 +108,8 @@ func RunWithIO(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 	fs.Usage = func() {
 		cli.Writeln(stderr, "Usage: skylint [flags] path ...")
 		cli.Writeln(stderr)
-		cli.Writeln(stderr, "Lints Starlark files.")
+		cli.Writeln(stderr, "Finds Starlark code that could be better, and fixes some of it.")
+		cli.Writeln(stderr, "For code that will fail, use skycheck.")
 		cli.Writeln(stderr)
 		cli.Writeln(stderr, "Flags:")
 		fs.PrintDefaults()
