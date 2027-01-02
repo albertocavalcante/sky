@@ -45,6 +45,7 @@ func (c *Classifier) readDefined(flag string, table skyconfig.DialectConfig, nam
 			return "", err
 		}
 		note = err.Error()
+		c.unread = true
 	}
 	c.flag = flag
 	if isPath(flag) {
@@ -77,6 +78,10 @@ func (c *Classifier) readDefined(flag string, table skyconfig.DialectConfig, nam
 	c.anyName = note != ""
 	return note, nil
 }
+
+// Unread reports whether a dialect file of the project could not be read. Then Sky does
+// not know which files it describes, or how the host formats them.
+func (c *Classifier) Unread() bool { return c.unread }
 
 // Defined returns the dialects that files describe.
 func (c *Classifier) Defined() *dialectfile.Set { return c.defined }

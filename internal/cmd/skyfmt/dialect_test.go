@@ -121,7 +121,7 @@ func TestDialectSelectsTheKind(t *testing.T) {
 		{"", "", stdinName, filekind.KindStarlark},
 		{"", filekind.KindBzl, "BUCK", filekind.KindBzl},
 	} {
-		ruleOf, _, err := fileRules(tc.kind, tc.dialect, nil, os.Stderr)
+		ruleOf, _, err := fileRules(tc.kind, tc.dialect, nil, false, os.Stderr)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +162,7 @@ func TestDocumentedCombinations(t *testing.T) {
 		if tc.path != stdinName {
 			paths = []string{tc.path}
 		}
-		ruleOf, _, err := fileRules(tc.kind, tc.dialect, paths, io.Discard)
+		ruleOf, _, err := fileRules(tc.kind, tc.dialect, paths, false, io.Discard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -244,7 +244,7 @@ func TestDialectErrors(t *testing.T) {
 // Without a flag and a table, a file is formatted as before: by its name alone.
 func TestDialectDefaultIsTheName(t *testing.T) {
 	enter(t, map[string]string{"sky.toml": "[test]\nverbose = true\n"})
-	ruleOf, _, err := fileRules("", "", []string{"x"}, os.Stderr)
+	ruleOf, _, err := fileRules("", "", []string{"x"}, false, os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

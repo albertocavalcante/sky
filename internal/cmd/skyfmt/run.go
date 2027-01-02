@@ -145,7 +145,7 @@ func RunWithIO(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return exitError
 	}
 
-	ruleOf, isSource, err := fileRules(kind, dialectFlag, paths, stderr)
+	ruleOf, isSource, err := fileRules(kind, dialectFlag, paths, writeFlag, stderr)
 	if err != nil {
 		cli.Writef(stderr, "skyfmt: %v\n", err)
 		return exitError
@@ -194,7 +194,8 @@ func (r rule) engine(e formatter.Engine) formatter.Engine {
 // fileRules returns the function that decides how each file is formatted, and the one
 // that says which files a walk of a directory reads. An explicit type wins over the
 // name, and then the project's dialects are only read to understand the flag.
-func fileRules(kind filekind.Kind, dialect string, paths []string, stderr io.Writer) (ruleOf func(path string) rule, isSource func(path string) bool, err error) {
+// With write, a dialect file that cannot be read is an error and not a note.
+func fileRules(kind filekind.Kind, dialect string, paths []string, write bool, stderr io.Writer) (ruleOf func(path string) rule, isSource func(path string) bool, err error) {
 	var project choice.Project
 	if kind == "" && dialect == "" && len(paths) > 0 || dialect != "" && choice.NeedsTable(dialect) {
 		var err error
@@ -211,6 +212,13 @@ func fileRules(kind filekind.Kind, dialect string, paths []string, stderr io.Wri
 	dialects, note, err := choice.NewForKinds(dialect, project.Table, project.Path, choice.NewMarkers())
 	if err != nil {
 		return nil, nil, err
+	}
+	if write && dialects.Unread() {
+		hint := "--dialect=starlark or --type formats without it"
+		if dialect != "" {
+			hint = "only a --dialect that is part of Sky formats without it"
+		}
+		return nil, nil, fmt.Errorf("nothing written, because a dialect file can decide how to format: %s (%s)", note, hint)
 	}
 	if note != "" {
 		cli.Writef(stderr, "skyfmt: note: formatting without what a dialect file says: %s\n", note)
