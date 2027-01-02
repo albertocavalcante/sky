@@ -164,6 +164,11 @@
                 "description": "In test mode, discover Sky test stubs and preludes from cwd. Use only with trusted projects because Starlark config files execute.",
                 "default": false
               },
+              "useTestFixtures": {
+                "type": "boolean",
+                "description": "In test mode, run conftest.star files and inject fixtures into test arguments. Enable only for trusted projects. This is independent of useTestConfig.",
+                "default": false
+              },
               "stopOnEntry": {
                 "type": "boolean",
                 "description": "Pause on the first executable statement.",

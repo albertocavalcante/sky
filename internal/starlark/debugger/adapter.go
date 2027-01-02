@@ -40,17 +40,18 @@ const (
 
 // LaunchArgs defines the JSON launch arguments accepted by Adapter.Launch.
 type LaunchArgs struct {
-	Program        string         `json:"program"`
-	Cwd            string         `json:"cwd,omitempty"`
-	Mode           string         `json:"mode,omitempty"` // "", "run", or "test"
-	TestName       string         `json:"testName,omitempty"`
-	Stubs          []string       `json:"stubs,omitempty"`
-	Preludes       []string       `json:"preludes,omitempty"`
-	UseTestConfig  bool           `json:"useTestConfig,omitempty"`
-	StopOnEntry    bool           `json:"stopOnEntry,omitempty"`
-	NoDebug        bool           `json:"noDebug,omitempty"`
-	Recursion      bool           `json:"recursion,omitempty"`
-	SubstitutePath []pathmap.Rule `json:"substitutePath,omitempty"`
+	Program         string         `json:"program"`
+	Cwd             string         `json:"cwd,omitempty"`
+	Mode            string         `json:"mode,omitempty"` // "", "run", or "test"
+	TestName        string         `json:"testName,omitempty"`
+	Stubs           []string       `json:"stubs,omitempty"`
+	Preludes        []string       `json:"preludes,omitempty"`
+	UseTestFixtures bool           `json:"useTestFixtures,omitempty"`
+	UseTestConfig   bool           `json:"useTestConfig,omitempty"`
+	StopOnEntry     bool           `json:"stopOnEntry,omitempty"`
+	NoDebug         bool           `json:"noDebug,omitempty"`
+	Recursion       bool           `json:"recursion,omitempty"`
+	SubstitutePath  []pathmap.Rule `json:"substitutePath,omitempty"`
 
 	// skytest searches beside the selected file, even when it is a symlink.
 	// Program is canonicalized separately for breakpoints and source identity.
@@ -258,6 +259,17 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 		if err := json.Unmarshal(req.Arguments, &args); err != nil {
 			return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("invalid launch arguments: %v", err))
 		}
+		// Struct decoding folds case, but the editor checks workspace trust
+		// against the exact launch key. Never accept an alias for this grant.
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(req.Arguments, &fields); err != nil {
+			return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("invalid launch arguments: %v", err))
+		}
+		for key := range fields {
+			if key != "useTestFixtures" && strings.EqualFold(key, "useTestFixtures") {
+				return nil, server.UserError(server.ErrInvalidArgs, "spell the fixture option exactly as useTestFixtures")
+			}
+		}
 	}
 	if strings.TrimSpace(args.Program) == "" {
 		return nil, server.UserError(server.ErrInvalidArgs, "launch requires a non-empty \"program\" path")
@@ -283,15 +295,26 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 
 	// Validate program path using a candidate mapper before mutating session state.
 	candidateMapper := pathmap.New(args.SubstitutePath...)
+	args.Cwd = candidateMapper.ToServer(args.Cwd)
 	mappedProgram := candidateMapper.ToServer(args.Program)
 	if !filepath.IsAbs(mappedProgram) && args.Cwd != "" {
 		mappedProgram = filepath.Join(args.Cwd, mappedProgram)
+	}
+	if args.UseTestFixtures {
+		absolute, err := filepath.Abs(mappedProgram)
+		if err != nil {
+			return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("cannot resolve program path: %v", err))
+		}
+		mappedProgram = absolute
 	}
 	program := canonicalPath(mappedProgram)
 	if _, err := os.Stat(program); err != nil {
 		return nil, server.UserError(server.ErrInvalidArgs, fmt.Sprintf("program %q not accessible: %v", program, err))
 	}
 
+	if args.UseTestFixtures && args.Mode != "test" {
+		return nil, server.UserError(server.ErrInvalidArgs, "useTestFixtures requires test mode")
+	}
 	if args.UseTestConfig && args.Mode != "test" {
 		return nil, server.UserError(server.ErrInvalidArgs, "useTestConfig requires test mode")
 	}
@@ -337,7 +360,7 @@ func (a *Adapter) Launch(_ context.Context, sess *server.Session, req *dap.Launc
 	}
 	args.Program = program
 	args.fixtureProgram = mappedProgram
-	args.fixtureCwd = candidateMapper.ToServer(args.Cwd)
+	args.fixtureCwd = args.Cwd
 	a.launch = args
 	a.configPending = args.UseTestConfig
 	a.launched = true
@@ -1193,7 +1216,7 @@ func (a *Adapter) ensureStatementLines(serverPath string) ([]int, error) {
 		a.mu.Unlock()
 		return lines, nil
 	}
-	if a.launch.UseTestConfig {
+	if a.launch.UseTestConfig || a.launch.UseTestFixtures {
 		a.mu.Unlock()
 		return nil, errors.New("waiting for configured test source")
 	}

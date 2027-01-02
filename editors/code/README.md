@@ -202,6 +202,11 @@ Remote sessions and saved files outside the workspace skip automatic discovery.
 In a `launch.json` test configuration, list files in order under `stubs` and
 `preludes`. Set `useTestConfig` to `true` to load configured files first.
 
+To debug a test with fixtures, use a [test launch configuration](https://albertocavalcante.github.io/sky/tools/skydap/#debug-a-test-with-fixtures)
+with `"mode": "test"` and `"useTestFixtures": true`. This runs discovered
+`conftest.star` files, so enable it only for a trusted project. **Debug Test**
+and `useTestConfig` leave fixture execution off by default.
+
 Sky runs scripts and tests in its own interpreter. To debug a live Buck2
 build, use the **Attach to Buck2 Starlark** configuration. Start with a
 line breakpoint. Buck2 controls the available features. On some versions
@@ -213,7 +218,7 @@ as well as standalone features and Buck2 limits.
 ## Troubleshooting
 
 - **No test actions?** Check that the workspace is trusted and the language mode is **Sky - Starlark**. Open and save the file as `*_test.star` or `test_*.star` and define `test_*` functions at the top level. The play triangle requires a current source build and `testing.gutterEnabled`. If you hide the gutter, use **Test: Run Test at Cursor** or [enable inline actions](#choose-how-to-run-tests).
-- **Only Run Test appears?** **Debug Test** beside a test requires a function with no parameters. Use **Run Test** for tests that need fixtures. File debugging in test mode reports required parameters as failures.
+- **Only Run Test appears?** **Debug Test** beside a test requires a function with no parameters. Use **Run Test** or enable `useTestFixtures` in a test launch configuration for fixture arguments.
 - **A tool won’t start?** Check the [path settings](#configuration) and open **Output → Sky - Starlark**. If `skyls` doesn’t respond within 30 seconds, the extension stops it. After fixing the path, choose **Sky - Starlark: Restart Language Server**.
 
 For language server traces, use **Developer: Set Log Level...** to set

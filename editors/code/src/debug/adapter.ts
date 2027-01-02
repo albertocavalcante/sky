@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import type { ExtensionContext } from "../context";
-import { isExpiredTestLaunch } from "./testDebug";
+import { checkFixtureTrust, isExpiredTestLaunch } from "./testDebug";
 import { registerTestCodeLens } from "./codelens";
 import { AdapterLifecycle, ReportGuard } from "./lifecycle";
 import {
@@ -35,6 +35,7 @@ export function registerDebugger(ctx: ExtensionContext): void {
         throw new vscode.CancellationError();
       }
       const cfg = session.configuration as StarlarkDebugConfig;
+      checkFixtureTrust(cfg.useTestFixtures);
       if (typeof cfg.port === "number" && cfg.port > 0) {
         const host = cfg.host ?? "127.0.0.1";
         ctx.outputChannel.info(`Connecting to Starlark DAP server at ${host}:${String(cfg.port)}`);

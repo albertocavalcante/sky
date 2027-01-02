@@ -471,19 +471,11 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 	// Find test functions
 	testFuncs := r.findTestFunctions(globals)
 
-	// Find fixtures in this file
-	fileFixtures := FindFixtures(globals)
-
-	// Merge conftest fixtures with file fixtures (file fixtures override)
-	fixtureRegistry := r.mergeFixtureRegistries(conftestFixtures, fileFixtures)
-
-	// Register built-in fixtures
-	fixtureRegistry.RegisterBuiltin("mock", NewMockFixture(r.mock))
-	fixtureRegistry.mock = r.mock
-	r.mock.startFile()
+	fixtureRegistry := conftestFixtures
+	fixtureRegistry.StartFile(globals, r.mock)
 
 	// Extract __test_params__ for parametrized tests
-	testParams, err := r.extractTestParams(globals)
+	testParams, err := extractTestParams(globals)
 	if err != nil {
 		return nil, err
 	}
@@ -547,8 +539,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 				result.Tests = append(result.Tests, testResult)
 
 				// Clear test-scoped fixture cache and mock state between tests
-				fixtureRegistry.ClearTestCache()
-				r.mock.Reset()
+				fixtureRegistry.FinishTest(false)
 
 				// Fail-fast: stop after first failure
 				if r.opts.FailFast && !testResult.Passed {
@@ -587,8 +578,7 @@ func (r *Runner) RunFileContext(ctx context.Context, filename string, src []byte
 			result.Tests = append(result.Tests, testResult)
 
 			// Clear test-scoped fixture cache between tests
-			fixtureRegistry.ClearTestCache()
-			r.mock.Reset()
+			fixtureRegistry.FinishTest(false)
 
 			// Fail-fast: stop after first failure
 			if r.opts.FailFast && !testResult.Passed {
@@ -624,15 +614,7 @@ func (r *Runner) loadConftestFixtures(filename string, predeclared starlark.Stri
 			return nil, fmt.Errorf("executing conftest %s: %w", r.names.Name(conftestPath), err)
 		}
 
-		// Extract fixtures from conftest
-		conftestFixtures := FindFixtures(globals)
-		for name, fixture := range conftestFixtures.fixtures {
-			registry.Register(&Fixture{
-				Name:  name,
-				Fn:    fixture.Fn,
-				Scope: fixture.Scope,
-			})
-		}
+		registry.addGlobals(globals)
 	}
 
 	return registry, nil
@@ -679,6 +661,59 @@ func HasConftest(filename, cwd string) (bool, error) {
 	return false, nil
 }
 
+// LoadDebugFixtures reads conftests in discovery order using the selected
+// launch paths. The adapter executes their source on its cancellable thread.
+func LoadDebugFixtures(ctx context.Context, filename, cwd string, execute func(string, []byte) (starlark.StringDict, error)) (*FixtureRegistry, error) {
+	filename, err := filepath.Abs(filename)
+	if err != nil {
+		return nil, err
+	}
+	cwd, err = filepath.Abs(cwd)
+	if err != nil {
+		return nil, err
+	}
+	registry := NewFixtureRegistry()
+	boundary := conftestBoundary(filepath.Dir(filename), cwd)
+	if boundary == "" {
+		return nil, fmt.Errorf("no project marker above %s and test is outside cwd %s; set cwd to the test project", filename, cwd)
+	}
+	root, err := filepath.EvalSymlinks(boundary)
+	if err != nil {
+		return nil, err
+	}
+	paths := conftestPaths(filepath.Dir(filename), boundary)
+	for i := len(paths) - 1; i >= 0; i-- {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		path := paths[i]
+		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return nil, err
+		}
+		src, _, err := readModule(real, root)
+		if err != nil {
+			return nil, fmt.Errorf("reading conftest %s: %w", path, err)
+		}
+		globals, err := execute(path, src)
+		if err != nil {
+			return nil, fmt.Errorf("executing conftest %s: %w", path, err)
+		}
+		registry.addGlobals(globals)
+	}
+	return registry, nil
+}
+
 // conftestCandidates returns existing and missing paths within the same
 // boundary used by execution, so watchers notice creation as well as edits.
 func conftestCandidates(filename, cwd string) []string {
@@ -688,27 +723,26 @@ func conftestCandidates(filename, cwd string) []string {
 			dir = abs
 		}
 	}
-	var conftestPaths []string
-	// Find the nearest project marker before falling back to cwd as a boundary.
-	boundary := ""
+	return conftestPaths(dir, conftestBoundary(dir, cwd))
+}
+
+func conftestBoundary(dir, cwd string) string {
+	// Find the nearest project marker before falling back to cwd.
 	for current := dir; filepath.Dir(current) != current; current = filepath.Dir(current) {
 		for _, marker := range []string{"config.sky", "sky.star", "sky.toml", ".git", "MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel"} {
 			if _, err := os.Stat(filepath.Join(current, marker)); err == nil {
-				boundary = current
-				break
-			}
-		}
-		if boundary != "" {
-			break
-		}
-	}
-	if boundary == "" {
-		if cwd != "" {
-			if rel, err := filepath.Rel(cwd, dir); err == nil && filepath.IsLocal(rel) {
-				boundary = cwd
+				return current
 			}
 		}
 	}
+	if cwd != "" && isWithin(cwd, dir) {
+		return cwd
+	}
+	return ""
+}
+
+func conftestPaths(dir, boundary string) []string {
+	var conftestPaths []string
 	// Marker-free external paths retain ancestor lookup, excluding filesystem root.
 	for filepath.Dir(dir) != dir {
 		conftestPaths = append(conftestPaths, filepath.Join(dir, "conftest.star"))
@@ -720,25 +754,6 @@ func conftestCandidates(filename, cwd string) []string {
 	}
 
 	return conftestPaths
-}
-
-// mergeFixtureRegistries merges multiple fixture registries.
-// Later registries override earlier ones.
-func (r *Runner) mergeFixtureRegistries(registries ...*FixtureRegistry) *FixtureRegistry {
-	merged := NewFixtureRegistry()
-	for _, reg := range registries {
-		if reg == nil {
-			continue
-		}
-		for name, fixture := range reg.fixtures {
-			merged.Register(&Fixture{
-				Name:  name,
-				Fn:    fixture.Fn,
-				Scope: fixture.Scope,
-			})
-		}
-	}
-	return merged
 }
 
 // buildPredeclared constructs the predeclared values including assert.
@@ -1031,7 +1046,7 @@ func (r *Runner) runSingleTest(
 	var kwargs []starlark.Tuple
 	if fixtureRegistry != nil && testFn.NumParams() > 0 {
 		var err error
-		args, kwargs, err = resolveFunctionArgs(testThread, testFn, fixtureRegistry, 0)
+		args, kwargs, err = fixtureRegistry.ResolveArgs(testThread, testFn)
 		if err != nil {
 			result.Error = err
 			result.Duration = time.Since(start)
@@ -1089,9 +1104,22 @@ func (pc *paramCase) virtualName(testName string) string {
 	return fmt.Sprintf("%s[%s]", testName, pc.name)
 }
 
+// ParameterizedTests reports the functions that must run once per declared case.
+func ParameterizedTests(globals starlark.StringDict) (map[string]bool, error) {
+	cases, err := extractTestParams(globals)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]bool, len(cases))
+	for name := range cases {
+		names[name] = true
+	}
+	return names, nil
+}
+
 // extractTestParams extracts __test_params__ from globals.
 // Returns a map from test function name to list of parameter cases.
-func (r *Runner) extractTestParams(globals starlark.StringDict) (map[string][]paramCase, error) {
+func extractTestParams(globals starlark.StringDict) (map[string][]paramCase, error) {
 	result := make(map[string][]paramCase)
 	paramsVal, ok := globals["__test_params__"]
 	if !ok {

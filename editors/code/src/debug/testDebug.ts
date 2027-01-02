@@ -6,6 +6,13 @@ import { DEBUG_TYPE } from "./logic";
 const SESSION_WAIT_MS = 10_000;
 const activeLaunches = new Set<string>();
 
+/** Check the workspace at adapter creation, after launch settings are resolved. */
+export function checkFixtureTrust(useTestFixtures: boolean | undefined): void {
+  if (useTestFixtures === true && !vscode.workspace.isTrusted) {
+    throw new Error("Trust this workspace before debugging with test fixtures.");
+  }
+}
+
 /** Reject a delayed adapter request even after the run's listeners are gone. */
 export function isExpiredTestLaunch(config: vscode.DebugConfiguration): boolean {
   const token: unknown = config["skyTestRunToken"];

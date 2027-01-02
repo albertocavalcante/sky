@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -133,9 +134,9 @@ func (a *Adapter) runProgram() {
 	defer cancel()
 
 	testPrefix := "test_"
+	var loadOptions tester.LoadOptions
 	if launch.UseTestConfig {
 		var err error
-		var loadOptions tester.LoadOptions
 		launch, testPrefix, loadOptions, err = loadTestConfig(ctx, launch)
 		if err != nil || a.isTerminated() {
 			if err != nil && !a.isTerminated() {
@@ -144,14 +145,6 @@ func (a *Adapter) runProgram() {
 			a.emitExitOnce(sess, 1)
 			return
 		}
-		thread.Load = tester.NewModuleLoader(loadOptions, launch.Program,
-			func(thread *starlark.Thread, path string, src []byte) (starlark.StringDict, error) {
-				globals, err := a.execInstrumentedSource(thread, path, src, launch.NoDebug, a.predeclared())
-				if err == nil {
-					globals.Freeze()
-				}
-				return globals, err
-			})
 		a.bpMu.Lock()
 		a.mu.Lock()
 		if a.terminated.Load() {
@@ -168,6 +161,27 @@ func (a *Adapter) runProgram() {
 			sendBreakpointChanges(sess, a.refreshBreakpoints(""))
 		}
 		a.bpMu.Unlock()
+	}
+
+	// Fixture discovery and relative imports follow the path the user selected.
+	// Breakpoint lookup separately uses the physical source path.
+	program := launch.Program
+	if launch.UseTestFixtures {
+		program = launch.fixtureProgram
+	}
+	if launch.UseTestFixtures && !launch.UseTestConfig {
+		// With no configured repositories there is nothing to validate.
+		loadOptions, _ = testconfig.ResolveLoadOptions(nil, "", nil)
+	}
+	if launch.UseTestFixtures || launch.UseTestConfig {
+		thread.Load = tester.NewModuleLoader(loadOptions, program,
+			func(thread *starlark.Thread, path string, src []byte) (starlark.StringDict, error) {
+				globals, err := a.execInstrumentedSource(thread, path, src, launch.NoDebug, a.predeclared())
+				if err == nil {
+					globals.Freeze()
+				}
+				return globals, err
+			})
 	}
 
 	if len(launch.Stubs) > 0 {
@@ -209,8 +223,27 @@ func (a *Adapter) runProgram() {
 		}
 	}
 
+	var fixtures *tester.FixtureRegistry
+	if launch.UseTestFixtures {
+		var err error
+		fixtures, err = tester.LoadDebugFixtures(ctx, launch.fixtureProgram, launch.fixtureCwd, func(path string, src []byte) (starlark.StringDict, error) {
+			globals, err := a.execInstrumentedSource(thread, path, src, launch.NoDebug, pre)
+			if err == nil {
+				globals.Freeze()
+			}
+			return globals, err
+		})
+		if err != nil || a.isTerminated() {
+			if err != nil && !a.isTerminated() {
+				_ = sess.SendOutput("stderr", fmt.Sprintf("test fixtures: %v\n", err))
+			}
+			a.emitExitOnce(sess, 1)
+			return
+		}
+	}
+
 	exitCode := 0
-	globals, err := a.execInstrumentedWithEnv(thread, launch.Program, launch.NoDebug, pre)
+	globals, err := a.execInstrumentedWithEnv(thread, program, launch.NoDebug, pre)
 	if err != nil {
 		exitCode = 1
 		if !a.isTerminated() {
@@ -223,7 +256,7 @@ func (a *Adapter) runProgram() {
 		}
 	} else if launch.Mode == "test" {
 		globals.Freeze() // as skytest does, before setup and the tests
-		exitCode = a.runTestFunctions(thread, sess, globals, launch, testPrefix)
+		exitCode = a.runTestFunctions(thread, sess, globals, launch, testPrefix, fixtures)
 	}
 
 	a.emitExitOnce(sess, exitCode)
@@ -274,11 +307,11 @@ func loadTestConfig(ctx context.Context, launch LaunchArgs) (LaunchArgs, string,
 }
 
 type phaseFailure struct {
-	phase string // "setup", "test", or "teardown"
+	phase string // "setup", "fixture", "test", or "teardown"
 	err   error
 }
 
-func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, launch LaunchArgs, testPrefix string) int {
+func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session, globals starlark.StringDict, launch LaunchArgs, testPrefix string, fixtures *tester.FixtureRegistry) int {
 	testName := launch.TestName
 	if testPrefix == "" {
 		testPrefix = "test_"
@@ -323,10 +356,23 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 	teardownFn, _ := globals["teardown"].(*starlark.Function)
 
 	// Share snapshot ownership across tests in this launch, as skytest does.
+	snapshotFile := launch.Program
+	if fixtures != nil {
+		snapshotFile = launch.fixtureProgram
+	}
 	snapshots := tester.NewSnapshotManager(false)
 	thread.SetLocal(tester.SnapshotManagerKey, snapshots)
 
 	guard := defaultFixtureGuard{globals: globals, program: launch.fixtureProgram, cwd: launch.fixtureCwd}
+	var parameterized map[string]bool
+	if fixtures != nil {
+		parameterized, err = tester.ParameterizedTests(globals)
+		if err != nil {
+			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL: %v\n", err))
+			return 1
+		}
+		fixtures.StartFile(globals, tester.NewMockManager())
+	}
 	passed := 0
 	failed := 0
 	skipped := 0
@@ -345,18 +391,27 @@ func (a *Adapter) runTestFunctions(thread *starlark.Thread, sess *server.Session
 			_ = sess.SendOutput("stdout", fmt.Sprintf("skytest skips %s\n", withReason(name, meta.SkipReason)))
 		}
 		fn := globals[name].(*starlark.Function)
-		if reqParams := requiredParamCount(fn); reqParams > 0 {
+		if fixtures == nil {
+			if reqParams := requiredParamCount(fn); reqParams > 0 {
+				failed++
+				_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: parameterized/fixture tests (%d required parameters) require fixture resolution or parameter cases; use skytest, or enable useTestFixtures for trusted fixtures\n", name, reqParams))
+				continue
+			}
+			if reason := guard.check(fn); reason != "" {
+				failed++
+				_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: %s; use skytest, or enable useTestFixtures for trusted fixtures\n", name, reason))
+				continue
+			}
+		} else if parameterized[name] {
 			failed++
-			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: parameterized/fixture tests (%d required parameters) are not yet supported in skydap test mode; use skytest\n", name, reqParams))
+			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: parameterized cases are not supported in skydap test mode; use skytest\n", name))
 			continue
 		}
-		if reason := guard.check(fn); reason != "" {
-			failed++
-			_ = sess.SendOutput("stderr", fmt.Sprintf("FAIL %s: %s; use skytest\n", name, reason))
-			continue
+		snapshots.SetContext(snapshotFile, name)
+		failures := a.invokeTestWithLifecycle(thread, setupFn, fn, teardownFn, fixtures)
+		if fixtures != nil {
+			fixtures.FinishTest(slices.ContainsFunc(failures, func(f phaseFailure) bool { return tester.IsStubMisuse(f.err) }))
 		}
-		snapshots.SetContext(launch.Program, name)
-		failures := a.invokeTestWithLifecycle(thread, setupFn, fn, teardownFn)
 		if a.isTerminated() {
 			return 1
 		}
@@ -429,7 +484,7 @@ func (g *defaultFixtureGuard) check(fn *starlark.Function) string {
 	for i := range count {
 		name, _ := fn.Param(i)
 		if _, ok := g.fixtures.Get(name); ok || name == "mock" {
-			return fmt.Sprintf("fixture %q overrides a default; fixture tests are not supported in skydap test mode", name)
+			return fmt.Sprintf("fixture %q overrides a default", name)
 		}
 	}
 	if !g.checked {
@@ -440,7 +495,7 @@ func (g *defaultFixtureGuard) check(fn *starlark.Function) string {
 		return fmt.Sprintf("cannot check conftest.star fixtures: %v", g.err)
 	}
 	if g.found {
-		return "a conftest.star may override test defaults; fixture tests are not supported in skydap test mode"
+		return "a conftest.star may override test defaults"
 	}
 	return ""
 }
@@ -455,25 +510,39 @@ func requiredParamCount(fn *starlark.Function) int {
 	return req
 }
 
-func (a *Adapter) invokeTestWithLifecycle(thread *starlark.Thread, setupFn, testFn, teardownFn *starlark.Function) []phaseFailure {
-	call := func(fn *starlark.Function) error {
-		_, err := starlark.Call(thread, fn, nil, nil)
+func (a *Adapter) invokeTestWithLifecycle(thread *starlark.Thread, setupFn, testFn, teardownFn *starlark.Function, fixtures *tester.FixtureRegistry) []phaseFailure {
+	take := func(err error) error {
 		if a.stubLog != nil {
 			return a.stubLog.Take(err)
 		}
 		return err
 	}
+	call := func(fn *starlark.Function, args starlark.Tuple, kwargs []starlark.Tuple) error {
+		_, err := starlark.Call(thread, fn, args, kwargs)
+		return take(err)
+	}
 	if setupFn != nil {
-		if err := call(setupFn); err != nil {
+		if err := call(setupFn, nil, nil); err != nil {
 			return []phaseFailure{{phase: "setup", err: err}}
 		}
 	}
 	var failures []phaseFailure
-	if err := call(testFn); err != nil {
-		failures = append(failures, phaseFailure{phase: "test", err: err})
+	var args starlark.Tuple
+	var kwargs []starlark.Tuple
+	if fixtures != nil {
+		var err error
+		args, kwargs, err = fixtures.ResolveArgs(thread, testFn)
+		if err = take(err); err != nil {
+			failures = append(failures, phaseFailure{phase: "fixture", err: err})
+		}
+	}
+	if len(failures) == 0 {
+		if err := call(testFn, args, kwargs); err != nil {
+			failures = append(failures, phaseFailure{phase: "test", err: err})
+		}
 	}
 	if teardownFn != nil && !a.isTerminated() {
-		if err := call(teardownFn); err != nil {
+		if err := call(teardownFn, nil, nil); err != nil {
 			failures = append(failures, phaseFailure{phase: "teardown", err: err})
 		}
 	}
@@ -543,9 +612,11 @@ func (a *Adapter) execInstrumentedSource(thread *starlark.Thread, serverPath str
 		return nil, err
 	}
 
+	filename := serverPath // frame positions and relative loads retain this name
+	serverPath = a.cachedCanonicalPath(filename)
 	a.mu.Lock()
 	first := !containsString(a.loadedPaths, serverPath)
-	refresh := first && !noDebug && (a.launch.UseTestConfig || a.launch.awaitPreludeCompilation(serverPath))
+	refresh := first && !noDebug && (a.launch.UseTestConfig || a.launch.UseTestFixtures || a.launch.awaitPreludeCompilation(serverPath))
 	sess := a.sess
 	if first {
 		a.loadedPaths = append(a.loadedPaths, serverPath)
@@ -562,7 +633,7 @@ func (a *Adapter) execInstrumentedSource(thread *starlark.Thread, serverPath str
 		}
 		sort.Ints(lines)
 		a.stmtLines[serverPath] = lines
-		a.compScopes[serverPath] = compScopes(file)
+		a.compScopes[filename] = compScopes(file)
 	}
 	a.mu.Unlock()
 

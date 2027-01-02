@@ -17,6 +17,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`sky edit remove deps`** in the full bundle previews removal of one
   local dependency from a Java library. Use `sky plugin run edit` to run
   an installed plugin named `edit`.
+- **`skydap`** can debug tests with fixtures from the test file or
+  `conftest.star`. Set `useTestFixtures` to `true` in a trusted test launch.
 
 ### Fixed
 
@@ -43,8 +45,8 @@ Sky is a pre-release: commands, flags and output can still change.
 - **`skycheck` and `skyls`** no longer report unknown Bazel rule attributes
   and provider fields added through loops such as `enumerate([attrs])` or
   a dictionary literal's `.items()`.
-- **`skydap`** directs you to `skytest` when a fixture could override a test
-  parameter's default. Previously, the debugger could pass a failing test.
+- **`skydap`** stops when a fixture could override a test parameter's default
+  and fixture execution is off. Previously, the debugger could pass a failing test.
 
 - **`sky test`** includes unmatched selections in saved reports. `sky ci`
   rejects the incomplete run, and `-coverage` leaves no partial profile.
