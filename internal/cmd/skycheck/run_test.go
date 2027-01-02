@@ -260,6 +260,27 @@ func TestRun_TypeErrors(t *testing.T) {
 	}
 }
 
+func TestRun_CollectionWrites(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "types.star")
+	for _, tt := range []struct {
+		src  string
+		code int
+	}{
+		{"xs = [1]\nother = xs\nother.append('tea')\nresult = xs[1].upper()\n", exitOK},
+		{"d = {'a': 1}\nd['b'] = 'tea'\nresult = d['b'].upper()\n", exitOK},
+		{"xs = [1]\nresult = xs[0].upper()\n", exitWarning},
+	} {
+		if err := os.WriteFile(file, []byte(tt.src), 0644); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		code := RunWithIO(t.Context(), []string{file}, nil, &stdout, &stderr)
+		if code != tt.code || (code == exitWarning && !strings.Contains(stdout.String(), "upper")) {
+			t.Errorf("%s: exit %d, want %d, output %q, %q", tt.src, code, tt.code, stdout.String(), stderr.String())
+		}
+	}
+}
+
 func TestExpandPath_HiddenRootAndDot(t *testing.T) {
 	dir := t.TempDir()
 	hid := filepath.Join(dir, ".hid")

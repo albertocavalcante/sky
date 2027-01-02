@@ -208,10 +208,14 @@ warning if Sky cannot tell a type, for example that of a parameter or a loaded n
 - **Conditions are not followed yet.** So Sky does not report operations on
   None, as in `x.name if x else ""`. A warning about code that a check of a constant turns off,
   such as `if len(VERSION) == 3:`, can be wrong.
-- **A list or dict** has the type of the values that it starts with. If the file adds
-  values of another type later, a warning about an element can be wrong. An annotation
-  such as `dict[str, list[str] | str]` prevents that, but a name for a type, as in
-  `type Value = str | list[str]`, is not followed yet.
+- **Lists and dictionaries** can change type as you add values. For example,
+  after `cups = [1]` and `cups.append("tea")`, Sky accepts `cups[1].upper()`.
+  It considers writes through a simple alias such as `other = cups` in the
+  same function or at the top level. It can miss changes made inside a helper
+  function or through a nested container.
+- **Type annotations** such as `dict[str, list[str] | str]` tell Sky which
+  values you expect. It does not yet follow a type alias such as
+  `type Value = str | list[str]`.
 
 ### Unused Local Variables
 
